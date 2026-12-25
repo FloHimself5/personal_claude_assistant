@@ -55,7 +55,7 @@
       empty: "Nothing here.", clearDone: "Clear ticked", remove: "Remove", done: "Done", off: "Off", on: "On",
       unavailable: "Not available.", allLights: "All lights", confirmOff: "Confirm off", unreachDev: "not reachable",
       minutes: "min", custom: "Custom minutes", start: "Start", stopTimer: "Stop timer", timerDone: "Timer done - tap to dismiss",
-      departures: "Departures", weather: "Weather", scenes: "Scenes", todosTitle: "To-dos", overdue: "overdue", todosToday: "%s to-dos today", slipped: "%s slipped", rain: "rain", noData: "Nothing configured.", cancelled: "cancelled",
+      departures: "Departures", weather: "Weather", scenes: "Scenes", todosTitle: "To do", overdue: "overdue", todosToday: "%s to-dos today", slipped: "%s slipped", rain: "rain", noData: "Nothing configured.", cancelled: "cancelled",
       speaking: "Speaking", loading: "Loading ...",
       iheard: "I heard", transcribing: "Transcribing...", nounderstand: "I could not understand that, please try again", silent: "I could not hear anything. Hold the orb and speak.",
       sendfail: "Could not send, please try again",       leave_title: "Leave kiosk?", leave_yes: "Leave", leave_no: "Stay",
@@ -64,41 +64,41 @@
       fs_on: "Full screen: on", fs_off: "Full screen: off", fs_na: "Full screen not available",
       forget: "Forget this kiosk", forget_sure: "Really forget? Tap again", set_about: "About", srv_ok: "Server: ok", srv_bad: "Server: not reachable",
       exit_kiosk: "Exit kiosk", gear: "Settings", screen_title: "Screen brightness",
-      tile_on: "%s on", tile_alloff: "All off", tile_plugs: "%s of %s on", tile_newtimer: "Tap to start", tile_shopempty: "The list is empty",
-      tile_more: "+ %s more", tile_next: "Next: %s", tile_left: "left",
+      tile_on: "%s on", tile_alloff: "All off", tile_plugs: "%s of %s on", tile_newtimer: "Set one", tile_notimer: "None running", tile_shopempty: "The list is empty",
+      tile_more: "%s more", tile_next: "Next", tile_then: "then %s", tile_left: "left", tile_notodo: "Nothing due today", tile_nolight: "Everything is dark", tile_low: "low %s", tile_rainlow: "Rain unlikely, %s %", tile_rain: "Rain %s %", tile_late: "+%s min",
       wx_min: "Low", wx_max: "High", wx_rain: "Rain chance", wx_sky: "Sky", wx_hourly: "Next hours", wx_none: "No weather data.",
       sky_clear: "Clear", sky_partly: "Partly cloudy", sky_cloud: "Cloudy", sky_rain: "Rain", sky_snow: "Snow", sky_storm: "Thunderstorm", sky_fog: "Fog",
       set_idle_extras: "Idle screen: departures and to-dos", set_deps: "Show departures", set_lines: "Show these lines", set_reset: "Reset", set_nolines: "Lines appear here once they show up at the stop.",
     },
     de: {
-      kbLabel: "Bildschirmtastatur", kbSpace: "Leertaste", kbShift: "Umschalt", kbCaps: "Feststelltaste", kbBack: "Rueckschritt", kbLeft: "Cursor links",
-      kbRight: "Cursor rechts", kbClose: "Tastatur schliessen", kbSym: "Zahlen und Symbole", kbAbc: "Buchstaben", kbOk: "OK", kbNewline: "Eingabe",
+      kbLabel: "Bildschirmtastatur", kbSpace: "Leertaste", kbShift: "Umschalt", kbCaps: "Feststelltaste", kbBack: "Rücktaste", kbLeft: "Cursor links",
+      kbRight: "Cursor rechts", kbClose: "Tastatur schließen", kbSym: "Zahlen und Symbole", kbAbc: "Buchstaben", kbOk: "OK", kbNewline: "Eingabe",
       title: "Jarvis Kiosk", hint: "Einmal-Code des Kiosks eingeben.", pair: "Koppeln", send: "Senden", msg: "Nachricht",
       ready: "bereit", notready: "Server nicht bereit", unreach: "Jarvis nicht erreichbar - neuer Versuch", reconnecting: "Verbinde neu...", reconnected: "Wieder verbunden", notpaired: "nicht gekoppelt",
-      badcode: "Code ungueltig oder abgelaufen.", other: "EN", talk: "Halten zum Sprechen", hold: "Orb halten zum Sprechen", recording: "AUFNAHME %s · zum Abbrechen wegwischen", release: "Loslassen zum Abbrechen", sending: "WIRD GESENDET…", offlinehold: "Verbindet · halten zum Sprechen",
-      st_idle: "Orb halten zum Sprechen", st_listening: "Ich hoere zu ...", st_thinking: "Jarvis arbeitet", st_speaking: "Ich spreche ...",
-      shopping: "Einkauf", lights: "Licht", plugs: "Steckdosen", timer: "Timer", today: "Heute", type: "Tippen", close: "Schliessen",
+      badcode: "Code ungültig oder abgelaufen.", other: "EN", talk: "Halten zum Sprechen", hold: "Orb halten zum Sprechen", recording: "AUFNAHME %s · zum Abbrechen wegwischen", release: "Loslassen zum Abbrechen", sending: "WIRD GESENDET…", offlinehold: "Verbindet · halten zum Sprechen",
+      st_idle: "Orb halten zum Sprechen", st_listening: "Ich höre zu ...", st_thinking: "Jarvis arbeitet", st_speaking: "Ich spreche ...",
+      shopping: "Einkauf", lights: "Licht", plugs: "Steckdosen", timer: "Timer", today: "Heute", type: "Tippen", close: "Schließen",
       enablesound: "Zum Aktivieren des Tons tippen", sound_on: "Ton an", sound_off: "Ton aus",
-      micblocked: "Mikrofon gesperrt. In den Browser-Einstellungen fuer diese Seite erlauben, oder Tippen nutzen.",
-      nomic: "Hier ist kein Mikrofon verfuegbar (braucht https oder localhost).",
-      toolong: "Nach 30 s beendet.", uploadfail: "Aufnahme konnte nicht gesendet werden.", add: "Hinzufuegen", item: "Artikel hinzufuegen ...",
-      empty: "Nichts vorhanden.", clearDone: "Erledigte loeschen", remove: "Entfernen", done: "Erledigt", off: "Aus", on: "An",
-      unavailable: "Nicht verfuegbar.", allLights: "Alle Lichter", confirmOff: "Aus bestaetigen", unreachDev: "nicht erreichbar",
+      micblocked: "Mikrofon gesperrt. In den Browser-Einstellungen für diese Seite erlauben, oder Tippen nutzen.",
+      nomic: "Hier ist kein Mikrofon verfügbar (braucht https oder localhost).",
+      toolong: "Nach 30 s beendet.", uploadfail: "Aufnahme konnte nicht gesendet werden.", add: "Hinzufügen", item: "Artikel hinzufügen ...",
+      empty: "Nichts vorhanden.", clearDone: "Erledigte löschen", remove: "Entfernen", done: "Erledigt", off: "Aus", on: "An",
+      unavailable: "Nicht verfügbar.", allLights: "Alle Lichter", confirmOff: "Aus bestätigen", unreachDev: "nicht erreichbar",
       minutes: "Min", custom: "Minuten frei", start: "Start", stopTimer: "Timer stoppen", timerDone: "Timer fertig - tippen zum Beenden",
-      departures: "Abfahrten", weather: "Wetter", scenes: "Szenen", todosTitle: "Aufgaben", overdue: "ueberfaellig", todosToday: "%s Aufgaben heute", slipped: "%s liegengeblieben", rain: "Regen", noData: "Nichts eingerichtet.", cancelled: "faellt aus",
-      speaking: "Ich spreche", loading: "Laedt ...",
+      departures: "Abfahrten", weather: "Wetter", scenes: "Szenen", todosTitle: "Aufgaben", overdue: "überfällig", todosToday: "%s Aufgaben heute", slipped: "%s liegengeblieben", rain: "Regen", noData: "Nichts eingerichtet.", cancelled: "fällt aus",
+      speaking: "Ich spreche", loading: "Lädt ...",
       iheard: "Ich habe verstanden", transcribing: "Ich höre nach...", nounderstand: "Das habe ich nicht verstanden, bitte noch einmal versuchen", silent: "Ich habe nichts gehört. Orb halten und sprechen.",
       sendfail: "Senden fehlgeschlagen, bitte noch einmal versuchen",       leave_title: "Kiosk verlassen?", leave_yes: "Verlassen", leave_no: "Bleiben",
-      leave_fail: "Dieses Fenster kann sich nicht selbst schliessen. Alt+F4 druecken, oder Steam-Taste + X fuer die Tastatur, dann Alt+F4",
+      leave_fail: "Dieses Fenster kann sich nicht selbst schließen. Alt+F4 drücken, oder Steam-Taste + X für die Tastatur, dann Alt+F4",
       settings: "Einstellungen", set_lang: "Sprache", set_sound: "Ton", set_dim: "Uhr anzeigen nach", set_screen: "Bildschirm",
-      fs_on: "Vollbild: an", fs_off: "Vollbild: aus", fs_na: "Vollbild nicht verfuegbar",
+      fs_on: "Vollbild: an", fs_off: "Vollbild: aus", fs_na: "Vollbild nicht verfügbar",
       forget: "Diesen Kiosk vergessen", forget_sure: "Wirklich vergessen? Nochmal tippen", set_about: "Info", srv_ok: "Server: ok", srv_bad: "Server: nicht erreichbar",
       exit_kiosk: "Kiosk beenden", gear: "Einstellungen", screen_title: "Bildschirmhelligkeit",
-      tile_on: "%s an", tile_alloff: "Alles aus", tile_plugs: "%s von %s an", tile_newtimer: "Tippen zum Starten", tile_shopempty: "Die Liste ist leer",
-      tile_more: "+ %s weitere", tile_next: "Naechste: %s", tile_left: "uebrig",
-      wx_min: "Tief", wx_max: "Hoch", wx_rain: "Regenwahrscheinlichkeit", wx_sky: "Himmel", wx_hourly: "Naechste Stunden", wx_none: "Keine Wetterdaten.",
-      sky_clear: "Klar", sky_partly: "Teils bewoelkt", sky_cloud: "Bewoelkt", sky_rain: "Regen", sky_snow: "Schnee", sky_storm: "Gewitter", sky_fog: "Nebel",
-      set_idle_extras: "Ruhebildschirm: Abfahrten und Aufgaben", set_deps: "Abfahrten zeigen", set_lines: "Diese Linien zeigen", set_reset: "Zuruecksetzen", set_nolines: "Linien erscheinen hier, sobald sie an der Haltestelle auftauchen.",
+      tile_on: "%s an", tile_alloff: "Alles aus", tile_plugs: "%s von %s an", tile_newtimer: "Stellen", tile_notimer: "Keiner läuft", tile_shopempty: "Die Liste ist leer",
+      tile_more: "%s weitere", tile_next: "Als Nächstes", tile_then: "dann %s", tile_left: "übrig", tile_notodo: "Heute steht nichts an", tile_nolight: "Alles ist dunkel", tile_low: "min. %s", tile_rainlow: "Kaum Regen, %s %", tile_rain: "Regen %s %", tile_late: "+%s Min",
+      wx_min: "Tief", wx_max: "Hoch", wx_rain: "Regenwahrscheinlichkeit", wx_sky: "Himmel", wx_hourly: "Nächste Stunden", wx_none: "Keine Wetterdaten.",
+      sky_clear: "Klar", sky_partly: "Teils bewölkt", sky_cloud: "Bewölkt", sky_rain: "Regen", sky_snow: "Schnee", sky_storm: "Gewitter", sky_fog: "Nebel",
+      set_idle_extras: "Ruhebildschirm: Abfahrten und Aufgaben", set_deps: "Abfahrten zeigen", set_lines: "Diese Linien zeigen", set_reset: "Zurücksetzen", set_nolines: "Linien erscheinen hier, sobald sie an der Haltestelle auftauchen.",
     },
   };
   const $ = (id) => document.getElementById(id);
@@ -113,6 +113,8 @@
   Object.assign(T.de, window.JarvisIdle.STRINGS.de);
   Object.assign(T.en, window.JarvisTiles.STRINGS.en); // tiles, weather days, guest Wi-Fi strings (tiles.js)
   Object.assign(T.de, window.JarvisTiles.STRINGS.de);
+  Object.assign(T.en, window.JarvisRoom.STRINGS.en); // the room picture (room.js)
+  Object.assign(T.de, window.JarvisRoom.STRINGS.de);
   const t = (k) => T[lang][k] || T.en[k] || k;
 
   // ---------- state
@@ -154,6 +156,7 @@
     const s = $("state");
     s.textContent = text;
     s.className = "pill " + (cls || "");
+    s.hidden = cls !== "bad"; // all is well: nothing to read
   }
   function banner(text) {
     $("banner").hidden = !text;
@@ -162,6 +165,7 @@
   function say(text, isErr) {
     $("say").textContent = text || "";
     $("say").className = "say" + (isErr ? " err" : "");
+    renderLabel();
     fitOrb();
   }
 
@@ -186,6 +190,11 @@
     fitOrbSoon();
     $("you").textContent = m === "text" ? "\u201C" + heard.text + "\u201D" : m === "fail" ? t("nounderstand") : m === "silent" ? t("silent") : m === "sendfail" ? t("sendfail") : "";
   }
+  function sayMore() { // a long answer scrolls; its last visible line fades while there is more
+    const s = $("say");
+    s.classList.toggle("more", s.scrollHeight - s.clientHeight - s.scrollTop > 6);
+  }
+  $("say").addEventListener("scroll", sayMore);
   function fitOrbSoon() { requestAnimationFrame(fitOrb); } // after the block has its new text
   function hasWords(s) { return /[\p{L}\p{N}]/u.test(s || ""); }
   // The server echoes the transcript of a voice message as an assistant message: 🎙️ "text" (core/router.py)
@@ -200,6 +209,8 @@
   function applyLang() {
     document.documentElement.lang = lang;
     document.querySelectorAll("[data-i18n]").forEach((n) => { n.textContent = t(n.getAttribute("data-i18n")); });
+    document.querySelectorAll("[data-i18n-label]").forEach((n) => { n.setAttribute("aria-label", t(n.getAttribute("data-i18n-label"))); });
+    $("home-date").textContent = dateText(true);
     $("chat-text").setAttribute("aria-label", t("msg"));
     $("lang").textContent = t("other");
     $("pair-lang").textContent = t("other");
@@ -282,40 +293,62 @@
   }
 
   // ---------- orb
-  // the canvas orb is the app's orb (orb.js, a port of Orb.kt); kiosk states map to the app's via KIOSK_STATES
+  // orbgl.js draws it (WebGL); without WebGL, or when that is lost or too slow here, orb.js does (a port of the app's
+  // Orb.kt). Both sit in one box; #orb takes the touches. Kiosk states map to the app's via KIOSK_STATES
   let orb = null;
+  let orbName = "idle"; // the app's state name shown now
+  function canvasOrb() {
+    $("orb-gl").hidden = true;
+    orb = window.JarvisOrb.create($("orb"), { diameter: orbSize, dark: true });
+    orb.setState(orbName);
+  }
+  function makeOrb() {
+    orbSize = orbPx();
+    const force2d = new URLSearchParams(location.search).get("orb") === "2d";
+    const gl = $("orb-gl");
+    gl.hidden = false;
+    let made = null;
+    try { made = force2d || !window.JarvisOrbGL ? null : window.JarvisOrbGL.create(gl, { diameter: orbSize, state: orbName, onFail: canvasOrb }); } catch (e) { made = null; }
+    if (!made) { canvasOrb(); return; }
+    orb = made;
+    sizeOrb();
+  }
+  function sizeOrb() { // the touch canvas keeps the size of the drawn one
+    $("orb").style.width = orbSize + "px";
+    $("orb").style.height = orbSize + "px";
+    orb.setDiameter(orbSize);
+  }
+  function pauseOrb() { if (orb && orb.setPaused) orb.setPaused(!$("idle").hidden && !waking); } // nothing to draw behind the idle scene
   // the canvas (sphere, glow and orbit) takes the room the stage has left after "I heard", the reply and the talk row
   function orbPx() {
     const st = $("stage");
     const w = st.clientWidth || window.innerWidth / 2;
-    const h = st.clientHeight || window.innerHeight * 0.8;
+    const h = (st.clientHeight || window.innerHeight * 0.8) - parseFloat(getComputedStyle(st).paddingTop || "0");
     let used = 0;
     Array.from(st.children).forEach((c) => {
-      if (c.id === "orb" || c.hidden || !c.offsetParent) return;
+      if (c.classList.contains("orbbox") || c.hidden || !c.offsetParent) return;
       const max = parseFloat(getComputedStyle(c).maxHeight);
       used += Math.min(c.scrollHeight, isNaN(max) ? Infinity : max) + 10; // + the flex gap
     });
-    const room = Math.min(380, h * 0.5, w * 0.75, h - used - 8);
+    const room = Math.min(460, h * 0.68, w * 0.9, h - used + 8); // the canvas has air around the sphere
     if (document.body.classList.contains("kb-open")) { // the keyboard leaves little height: a small orb, or none
-      $("orb").classList.toggle("off", room < 72);
+      document.querySelector(".orbbox").classList.toggle("off", room < 72);
       return Math.round(Math.max(72, room));
     }
-    $("orb").classList.remove("off");
+    document.querySelector(".orbbox").classList.remove("off");
     return Math.round(Math.max(130, room));
   }
   let orbSize = 0;
   function fitOrb() {
     if (!orb) return;
     const px = orbPx();
-    if (px !== orbSize) { orbSize = px; orb.setDiameter(px); }
+    if (px !== orbSize) { orbSize = px; sizeOrb(); }
+    sayMore();
   }
   function orbShow(kioskState) {
-    if (!orb && window.JarvisOrb) {
-      orbSize = orbPx();
-      orb = window.JarvisOrb.create($("orb"), { diameter: orbSize, dark: true });
-    }
-    if (!orb) return;
-    orb.setState(window.JarvisOrb.KIOSK_STATES[kioskState] || "idle");
+    orbName = window.JarvisOrb.KIOSK_STATES[kioskState] || "idle";
+    if (!orb) makeOrb();
+    orb.setState(orbName);
     if (kioskState !== "listening" && kioskState !== "cancel") orb.setLevel(0);
   }
   function setOrb(state, view) {
@@ -330,6 +363,7 @@
     else if (ptt.active) s = t("recording").replace("%s", PTT.clock(Date.now() - pttStart));
     else if (sending) s = t("sending");
     else if (failing && orbState === "idle") s = t("offlinehold");
+    else if (orbState === "idle" && $("say").textContent) s = ""; // his line stands there; the button says how to talk
     else s = t("st_" + orbState);
     $("orb-state").textContent = s;
   }
@@ -353,10 +387,10 @@
   function renderTalk() {
     const b = $("talk");
     if (ptt.active) {
-      b.textContent = PTT.clock(Date.now() - pttStart);
+      $("talk-txt").textContent = PTT.clock(Date.now() - pttStart);
       b.className = "talk rec";
     } else {
-      b.textContent = t("talk");
+      $("talk-txt").textContent = t("talk");
       b.className = "talk";
     }
     b.disabled = busy && !ptt.active && orbState !== "speaking";
@@ -668,6 +702,8 @@
     if (KB.isOpen() && d.contains(KB.active())) KB.hide();
     const was = panel;
     panel = null;
+    roomView = "";
+    ROOM.close();
     clearInterval(timerView);
     clearTimeout(drawerAnim);
     d.classList.remove("grow");
@@ -688,6 +724,8 @@
     const opening = d.hidden || d.classList.contains("shrink") || panel !== name;
     TILES.endEdit();
     panel = name;
+    if (name !== "lights") roomView = "";
+    else if (opening) roomView = (ROOM.list()[0] || { id: "" }).id; // the room first, the lists one tap away
     clearTimeout(drawerAnim);
     d.classList.remove("shrink");
     d.hidden = false;
@@ -698,13 +736,73 @@
       d.classList.add("grow");
       drawerAnim = setTimeout(() => d.classList.remove("grow"), PANEL_GROW_MS);
     }
-    $("drawer-title").textContent = t(name);
+    drawViews();
     const body = $("drawer-body");
     body.textContent = "";
-    body.appendChild(el("p", "muted", t("loading")));
+    if (!roomView) body.appendChild(el("p", "muted", t("loading")));
     const fn = { shopping: pShopping, lights: pLights, plugs: pPlugs, timer: pTimer, today: pToday, weather: pWeather }[name];
     fn(body).catch((e) => { if (panel === name && token) { body.textContent = ""; body.appendChild(el("p", "err", t("unavailable"))); } });
   }
+  // the room picture (room.js): the lights panel opens with it when there is one; the header switches between the room(s),
+  // the list of lights and the list of plugs
+  let roomView = ""; // id of the room shown in the lights panel, "" = the list
+  function drawViews() {
+    const rooms = ROOM.list();
+    const on = rooms.length > 0 && (panel === "lights" || panel === "plugs");
+    const box = $("drawer-views");
+    $("drawer-title").textContent = t(panel);
+    $("drawer-title").classList.toggle("sr", on);
+    box.hidden = !on;
+    box.textContent = "";
+    $("drawer-body").classList.toggle("room", !!roomView);
+    paintAll();
+    if (!on) return;
+    rooms.map((r) => [r.name, "lights", r.id]).concat([[t("room_lights"), "lights", ""], [t("room_plugs"), "plugs", ""]]).forEach(([label, name, id]) => {
+      const here = panel === name && roomView === id;
+      const b = button(label, "seg" + (here ? " on" : ""), () => { if (panel !== name || roomView !== id) showView(name, id); });
+      b.setAttribute("aria-pressed", String(here));
+      box.appendChild(b);
+    });
+  }
+  function showView(name, id) {
+    clearInterval(timerView);
+    panel = name;
+    roomView = id;
+    renderTiles();
+    drawViews();
+    const body = fill($("drawer-body"));
+    if (!id) body.appendChild(el("p", "muted", t("loading")));
+    (name === "plugs" ? pPlugs : pLights)(body).catch(() => { if (panel === name && token) unavailable(body); });
+  }
+  function paintAll() { // "All off" beside the picture
+    const b = $("drawer-all");
+    b.hidden = !roomView;
+    if (roomView) b.textContent = t(ROOM.anyOn(roomView) ? "room_alloff" : "room_allon");
+  }
+  async function pRoom(body) {
+    ROOM.show(body, roomView);
+    paintAll();
+    const tick = async () => { if (panel === "lights" && roomView) await roomFeeds(); };
+    clearInterval(timerView);
+    timerView = setInterval(tick, 10000); // a lamp switched elsewhere shows here soon
+    await tick();
+  }
+  async function roomFeeds() {
+    const [home, plugs] = await Promise.all([feed("/home?refresh=1", (j) => j), feed("/plugs", (j) => j.plugs || [])]);
+    keep("home", home);
+    keep("plugs", plugs);
+    ROOM.feed(home, plugs);
+    paintAll();
+    renderTiles();
+  }
+  const ROOM = window.JarvisRoom.create({
+    api, t, sun: () => glance && glance.sun,
+    plugSet: (name, on, confirm) => plugPost({ name }, on, confirm),
+    lightSet: async (payload) => { const r = await post("/home", payload); if (!r.ok) throw new Error("light " + r.status); },
+    fail: () => { if (token) banner(t("unavailable")); setTimeout(() => banner(""), 5000); },
+    refresh: () => { paintAll(); setTimeout(roomFeeds, 700); setTimeout(roomFeeds, 3000); },
+  });
+  $("drawer-all").addEventListener("click", () => { if (roomView) ROOM.all(roomView); });
   function fill(body) { body.textContent = ""; return body; }
   function unavailable(body) { fill(body).appendChild(el("p", "muted", t("unavailable"))); }
 
@@ -768,6 +866,7 @@
     } catch (e) { if (e && e.message === "unauthorized") throw e; plugLights = []; }
   }
   async function pLights(body) {
+    if (roomView) return pRoom(body);
     const r = await api("/home");
     await loadPlugLights();
     if (!r.ok && !plugLights.length) return unavailable(body);
@@ -780,13 +879,13 @@
         await loadPlugLights();
         const h = q.ok ? await q.json() : {};
         tileCache.home = q.ok ? h : null;
-        if (panel === "lights") drawLights(body, h);
+        if (panel === "lights" && !roomView) drawLights(body, h);
       } catch (e) { /* keep what is shown */ }
     }, 30000);
   }
-  async function plugPost(p, on) { // quiet: a refused plug call must not unpair the kiosk
+  async function plugPost(p, on, confirm) { // quiet: a refused plug call must not unpair the kiosk
     const r = await api("/plugs/" + encodeURIComponent(p.name), {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: on }), quiet: true,
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(confirm ? { on: on, confirm: true } : { on: on }), quiet: true,
     });
     if (!r.ok) throw new Error("plug " + r.status);
   }
@@ -806,6 +905,7 @@
     const hl = bar.firstChild;
     const go = () => {
       if (!b) { hl.style.opacity = "0"; return; }
+      hl.classList.toggle("off", b.dataset.p === "0"); // amber is for "on" only
       hl.style.width = b.offsetWidth + "px";
       hl.style.transform = "translateX(" + b.offsetLeft + "px)";
       hl.style.opacity = "1";
@@ -841,7 +941,7 @@
         const prev = p.on;
         p.on = on;
         mark();
-        try { await plugPost(p, on); } catch (e) { p.on = prev; mark(); if (token) banner(t("unavailable")); }
+        try { await plugPost(p, on, !on && !!p.critical); } catch (e) { p.on = prev; mark(); if (token) banner(t("unavailable")); }
       });
       b.dataset.p = on ? "1" : "0";
       b.disabled = p.reachable === false;
@@ -868,6 +968,7 @@
   }
   function drawLights(body, home) {
     renderTiles();
+    if (panel !== "lights" || roomView) return; // another view was chosen meanwhile
     fill(body);
     const groups = (home.groups || []).filter((g) => g.grouped_light);
     const rooms = groups.slice();
@@ -907,7 +1008,7 @@
     groups.forEach((g) => (g.scenes || []).forEach((sc) => { if (sc.id) scenes.push({ id: sc.id, name: g.name + ": " + sc.name, active: !!sc.active }); }));
     scenes.sort((x, y) => Number(y.active) - Number(x.active));
     if (scenes.length) {
-      body.appendChild(el("div", "lab", t("scenes")));
+      body.appendChild(el("div", "lab head", t("scenes")));
       const wrap = el("div", "lp scenes");
       scenes.slice(0, MAX_SCENES).forEach((sc) => wrap.appendChild(button(sc.name, sc.active ? "on" : "", () => lightAct(body, { action: "scene", id: sc.id }))));
       body.appendChild(wrap);
@@ -922,7 +1023,7 @@
       const j = await r.json();
       const wait = 320 - (Date.now() - t0); // let the sweep land before the rows are redrawn
       if (wait > 0) await new Promise((res) => setTimeout(res, wait));
-      if (panel !== "lights") return;
+      if (panel !== "lights" || roomView) return;
       if (j.home) { lastHome = j.home; tileCache.home = j.home; drawLights(body, j.home); } else pLights(body);
     } catch (e) { if (token) banner(t("unreach")); }
   }
@@ -936,6 +1037,7 @@
   function drawPlugs(body, plugs) {
     tileCache.plugs = plugs;
     renderTiles();
+    if (panel !== "plugs") return;
     fill(body);
     if (!plugs.length) body.appendChild(el("p", "muted", t("empty")));
     plugs.forEach((p) => {
@@ -1055,23 +1157,20 @@
     await loadTodos();
     if (panel !== "today") return;
     fill(body);
-    const c = el("div", "count", clockText());
-    body.appendChild(c);
-    body.appendChild(el("div", "sub", dateText(true)));
+    body.appendChild(el("div", "lab head", t("todosTitle")));
+    if (!todos.length) body.appendChild(el("p", "muted", t("tile_notodo")));
     if (todos.length) {
-      body.appendChild(el("div", "lab", t("todosTitle")));
       todos.slice(0, 7).forEach((x) => body.appendChild(el("div", "row todo" + (x.overdue ? " late" : ""), x.text)));
     }
     if (todoInfo.slipped) { // collapsed until tapped; the texts stay on the phone otherwise
       const list = el("div", "slipped-list");
       list.hidden = true;
       todoInfo.slipped_items.forEach((x) => list.appendChild(el("div", "row todo late", x)));
-      const head = el("div", "lab slipped-head", t("slipped").replace("%s", todoInfo.slipped) + " \u25B8");
+      const head = el("div", "lab head slipped-head", t("slipped").replace("%s", todoInfo.slipped) + " \u25B8");
       head.onclick = () => { list.hidden = !list.hidden; };
       body.appendChild(head);
       body.appendChild(list);
     }
-    timerView = setInterval(() => { c.textContent = clockText(); }, 1000);
   }
   // weather panel: the big version of the tile with every field of the glance, plus the next hours when there are any
   function wxField(label, value) {
@@ -1103,7 +1202,6 @@
     temp.appendChild(el("span", "wxmin", w.min != null ? Math.round(w.min) + "\u00B0" : ""));
     top.appendChild(temp);
     body.appendChild(top);
-    body.appendChild(el("div", "wxsum", w.summary || ""));
     const grid = el("div", "wxgrid");
     grid.appendChild(wxField(t("wx_max"), w.max != null ? Math.round(w.max) + " \u00B0C" : "-"));
     grid.appendChild(wxField(t("wx_min"), w.min != null ? Math.round(w.min) + " \u00B0C" : "-"));
@@ -1111,11 +1209,11 @@
     grid.appendChild(wxField(t("wx_sky"), t("sky_" + skyKind(w.sky))));
     body.appendChild(grid);
     if (hours.length) {
-      body.appendChild(el("div", "lab", today ? t("wx_hourly") : t("wx_hours_day")));
+      body.appendChild(el("div", "lab head", today ? t("wx_hourly") : t("wx_hours_day")));
       const row = el("div", "wxhours");
       hours.forEach((h) => {
         const col = el("div", "wxh");
-        col.appendChild(el("span", "wxl", String(h.time || "").slice(0, 2)));
+        col.appendChild(el("span", "wxl", String(h.time || "").split(":")[0]));
         col.appendChild(el("span", "wxv", h.temp != null ? Math.round(h.temp) + "\u00B0" : "-"));
         const bar = el("span", "bar v");
         const fillBar = document.createElement("i");
@@ -1152,69 +1250,104 @@
     if (plugs) plugLights = plugs.filter((p) => p && p.light === true);
     renderTiles();
   }
-  function tileLines(box, list) {
-    box.textContent = "";
-    list.forEach((x) => box.appendChild(el("span", "ln" + (x[1] ? " " + x[1] : ""), x[0])));
+  // tile text never breaks inside a word: a line that is too long loses whole words, a list that is too long loses
+  // whole lines and counts them ("3 more")
+  function fitWords(n) {
+    if (!n.clientWidth || n.scrollWidth <= n.clientWidth) return;
+    const words = n.textContent.split(" ");
+    while (words.length > 1 && n.scrollWidth > n.clientWidth) {
+      words.pop();
+      n.textContent = words.join(" ").replace(/[\s,;:·-]+$/, "") + " …";
+    }
+  }
+  function put(id, text) { const n = $(id); n.textContent = text || ""; fitWords(n); }
+  function tileLines(box, list, dots) { // list: [text, class]
+    const draw = (count) => {
+      box.textContent = "";
+      list.slice(0, count).forEach((x) => {
+        const ln = el("span", "ln" + (x[1] ? " " + x[1] : ""));
+        if (dots && x[1] !== "m") ln.appendChild(el("i", "dot"));
+        const tx = el("span", "tx", x[0]);
+        ln.appendChild(tx);
+        box.appendChild(ln);
+        fitWords(tx);
+      });
+      if (count < list.length) box.appendChild(el("span", "ln m", t("tile_more").replace("%s", list.length - count)));
+    };
+    let count = list.length;
+    draw(count);
+    while (count > 1 && box.clientHeight && box.scrollHeight > box.clientHeight + 2) draw(--count);
+  }
+  function lateText(d) { return d.cancelled ? t("cancelled") : d.delay_min ? t("tile_late").replace("%s", d.delay_min) : ""; }
+  function layTiles() { // the size follows the place: the first tile is wide, the next two half, the last three small
+    const shown = [];
+    document.querySelectorAll(".tile[data-panel]").forEach((n) => {
+      n.classList.toggle("open", n.getAttribute("data-panel") === panel);
+      n.classList.remove("s-wide", "s-half", "s-small");
+      if (!n.hidden) shown.push(n);
+    });
+    const plan = window.JarvisTiles.tileSizes(shown.length);
+    shown.forEach((n, i) => n.classList.add("s-" + plan.sizes[i]));
+    $("tiles").style.gridTemplateRows = plan.heights.map((x) => "minmax(0, " + x + "fr)").join(" ");
   }
   function renderTiles() {
     const today = $("tile-today");
     if (!today) return;
-    // Today: weekday and date, the clock, the next departure (when shown) and the top to-dos
-    const deps = visibleDeps();
-    $("tile-today-big").textContent = dateText(false);
-    tileClock();
-    const tl = [];
-    if (deps.length) tl.push([t("tile_next").replace("%s", depText(deps[0], false)), "m"]);
-    const topTodos = pickTodos(todos, deps.length ? 2 : 3);
-    topTodos.forEach((x) => tl.push([todoLine(x), x.overdue ? "late" : ""]));
-    if (todoInfo.slipped && topTodos.length < 3) tl.push([t("slipped").replace("%s", todoInfo.slipped), "m"]);
-    tileLines($("tile-today-list"), tl);
-    // Weather: today's max big, min small, an icon for the sky, the rain chance and a summary; hidden without weather
     const w = glance && glance.weather;
+    const shop = tileCache.shop;
+    const home = tileCache.home;
+    const plugs = tileCache.plugs;
+    const pl = (plugs || []).filter((p) => p && p.light === true);
     $("tile-weather").hidden = !w;
+    $("tile-shopping").hidden = shop === null;
+    $("tile-lights").hidden = home === null && !pl.length;
+    $("tile-plugs").hidden = plugs === null || (plugs !== undefined && !plugs.length);
+    layTiles(); // before the texts: they are fitted to the size
+    // Today: the next departure (when shown) beside the top to-dos
+    const deps = visibleDeps();
+    $("tile-today-next").hidden = !deps.length;
+    today.classList.toggle("solo", !deps.length);
+    if (deps.length) {
+      const d = deps[0];
+      put("tile-today-big", d.time);
+      $("tile-today-late").textContent = lateText(d);
+      put("tile-today-mid", d.line + (d.direction ? "  " + d.direction : ""));
+      put("tile-today-then", deps[1] ? t("tile_then").replace("%s", deps[1].time + " " + deps[1].line) : "");
+    }
+    const tl = pickTodos(todos, 7).map((x) => [x.text, x.overdue ? "late" : ""]);
+    if (todoInfo.slipped) tl.push([t("slipped").replace("%s", todoInfo.slipped), "m"]);
+    if (!tl.length) tl.push([t("tile_notodo"), "m"]);
+    $("tile-today-count").textContent = String(Math.max(todoInfo.today || 0, todos.length) || "");
+    tileLines($("tile-today-list"), tl, true);
+    // Weather: today's high, the low, the sky and the rain chance; hidden without weather
     if (w) {
       setSkyIcon($("tile-weather-icon"), w);
       $("tile-weather-big").textContent = w.max != null ? Math.round(w.max) + "\u00B0" : "";
-      $("tile-weather-min").textContent = w.min != null ? Math.round(w.min) + "\u00B0" : "";
-      $("tile-weather-bar").style.setProperty("--p", String(Math.max(0, Math.min(100, w.rain_pct || 0)) / 100));
-      $("tile-weather-pct").textContent = w.rain_pct != null ? Math.round(w.rain_pct) + " % " + t("rain") : "";
-      $("tile-weather-mid").textContent = w.summary || w.sky || "";
+      $("tile-weather-min").textContent = w.min != null ? t("tile_low").replace("%s", Math.round(w.min) + "\u00B0") : "";
+      put("tile-weather-mid", t("sky_" + skyKind(w.sky)));
+      put("tile-weather-pct", w.rain_pct == null ? "" : t(w.rain_pct < 20 ? "tile_rainlow" : "tile_rain").replace("%s", Math.round(w.rain_pct)));
     }
-    // Shopping: the first open items
-    const shop = tileCache.shop;
-    $("tile-shopping").hidden = shop === null;
+    // Shopping: the open items that fit
     const open = (shop || []).filter((it) => !it.checked);
-    $("tile-shopping-lab").textContent = t("shopping") + (shop ? " \u00B7 " + open.length : "");
-    const sl = open.slice(0, open.length > 4 ? 3 : 4).map((it) => [it.text || it.name || "", ""]);
-    if (open.length > 4) sl.push([t("tile_more").replace("%s", open.length - 3), "m"]);
+    $("tile-shopping-count").textContent = open.length ? String(open.length) : "";
+    const sl = open.map((it) => [it.text || it.name || "", ""]);
     if (shop && !open.length) sl.push([t("tile_shopempty"), "m"]);
     tileLines($("tile-shopping-list"), sl);
     // Lights: rooms (and plug lights) that are on
-    const home = tileCache.home;
     const rooms = ((home && home.groups) || []).filter((g) => g.grouped_light);
-    const pl = (tileCache.plugs || []).filter((p) => p && p.light === true);
-    const lit = rooms.filter((g) => g.on).map((g) => g.name + (g.brightness != null ? " " + Math.round(g.brightness) + "\u00A0%" : ""))
-      .concat(pl.filter((p) => p.on).map((p) => p.name));
-    $("tile-lights").hidden = home === null && !pl.length;
+    const lit = rooms.filter((g) => g.on).map((g) => g.name).concat(pl.filter((p) => p.on).map((p) => p.name));
     $("tile-lights").classList.toggle("on", lit.length > 0);
-    $("tile-lights-big").textContent = home === undefined && !pl.length ? "" : lit.length ? t("tile_on").replace("%s", lit.length) : t("tile_alloff");
-    $("tile-lights-mid").textContent = lit.slice(0, 2).join(", ");
-    // Plugs: how many are on, and their power
-    const plugs = tileCache.plugs;
-    $("tile-plugs").hidden = plugs === null || (plugs !== undefined && !plugs.length);
+    const lightsKnown = home !== undefined || pl.length > 0;
+    put("tile-lights-big", !lightsKnown ? "" : lit.length ? t("tile_on").replace("%s", lit.length) : t("tile_alloff"));
+    put("tile-lights-mid", !lightsKnown ? "" : lit.length ? lit.join(", ") : t("tile_nolight"));
+    // Plugs: the power they draw, and how many are on
     const on = (plugs || []).filter((p) => p.on);
-    const watts = on.reduce((sum, p) => sum + (p.power_w != null ? p.power_w : 0), 0);
+    const watts = Math.round(on.reduce((sum, p) => sum + (p.power_w != null ? p.power_w : 0), 0));
+    const count = plugs ? t("tile_plugs").replace("%s", on.length).replace("%s", plugs.length) : "";
     $("tile-plugs").classList.toggle("on", on.length > 0);
-    $("tile-plugs-big").textContent = plugs ? t("tile_plugs").replace("%s", on.length).replace("%s", plugs.length) : "";
-    $("tile-plugs-mid").textContent = watts > 0 ? Math.round(watts) + " W" : on.slice(0, 2).map((p) => p.name).join(", ");
+    put("tile-plugs-big", watts > 0 ? watts + " W" : count);
+    put("tile-plugs-mid", watts > 0 ? count : on.map((p) => p.name).join(", "));
     renderTimerTile();
-    const shown = [];
-    document.querySelectorAll(".tile[data-panel]").forEach((n) => {
-      n.classList.toggle("open", n.getAttribute("data-panel") === panel);
-      n.classList.remove("wide");
-      if (!n.hidden) shown.push(n);
-    });
-    if (shown.length % 2) shown[shown.length - 1].classList.add("wide"); // a hidden tile leaves no hole in the grid
   }
   // tiles.js: rearranging, the weather day pager, guest Wi-Fi, and the instant refresh after a reply
   async function refreshNow() { // the tile feeds and the open panel, without a "Loading" flash
@@ -1226,7 +1359,6 @@
   }
   const TILES = window.JarvisTiles.create({ $, t, store, calm, api, lang: () => lang, panel: () => panel,
     onReorder: () => renderTiles(), refresh: refreshNow });
-  function tileClock() { const c = $("tile-today-clock"); if (c) c.textContent = clockText(); }
   function renderTimerTile() {
     const tile = $("tile-timer");
     const left = timerEnd ? Math.max(0, timerEnd - Date.now()) : 0;
@@ -1234,8 +1366,8 @@
     tile.classList.toggle("run", !!timerEnd);
     tile.classList.toggle("ringing", ringing());
     $("tile-timer-ring").style.setProperty("--p", timerEnd ? (left / total).toFixed(4) : ringing() ? "1" : "0");
-    $("tile-timer-big").textContent = timerEnd ? fmt(left) : ringing() ? t("done") : "+";
-    $("tile-timer-mid").textContent = timerEnd ? t("tile_left") : ringing() ? "" : t("tile_newtimer");
+    $("tile-timer-big").textContent = timerEnd ? fmt(left) : ringing() ? t("done") : t("tile_newtimer");
+    $("tile-timer-mid").textContent = timerEnd ? t("tile_left") : ringing() ? "" : t("tile_notimer");
   }
 
   // ---------- timer (client side only, survives reload)
@@ -1305,6 +1437,8 @@
     if (cd) cd.textContent = timerEnd ? fmt(timerEnd - Date.now()) : "0:00";
     renderTimerTile();
     $("home-clock").textContent = clockText();
+    const day = dateText(true);
+    if ($("home-date").textContent !== day) $("home-date").textContent = day;
   }
   async function pTimer(body) {
     fill(body);
@@ -1362,7 +1496,7 @@
     const a = $("idle-time").getBoundingClientRect();
     $("home-clock").textContent = clockText();
     const b = $("home-clock").getBoundingClientRect();
-    if (calm() || $("home").hidden || !a.height || !b.height) { idle.hidden = true; loadTiles(); return; }
+    if (calm() || $("home").hidden || !a.height || !b.height) { idle.hidden = true; pauseOrb(); loadTiles(); return; }
     const it = $("idle-time");
     it.style.setProperty("--wx", Math.round(b.left + b.width / 2 - (a.left + a.width / 2)) + "px");
     it.style.setProperty("--wy", Math.round(b.top + b.height / 2 - (a.top + a.height / 2)) + "px");
@@ -1376,6 +1510,7 @@
       document.body.classList.remove("waking");
       loadTiles();
     }, WAKE_MS);
+    pauseOrb();
   }
   // night: calmer motion (body.night in style.css); the idle-screen job sets it by the sun
   function setNight(on) { document.body.classList.toggle("night", !!on); }
@@ -1408,6 +1543,7 @@
       renderIdle();
       $("idle").hidden = false;
     }
+    pauseOrb();
   }
   ["pointerdown", "keydown", "touchstart"].forEach((ev) => document.addEventListener(ev, (e) => {
     // a touch on the idle clock may be the start of the exit long-press: wake on release instead
@@ -1750,7 +1886,8 @@
     const name = b.getAttribute("data-panel");
     if (panel === name) closePanel(true); else openPanel(name);
   }));
-  window.addEventListener("resize", fitOrb);
+  window.addEventListener("resize", () => { fitOrb(); renderTiles(); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { fitOrb(); renderTiles(); }); // texts are fitted to the real font
 
   function start() {
     show("home");
@@ -1762,6 +1899,7 @@
     loadTodos();
     loadScreen();
     loadTiles();
+    ROOM.load();
     loadHistory().catch(() => {}).then(() => stream(++streamRun));
   }
   loadTimer();
@@ -1776,7 +1914,7 @@
   // ---------- auto-update: reload (while idle) when the served page code differs from the loaded one
   const sigOf = (txt) => txt.length + ":" + Array.from(txt).reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
   // every file of the page counts (script, orb script, stylesheet, html), not only app.js
-  const PAGE_FILES = [SCRIPT_URL, "/kiosk/orb.js", "/kiosk/keyboard.js", "/kiosk/skydata.js", "/kiosk/sky.js", "/kiosk/idle.js", "/kiosk/wakehook.js", "/kiosk/tiles.js", "/kiosk/idle.css", "/kiosk/style.css", "/kiosk/index.html"];
+  const PAGE_FILES = [SCRIPT_URL, "/kiosk/orb.js", "/kiosk/orbgl.js", "/kiosk/keyboard.js", "/kiosk/skydata.js", "/kiosk/sky.js", "/kiosk/idle.js", "/kiosk/wakehook.js", "/kiosk/tiles.js", "/kiosk/room.js", "/kiosk/idle.css", "/kiosk/style.css", "/kiosk/index.html"];
   async function pageSig() {
     const parts = [];
     for (const u of PAGE_FILES) {
@@ -1797,8 +1935,9 @@
     } catch (e) { /* server away: try again later */ }
   }
   setInterval(checkUpdate, UPDATE_MS);
-  setInterval(() => { timerTick(); idleTick(); tileClock(); }, 1000);
+  setInterval(() => { timerTick(); idleTick(); }, 1000);
   setInterval(loadGlance, 300000);
   setInterval(loadTodos, 120000);
+  setInterval(() => { if (token) ROOM.load(); }, 600000);
   setInterval(loadTiles, TILE_MS);
 })();

@@ -28,9 +28,9 @@
       wifi_open: "Open network, no password.", wifi_err: "The QR code cannot be shown right now.",
     },
     de: {
-      tiles_done: "Fertig", set_tiles: "Kachel-Anordnung", set_tiles_reset: "Anordnung zuruecksetzen",
-      wx_today: "Heute", wx_tomorrow: "Morgen", wx_prev: "Vorheriger Tag", wx_next: "Naechster Tag", wx_hours_day: "Im Tagesverlauf",
-      wifi: "Gaeste-WLAN", wifi_show: "QR zeigen", wifi_title: "Gaeste-WLAN", wifi_scan: "Mit der Handykamera scannen und verbinden.",
+      tiles_done: "Fertig", set_tiles: "Kachel-Anordnung", set_tiles_reset: "Anordnung zurücksetzen",
+      wx_today: "Heute", wx_tomorrow: "Morgen", wx_prev: "Vorheriger Tag", wx_next: "Nächster Tag", wx_hours_day: "Im Tagesverlauf",
+      wifi: "Gäste-WLAN", wifi_show: "QR zeigen", wifi_title: "Gäste-WLAN", wifi_scan: "Mit der Handykamera scannen und verbinden.",
       wifi_net: "Netzwerk", wifi_pass: "Passwort", wifi_pass_show: "Passwort zeigen", wifi_pass_hide: "Passwort verbergen",
       wifi_open: "Offenes Netz, kein Passwort.", wifi_err: "Der QR-Code kann gerade nicht gezeigt werden.",
     },
@@ -61,8 +61,15 @@
     let i = 0;
     return order.map((x) => (vis.has(x) ? shown[i++] : x));
   }
-  /** Index of the visible tile that spans both columns (the last one of an odd count), else -1. */
-  function wideIndex(n) { return n % 2 ? n - 1 : -1; }
+  /** Sizes by place for n visible tiles: one wide, then rows of two halves and three small ones, no hole for any n.
+   * heights = the share of each row. Because the size belongs to the place, a tile dragged elsewhere takes it over. */
+  function tileSizes(n) {
+    const plans = { 0: [], 1: [1], 2: [1, 1], 3: [1, 2], 4: [1, 3], 5: [1, 2, 2], 6: [1, 2, 3] };
+    const rows = plans[n] || [1, 2].concat(Array(Math.floor((n - 3) / 3)).fill(3), (n - 3) % 3 ? [(n - 3) % 3] : []);
+    const name = { 1: "wide", 2: "half", 3: "small" };
+    const high = { 1: 1.12, 2: 1, 3: 0.72 };
+    return { sizes: rows.reduce((all, k) => all.concat(Array(k).fill(name[k])), []), heights: rows.map((k) => high[k]) };
+  }
   /** The slot under a point: the rect that contains it, else the one with the nearest centre. */
   function slotAt(rects, x, y) {
     let best = -1;
@@ -282,7 +289,7 @@
       const others = vis.filter((x) => x !== n);
       const first = new Map(others.map((x) => [x, x.getBoundingClientRect()]));
       applyOrder(moveTile(tiles().map(idOf), vis.map(idOf), idOf(n), target));
-      h.onReorder(); // renderTiles: the odd-last-tile-spans-two rule follows the new order
+      h.onReorder(); // renderTiles: sizes follow the new order
       follow();
       flip(others, first);
     }
@@ -586,7 +593,7 @@
   }
 
   const api = {
-    parseOrder, mergeOrder, moveTile, wideIndex, slotAt, Press, classifySwipe, clampDay, stepDay, usableDays, sampleHours,
+    parseOrder, mergeOrder, moveTile, tileSizes, slotAt, Press, classifySwipe, clampDay, stepDay, usableDays, sampleHours,
     dayLabel, checkSvg, RefreshPlanner, STRINGS, ORDER_KEY, LONG_MS, SLOP_PX, SWIPE_PX, REFRESH_GAP_MS, REFRESH_LATE_MS, create,
   };
   root.JarvisTiles = api;

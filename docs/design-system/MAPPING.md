@@ -1,6 +1,7 @@
-# Token mapping (DRAFT)
+# Token mapping
 
-Status: draft, provisional (kiosk not confirmed). Sources: Android `ui/Theme.kt` + `ui/Palettes.kt` ("Jarvis Core", Material 3,
+Status: the kiosk tokens are confirmed (2026-12-25); this mapping still describes the older kiosk values in places and is the
+to-do list for the app and the admin console. Sources: Android `ui/Theme.kt` + `ui/Palettes.kt` ("Jarvis Core", Material 3,
 accent hue chosen per instance, light and dark), admin console `admin_console/templates/_style.css` (macOS-like, light + dark by
 `prefers-color-scheme`, accent from the system).
 
@@ -28,7 +29,7 @@ accent hue chosen per instance, light and dark), admin console `admin_console/te
 
 Kiosk: system-ui, 24 px base. Android: Manrope (display) + Inter (body) + JetBrains Mono (labels), M3 scale (bodyLarge 16 sp
 etc.). Admin: system UI stack, mono stack. Gap: the kiosk is read at 1-2 m so its sizes (18-48 px) are not transferable to the
-phone; transfer **roles** (caption, label, title, key, talk), not sizes. Kiosk could adopt Inter/Manrope if bundled locally.
+phone; transfer **roles** (caption, label, title, key, talk), not sizes. The kiosk now uses Manrope too, from its own server.
 
 ## Radius and shape
 

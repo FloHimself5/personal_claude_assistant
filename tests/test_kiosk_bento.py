@@ -9,7 +9,7 @@ import pytest
 from personal_claude_assistant.app_api.kiosk_routes import KIOSK_ROUTES
 from personal_claude_assistant.kiosk.web import ASSETS, WEB
 
-PANELS = ("today", "weather", "lights", "shopping", "plugs", "timer")  # grid order; History is gone
+PANELS = ("today", "weather", "shopping", "lights", "plugs", "timer")  # grid order; History is gone
 TILE_KEYS = (
     "tile_on",
     "tile_alloff",
@@ -143,8 +143,12 @@ def test_no_inline_code_navigation_or_new_files():
         "sky.js",
         "skydata.js",
         "tiles.js",
+        "orbgl.js",
+        "room.js",
         "idle.css",
         "style.css",
+        "manrope.woff2",
+        "manrope-OFL.txt",
     }
 
 
@@ -175,11 +179,10 @@ def test_tile_grid_order_weather_tile_and_no_history_left():
         "tile-weather-icon",
         "tile-weather-big",
         "tile-weather-min",
-        "tile-weather-bar",
         "tile-weather-pct",
     ):
         assert f'id="{i}"' in html, i
-    assert "<svg" in html and "http" not in _section(html, 'id="tile-weather"', 'id="tile-lights"')
+    assert "<svg" in html and "http" not in _section(html, 'id="tile-weather"', 'id="tile-shopping"')
     assert "weather: pWeather" in js and '$("tile-weather").hidden = !w' in js
     assert (
         "@media (prefers-reduced-motion: reduce)" in css and "*, *::before, *::after { animation: none" in css
@@ -188,7 +191,7 @@ def test_tile_grid_order_weather_tile_and_no_history_left():
 
 def test_today_tile_has_no_weather_and_panel_no_departures():
     js = _read("app.js")
-    tile = js.split("// Today: weekday and date", 1)[1].split("// Weather:", 1)[0]
+    tile = js.split("// Today: the next departure", 1)[1].split("// Weather:", 1)[0]
     assert "glance.weather" not in tile and "visibleDeps()" in tile
     panel = js.split("async function pToday(body)", 1)[1].split("// weather panel", 1)[0]
     assert "departures" not in panel and "weather" not in panel and "slice(0, 7)" in panel
