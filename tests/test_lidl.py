@@ -387,6 +387,8 @@ def app_rig(tmp_path):
     api = FakeLidl([ticket("T1", "2026-12-10")])
     feature.transport = httpx.MockTransport(api.handler)
     assert feature.build(ctx, LidlConfig(enabled=True)) is not None
+    # pinned: the first sync skips older receipts, and the sample receipt has a fixed date
+    feature.sync.clock = lambda: datetime(2026, 12, 11, 8, 0, tzinfo=UTC)
 
     class D:
         name = "Phone"
