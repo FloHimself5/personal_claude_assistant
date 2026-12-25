@@ -43,51 +43,42 @@ python3 scripts/jarvis_watch.py --server ... --loop 60                   # poll 
 
 Without `--loop` one run is one check, meant for a timer firing every minute.
 
-## Example: systemd timer (Linux)
-
-`~/.config/systemd/user/jarvis-watch.service`:
+## Install it for good
 
 ```
-[Service]
-Type=oneshot
-EnvironmentFile=%h/.config/jarvis_watch.env   # JARVIS_WATCH_SERVER=..., JARVIS_WATCH_NTFY_URL=...
-ExecStart=/usr/bin/python3 <repo>/scripts/jarvis_watch.py
+python3 scripts/jarvis_watch.py install --dry-run --server https://<host>.<tailnet>.ts.net --require-ready
+python3 scripts/jarvis_watch.py install --server https://<host>.<tailnet>.ts.net --require-ready
+python3 scripts/jarvis_watch.py uninstall            # --dry-run works here too
 ```
 
-`~/.config/systemd/user/jarvis-watch.timer`:
+This makes it a service of your user that starts at login and is restarted when it stops: a LaunchAgent
+(`com.jarvis-watch`, log `~/Library/Logs/jarvis-watch.log`) on macOS, the systemd user unit
+`jarvis-watch.service` on Linux (without a login session: `loginctl enable-linger $USER` once). `--dry-run` shows
+every file and command and changes nothing.
 
-```
-[Timer]
-OnBootSec=1min
-OnUnitActiveSec=1min
-[Install]
-WantedBy=timers.target
-```
-
-`systemctl --user enable --now jarvis-watch.timer`
-
-## Example: launchd (macOS)
-
-`~/Library/LaunchAgents/jarvis-watch.plist`:
-
-```
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>Label</key><string>jarvis-watch</string>
-  <key>ProgramArguments</key><array>
-    <string>/usr/bin/python3</string>
-    <string><repo>/scripts/jarvis_watch.py</string>
-    <string>--config</string><string>/Users/<you>/.config/jarvis_watch.json</string>
-  </array>
-  <key>StartInterval</key><integer>60</integer>
-  <key>RunAtLoad</key><true/>
-</dict></plist>
-```
-
-`launchctl load ~/Library/LaunchAgents/jarvis-watch.plist`
+- It checks every 60 s (`--loop SECONDS` for another interval).
+- The settings, also those from the environment, go to `~/.config/jarvis_watch.json`, readable only by you. Running
+  `install` again keeps them; a flag changes that one setting.
+- The service runs a copy of the script in `~/.local/share/jarvis-watch/` (macOS does not let services read
+  `~/Documents`). Run `install` again after an update of the script.
+- On Linux pass `--ntfy-url` or `--webhook-url`: there is no desktop notification.
+- A watchdog you started by hand keeps running and would alert a second time; `install` prints how to stop it.
 
 A laptop that sleeps does not poll; for always-on coverage run the script on a second always-on box too.
+
+## What the server tells by itself
+
+The `power` feature (`power:` in `config.yaml`, on by default, admin instance only):
+
+- **On battery** (Linux, `/sys/class/power_supply`): after `battery_notice_minutes` (5) without the charger one
+  notice, at `low_percent` (30) one urgent notice that also comes during quiet hours, and one when power is back.
+  Machines without a battery do nothing; batteries of mice and controllers are ignored. For a server on a laptop that
+  is unplugged on purpose set `enabled: false`.
+- **After an outage**: "I was offline from X to Y" about 2 minutes after the start when the gap was longer than
+  `outage_notice_minutes` (15; 0 = off). An ordinary restart is not mentioned, nor is a sleep from which the
+  machine woke up without a restart.
+
+What was missed meanwhile: [platforms.md](platforms.md), "Backup and smoke test".
 
 ## On the phone
 

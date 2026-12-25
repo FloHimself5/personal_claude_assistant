@@ -18,7 +18,7 @@ FEATURE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
                 "usersettings", "nightshift", "feedback", "regression", "claude_login", "dashboard",
                 "admin_console", "devbridge", "connections", "device_actions", "findphone", "app", "notify",
                 "notifications", "discord_board", "desktop", "instance")),
-    ("System", ("security", "backup", "logging", "debugger", "doctor", "connectivity", "diagnostics",
+    ("System", ("security", "backup", "power", "logging", "debugger", "doctor", "connectivity", "diagnostics",
                 "usage", "update_canary")),
 )  # fmt: skip
 FEATURE_LABELS = {
@@ -32,7 +32,7 @@ FEATURE_LABELS = {
     "lidl": "Lidl receipts", "us": "Shared space", "app": "Phone app", "delegation": "Sub-agents",
     "context": "Day facts", "devbridge": "Developer inbox", "credits": "Credits",
     "fastpath": "Fast path", "notify": "Web push", "findphone": "Find my phone",
-    "todos_upkeep": "To-do upkeep",
+    "todos_upkeep": "To-do upkeep", "power": "Power and outages",
 }  # fmt: skip
 GROUP_ORDER = [g for g, _ in FEATURE_GROUPS] + ["Plugins", "Other"]
 
@@ -58,7 +58,7 @@ LABELS_DE = {
     "usersettings": "Einstellungen per Chat", "nightshift": "Nachtschicht", "warnings": "Wetterwarnungen",
     "lidl": "Lidl-Kassenbons", "us": "Gemeinsamer Bereich", "app": "Handy-App", "delegation": "Sub-Agenten",
     "context": "Tagesfakten", "devbridge": "Entwickler-Postfach", "location": "Standort",
-    "calendar": "Kalender", "notes": "Notizen",
+    "calendar": "Kalender", "notes": "Notizen", "power": "Strom und Ausfälle",
     "lists": "Listen", "workouts": "Training", "birthdays": "Geburtstage", "expenses": "Ausgaben",
     "contracts": "Verträge", "paperwork": "Papierkram", "learning": "Sprachenlernen", "jokes": "Witze",
     "backup": "Backup", "security": "Sicherheit", "autonomy": "Automatik", "overview": "Übersicht",

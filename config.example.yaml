@@ -582,6 +582,12 @@ backup:                       # nightly local backup of all *.db (sqlite backup 
   disk_min_gb: 5              # alert below this free space (max once per 12 h); 0 = off
   disk_check_minutes: 30
 
+power:                        # admin instance only; docs/monitoring.md
+  enabled: true
+  battery_notice_minutes: 5   # Linux server with a battery: notice after this long without the charger
+  low_percent: 30             # urgent notice, also in quiet hours (some systems suspend at 10 to 20 %)
+  outage_notice_minutes: 15   # "I was offline from X to Y" after a longer gap; 0 = off
+
 nightshift:
   enabled: false
   start: "22:30"              # shift starts here (or earlier with /night or "good night")

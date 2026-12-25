@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -20,6 +21,8 @@ log = logging.getLogger(__name__)
 
 Note = Callable[[str], Awaitable[None]]
 Repost = Callable[[str], Awaitable[str]]
+SLEPT_S = 30.0
+"""A wait that took this much longer than planned: the machine slept."""
 
 
 @dataclass
@@ -50,6 +53,14 @@ class Watchdog:
         self.repost = repost
         self._reminded: set[tuple[str, float]] = set()
         """(job id, waiting since) already reminded about (waits without a pending record)."""
+        self._asleep: deque[tuple[float, float]] = deque(maxlen=50)
+        """Spans of the wall clock in which nothing ran here: the machine slept, or the clock was set."""
+
+    def _awake_minutes(self, since: float, now: float) -> float:
+        """Minutes from `since` to `now` without the time the machine slept: a job cannot work, and nobody
+        can answer it, while the server is asleep."""
+        slept = sum(max(0.0, min(end, now) - max(start, since)) for start, end in self._asleep)
+        return (now - since - slept) / 60
 
     async def tick(self) -> list[str]:
         """One check; returns what was done (for logs and tests)."""
@@ -59,7 +70,7 @@ class Watchdog:
         for j in live.jobs():
             if j.status == "waiting":
                 since = j.pending.since if j.pending is not None else j.status_since
-                minutes = (now - since) / 60
+                minutes = self._awake_minutes(since, now)
                 if minutes > self.cfg.waiting_cancel_min:
                     if await self.manager.cancel(j.id):
                         done.append(f"cancel-waiting {j.id}")
@@ -76,7 +87,7 @@ class Watchdog:
                             log.exception("watchdog: re-posting the prompt of job %s failed", j.id)
                     await self._note(f"{j.agent} ({j.id}) is waiting for {waits_for(j)}")
             elif j.status == "running":
-                idle = (now - (j.last_activity or j.started)) / 60
+                idle = self._awake_minutes(j.last_activity or j.started, now)
                 if idle > self.cfg.stalled_min and await self.manager.cancel(j.id):
                     done.append(f"cancel-stalled {j.id}")
                     await self._note(
@@ -106,12 +117,16 @@ class Watchdog:
             log.exception("watchdog: note failed")
 
     async def run(self, stop: asyncio.Event) -> None:
+        clock = self.manager.live.clock
         while not stop.is_set():
             try:
                 await self.tick()
             except Exception:
                 log.exception("watchdog tick failed")
+            before = clock()
             try:
                 await asyncio.wait_for(stop.wait(), self.cfg.interval_s)
             except TimeoutError:
                 pass
+            if (after := clock()) - before > self.cfg.interval_s + SLEPT_S:
+                self._asleep.append((before, after))

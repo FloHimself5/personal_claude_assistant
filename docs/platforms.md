@@ -359,6 +359,17 @@ runs it and the restore test. The doctor has a "Backup: last success" check. The
 winget `FiloSottile.age`); its `*_keychain` settings read the macOS Keychain, elsewhere `keyring`
 (`--extra secrets`).
 
+A backup missed because the server was off runs about 3 minutes after the next start, once; instances on one
+machine take turns. After a sleep it runs within 5 minutes. The other nightly jobs after an outage:
+
+| Job | Made up for? |
+|---|---|
+| Backup, security check (10 min after the start, covers the files since the last one), memory upkeep (after 10 min) | yes |
+| Update canary, doctor | yes, later on the same day (as before) |
+| Briefing, evening and weekly review, your own routines | only up to 2 hours late: a later one would be stale |
+| Lidl sync | no: the next night fetches the same receipts |
+| Night shift, nightly debugger, weekly regression | no: they would use the plan while you are using it |
+
 Two quiet checks run beside it: a smoke test 20 s after start (state db, `/healthz`, the public Tailscale URL
 when configured, the agent object; it posts only on failure) and a disk watch (alert below `backup.disk_min_gb`,
 at most every 12 h). Failures go to the admin as system notices.

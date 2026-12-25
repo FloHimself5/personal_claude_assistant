@@ -13,13 +13,16 @@ from typing import Any
 from ..config import SecurityCheckConfig
 from ..core.feature import BackgroundTask, Feature, FeatureContext
 from ..core.interfaces import Card, CommandHandler, IncomingMessage, admin_only
-from ..util.clock import seconds_until, stopped_within
+from ..util.clock import missed, seconds_until, stopped_within
 from . import report
 from .scan import Finding, Scanner, ScanResult
 
 log = logging.getLogger("assistant")
 
 KEEP_DAYS = 30
+MAX_WINDOW = timedelta(days=30)
+CATCH_UP_DELAY = 600.0
+"""A scan missed while the server was off runs this long after the start (after the missed backup)."""
 Post = Callable[[str, dict[str, Any], Card], Awaitable[None]]
 
 
@@ -57,8 +60,11 @@ class SecurityCheck:
 
     def check(self) -> tuple[ScanResult, list[Finding]]:
         """Scan; returns (result, findings not reported before). Updates the state."""
-        res = self.scanner().run()
         now = self.clock()
+        scanner = self.scanner()
+        if (last := self.last_run()) is not None:  # after an outage: also the files since the last scan
+            scanner.since = min(scanner.since, max(last, now - MAX_WINDOW).timestamp())
+        res = scanner.run()
         state = self._load()
         cutoff = (now - timedelta(days=KEEP_DAYS)).isoformat()
         seen: dict[str, str] = {k: v for k, v in state.get("seen", {}).items() if v >= cutoff}
@@ -101,14 +107,30 @@ class SecurityCheck:
     def seconds_until(self) -> float:
         return seconds_until(self.cfg.time, self.clock())
 
-    async def run(self, stop: asyncio.Event) -> None:
+    def last_run(self) -> datetime | None:
+        try:
+            return datetime.fromisoformat(self.last["at"])
+        except (KeyError, ValueError, TypeError):
+            return None
+
+    async def _run_if_missed(self) -> None:
+        if not missed(self.cfg.time, self.clock(), self.last_run()):
+            return
+        try:
+            await self.run_once()
+        except Exception:
+            log.exception("security check failed")
+
+    async def run(self, stop: asyncio.Event, catch_up_delay: float = CATCH_UP_DELAY) -> None:
+        """Nightly; at first the scan of a night the server was off. The first wait may cover the regular
+        time as well: then the two are one."""
+        if await stopped_within(stop, catch_up_delay):
+            return
+        await self._run_if_missed()
         while not stop.is_set():
             if await stopped_within(stop, self.seconds_until()):
                 return
-            try:
-                await self.run_once()
-            except Exception:
-                log.exception("security check failed")
+            await self._run_if_missed()
 
 
 def make_scanner(settings: Any) -> Callable[[], Scanner]:

@@ -1,7 +1,7 @@
 """Routine loop: built-in messages (briefing, evening, weekly, Trash review) and chat-defined routines.
 
 Each routine runs at most once per scheduled slot (last slot is stored before running); a slot missed
-while the bot was down still runs if it is at most MAX_LATE old."""
+while the bot was down still runs if it is at most MAX_LATE old (memory upkeep: CATCH_UP)."""
 
 from __future__ import annotations
 
@@ -52,6 +52,10 @@ log = logging.getLogger(__name__)
 
 TOP_KEY = "briefing:top"
 MAX_LATE = timedelta(hours=2)
+CATCH_UP = timedelta(hours=24)
+"""How late a routine marked `catch_up` (maintenance, no message) may still run ..."""
+CATCH_UP_AFTER = timedelta(minutes=10)
+"""... and how long after the start: a missed backup goes first."""
 TICK_SECONDS = 30
 
 
@@ -136,6 +140,8 @@ class Builtin:
     schedule: Schedule
     run: Callable[[], Awaitable[None]]
     hidden: bool = False
+    catch_up: bool = False
+    """Maintenance that is still worth it hours later; messages are not (they would be stale)."""
 
 
 class RoutineService(Brief2Mixin):
@@ -159,6 +165,7 @@ class RoutineService(Brief2Mixin):
         self.poll_seconds = poll_seconds
         self._tasks: set[asyncio.Task[None]] = set()
         self._missing: set[str] = set()
+        self._first_tick: datetime | None = None
         self.budget: Any = None
         """core.limits.DailyBudget (set by the wiring): once reached, model runs are skipped."""
         self._prefs: BriefPrefs | None = None
@@ -244,6 +251,7 @@ class RoutineService(Brief2Mixin):
                     f"daily {c.memory_upkeep.time}",
                     parse_schedule(f"daily {c.memory_upkeep.time}"),
                     self._memory_upkeep,
+                    catch_up=True,
                 )
             )
         if c.mail_review.enabled and self.manager and c.mail_review.agent in self.manager.registry:
@@ -281,11 +289,22 @@ class RoutineService(Brief2Mixin):
             for t in list(self._tasks):
                 t.cancel()
 
-    def _due(self, key: str, sched: Schedule, now: datetime, not_before: datetime | None = None) -> bool:
+    def _due(
+        self,
+        key: str,
+        sched: Schedule,
+        now: datetime,
+        not_before: datetime | None = None,
+        catch_up: bool = False,
+    ) -> bool:
         slot = sched.last_slot(now)
-        if slot is None or now - slot > MAX_LATE or (not_before and slot < not_before):
+        if slot is None or (not_before and slot < not_before):
             return False
         last = self.store.last_slot(key)
+        if now - slot > MAX_LATE:
+            up = now - (self._first_tick or now)
+            if not catch_up or last is None or now - slot > CATCH_UP or up < CATCH_UP_AFTER:
+                return False
         if last is not None and last >= slot:
             return False
         self.store.set_last_slot(key, slot)  # before running: never twice, even after a restart
@@ -293,11 +312,12 @@ class RoutineService(Brief2Mixin):
 
     def tick(self, now: datetime) -> None:
         """Start every routine whose slot is due (each in its own task)."""
+        self._first_tick = self._first_tick or now
         bridge = self.manager.events if self.manager is not None else None
         if getattr(bridge, "hold", None) is not None and bridge.hold.held and not bridge.quiet_now():
             self._spawn("release_held", bridge.release_held())
         for b in self.builtins():
-            if self._due(f"builtin:{b.key}", b.schedule, now):
+            if self._due(f"builtin:{b.key}", b.schedule, now, catch_up=b.catch_up):
                 self._spawn(b.key, b.run())
         self.tick_brief(now)
         for r in self.store.list():

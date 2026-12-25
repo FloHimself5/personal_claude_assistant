@@ -978,6 +978,19 @@ class BackupConfig(BaseModel):
     """Also tidy once a week, not only when the disk watch finds low space."""
 
 
+class PowerConfig(BaseModel):
+    """Power and outages of the machine: a notice when a server with a battery runs on it (Linux), an urgent
+    one when it is low, one when power is back; "I was offline from X to Y" after a start. Admin only."""
+
+    enabled: bool = True
+    battery_notice_minutes: float = Field(5, ge=0)
+    """On battery for this long before the first notice."""
+    low_percent: int = Field(30, ge=1, le=99)
+    """The urgent notice (also during quiet hours). Some systems suspend at 10 to 20 %: leave time to act."""
+    outage_notice_minutes: float = Field(15, ge=0)
+    """A gap longer than this is an outage, a shorter one an ordinary restart; 0 = no such notice."""
+
+
 class NightShiftConfig(BaseModel):
     """Night shift: while the owner sleeps, Claude Code (headless, subscription login) improves the repo in a
     git worktree on a branch `night/YYYY-MM-DD`; the morning card offers merge / discard (docs/nightshift.md).
@@ -2289,6 +2302,7 @@ class Settings(BaseModel):
     security: SecurityCheckConfig = Field(default_factory=SecurityCheckConfig)
     feedback: FeedbackConfig = Field(default_factory=FeedbackConfig)
     backup: BackupConfig = Field(default_factory=BackupConfig)
+    power: PowerConfig = Field(default_factory=PowerConfig)
     us: UsConfig = Field(default_factory=UsConfig)
     expenses: ExpensesConfig = Field(default_factory=ExpensesConfig)
     lidl: LidlConfig = Field(default_factory=LidlConfig)

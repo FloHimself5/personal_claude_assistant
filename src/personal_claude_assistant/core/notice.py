@@ -175,6 +175,10 @@ TEXTS: dict[str, dict[str, str]] = {
         "backup_body": "Seit {since} keine gute Sicherung: {error}. Beheben und dann /backup now senden.",
         "backup_alert": "Die Datensicherung funktioniert seit {since} nicht: {error}. "
         "Beheben und dann /backup now senden.",
+        "power_battery": "Der Server läuft auf Akku ({battery}). Steckt das Netzteil?",
+        "power_low": "Server-Akku fast leer: {percent}%. Bitte jetzt einstecken, sonst geht er aus.",
+        "power_back": "Der Server hat wieder Strom (Akku {battery}).",
+        "power_offline": "Ich war offline von {start} bis {end}.",
     },
     "en": {
         "allow": "Allow",
@@ -217,6 +221,10 @@ TEXTS: dict[str, dict[str, str]] = {
         "backup_title_of": "Backups of {name} are not working",
         "backup_body": "No good backup since {since}: {error}. Fix it, then send /backup now.",
         "backup_alert": "Backups have not worked since {since}: {error}. Fix it, then send /backup now.",
+        "power_battery": "The server is running on battery ({battery}). Is it plugged in?",
+        "power_low": "The server's battery is low: {percent}%. Plug it in now, or it will switch off.",
+        "power_back": "The server has power again (battery {battery}).",
+        "power_offline": "I was offline from {start} to {end}.",
     },
 }
 LANGUAGES = tuple(TEXTS)
