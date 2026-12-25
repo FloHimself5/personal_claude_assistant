@@ -16,6 +16,8 @@ ASSETS: dict[str, str] = {
     "index.html": "text/html; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
     "orb.js": "text/javascript; charset=utf-8",
+    "orbgl.js": "text/javascript; charset=utf-8",
+    "room.js": "text/javascript; charset=utf-8",
     "keyboard.js": "text/javascript; charset=utf-8",
     "idle.js": "text/javascript; charset=utf-8",
     "sky.js": "text/javascript; charset=utf-8",
@@ -24,9 +26,12 @@ ASSETS: dict[str, str] = {
     "tiles.js": "text/javascript; charset=utf-8",
     "idle.css": "text/css; charset=utf-8",
     "style.css": "text/css; charset=utf-8",
+    "manrope.woff2": "font/woff2",  # SIL Open Font License, text beside it
+    "manrope-OFL.txt": "text/plain; charset=utf-8",
 }
 CSP = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
+    "font-src 'self'; "
     "media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
     "frame-ancestors 'none'"
 )

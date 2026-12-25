@@ -1,86 +1,75 @@
-# Jarvis design system (DRAFT)
+# Jarvis design system
 
-Status: **draft, provisional.** Extracted from the Bento kiosk page (`src/personal_claude_assistant/kiosk/web/`)
-before the user has confirmed that layout. Values live in `tokens.json`; `tokens.css` is generated
-(`uv run python scripts/design_tokens.py write`, `check` verifies sync). Live samples: `styleguide.html`.
+Status: **confirmed** for the kiosk (approved 2026-12-25); the phone app follows section by section. Values live in
+`tokens.json`; `tokens.css` is generated (`uv run python scripts/design_tokens.py write`, `check` verifies sync, `contrast`
+prints every pair). The kiosk's `style.css` repeats the colours; a test keeps them equal. Live samples: `styleguide.html`.
 Android/admin mapping: `MAPPING.md`.
 
 ## Principles
 
-- **Calm.** Dark Fjord palette, one accent hue, motion only on transform/opacity, nothing repeats without a reason.
-- **Glanceable.** Big type (24 px base, 26 px titles), one fact per tile, readable from 1-2 m.
+- **Quiet surfaces.** Page, tile, raised control: three neutral steps. No outlines, no gradients, no glow outside the orb.
+- **Colour has a job.** Blue is Jarvis (orb, Talk, focus, running timer). Amber is "on" or "needs you". Red is an error. The
+  selected choice is filled with the text colour. Everything else is neutral.
+- **Size follows content.** What matters today is wide, a switch or a timer is small. No half-empty boxes.
+- **One of each.** One font, one icon set (24 px line icons, 1.75 stroke, round ends), one clock. No emoji as icons.
+- **Glanceable.** One fact per tile, readable from 1-2 m; larger screens get larger type.
+- **Nothing cut off.** Text ends at a word, a list ends with "3 more", empty states are a short sentence.
 - **Touch-first.** Targets of at least 56 px, no hover states, press = "sink" (scale .94 and darken).
-- **Idle by sun.** After inactivity the page becomes a quiet clock scene; sunrise/sunset decide day vs. night.
-  Night calms further: no repeating pulses, panels only fade, slower drift.
-- **Local and private.** No web fonts, no external requests, no icons from CDNs.
+- **Local and private.** The font is served by the kiosk itself (Manrope, SIL Open Font License); no external requests.
+- **Night.** After sunset the same layout in darker values and with less motion; after inactivity a quiet clock scene.
 
 ## Layout
 
-- **Bento grid.** Board = two columns (5fr stage with orb, 6fr tile side). Tiles: 2 equal columns, equal rows,
-  16 px gap. Compact layout at max-width 1100 px or max-height 700 px, stacked at max-width 860 px.
-- **Tile anatomy.** 28 px radius, 18/22 px padding, 2 px `bg3` border, gradient `bg2` to `bg1` (160 deg), 6 px inner gap:
-  small muted label, one big value, one muted detail line. Text never overflows (`min-width: 0`, ellipsis).
-- **Panel/overlay.** A tile grows in place into its panel (drawer, 30 px radius, `elevation.panel`, 420 ms in, 300 ms out;
-  at night only a fade). One close button (min 150 x 64 px) in the top bar. Overlays (QR, keyboard) cover the stage, not the page.
-- **Drag-rearrange.** Long-press enters edit mode: tiles wiggle (360 ms, day only; at night a dashed accent outline).
-  The lifted tile scales 1.04 with `elevation.lift` and follows the finger; others glide to the new slot (FLIP, 240 ms).
-  A "Done" pill ends it.
+- **Board.** Stage (500 parts) and tiles (660 parts), 48 px apart, 32 px page edge. Clock and date above the orb, buttons above
+  the tiles. Compact at max-width 1100 px or max-height 700 px, narrow at 860 px, large from 1700 x 950.
+- **Tiles.** Six columns, 12 px gap; places are wide (6), half (3) or small (2). 20 px radius, 20/24 px padding: a label with its
+  icon, one figure, one or two muted lines at the bottom.
+- **Panel.** A tile grows in place into its panel (24 px radius, `elevation.panel`, 420 ms in, 300 ms out; at night only a
+  fade). Title or view switch on the left, one 64 px close button on the right.
+- **Drag-rearrange.** Long-press enters edit mode: tiles wiggle (at night a dashed outline), the lifted tile scales 1.04 with
+  `elevation.lift`, others glide (FLIP, 240 ms). A "Done" button ends it.
 
 ## Components
 
 | Component | Rules |
 |---|---|
-| Tile | see anatomy; `:active` scale .97 |
-| Panel | grown tile, `bg1` fill, accent-tinted border |
-| Button | 56 px min, 16 px radius, 2 px `bg3` border, `bg2` fill, focus ring 3 px accent offset 2 px |
-| Talk button | 88 px high, pill, accent fill, `on-accent` text, 34 px bold, glow; held = `rec` colour |
-| Orb | canvas, left stage, press-and-hold to talk; state label below (22 px muted) |
-| I heard block | `bg1`, 20 px radius; label muted, text normal; fades after 5 s; failure/silent/send-fail = `bad` border and text |
-| Say line | 4 px accent left rule, 16 px indent, scrolls past 5.4 em |
-| Keyboard | on-screen, 40 vh (46 vh compact); keys 44 px min, 12 px radius, 28 px text, special keys on `bg3`; pressed = scale .94 |
-| Settings/list row | 72 px min, 20 px radius, `bg2`; `.on` = accent border + info fill; `.done` = 55 % opacity and strike |
-| Switch | not in the kiosk today (proposed, see styleguide): 72 x 40 pill, accent when on |
-| Chip/pill | 99 px radius, 2 px border, 20 px; `ok` / `bad` variants colour text and border |
-| QR overlay | white square (min(64vh, 500px)), 18 px radius, caption below; always the only focus |
-| Toast/banner | 16 px radius, `elevation.banner`, drop-in 300 ms; error = `banner-bad`, ringing = `banner-warn` + pulse, toast = `banner-info` |
+| Tile | label 19 px muted + icon 23 px, figure 60 px (32 px small), lines 22 px (18 px small); `:active` scale .97 |
+| Tile icon | muted; amber when something in the tile is on |
+| Button | 56 px min, 16 px radius, `bg2` fill (`bg3` on a row), weight 600, focus ring 3 px accent offset 2 px |
+| Primary / selected | `text` fill, `bg0` text (Send, Done, selected view, selected setting) |
+| Talk button | 76 px high, 20 px radius, accent fill, microphone icon, 24 px; held = `rec` colour and the running time |
+| Orb | see below; press and hold to talk |
+| Jarvis's line | 26 px, centred under the orb, at most 5 lines, then it scrolls and fades |
+| I heard block | `bg1`, 16 px radius, 5 s; failure = `bad` text |
+| Status pill | only when something is wrong |
+| Banner | over the orb, never over a control; error `banner-bad`, info `banner-info`, ringing = `warn` fill |
+| Row | 72 px min, 16 px radius, `bg2`; `.done` = 55 % opacity and strike |
+| Level bar | dark track, amber highlight slides to the level; "Off" is neutral |
+| Room switch | 84 px, name and state; amber when on, dashed when not reachable |
+| Room picture | base picture plus one layer of light per lamp, 500 ms fade |
+| Keyboard | 40 vh (46 vh compact); keys 44 px min, 12 px radius, special keys on `bg3`, Send in `text` fill |
+| QR overlay | white square (min(64vh, 500px)), 18 px radius; always the only focus |
 
 ### Orb states
 
 Names equal the Android `OrbState`: idle, listening, recording, cancel, thinking, speaking, tools, needs_you, offline.
-Kiosk page states map: listening to recording (held orb), alert to needs_you, error/offline to offline.
-Colours come from the accent hue (core lightness 84/44/16, glow 62, rim 80 in dark), `dim` lowers lightness by 6.
-`orb.js` is a port of `ui/Orb*.kt`: change both together.
+Hues: accent at rest, violet joins while thinking, red while recording, amber for needs_you, grey offline. One dot orbits at
+rest, three while thinking, one per running helper. The kiosk draws it with WebGL (`orbgl.js`), with the app's canvas orb
+(`orb.js`, a port of `ui/Orb*.kt`) as fallback.
 
 ## Motion rules
 
 1. Animate only transform and opacity. 2. Default easing `motion.ease`; durations 140 ms (press) to 420 ms (panel).
-3. One thing moves at a time. 4. Night: no repeating animation except slow idle drift (360 s), ringing waves twice.
+3. One thing moves at a time. 4. Night: no repeating animation except the orb and the slow idle drift (360 s), ringing waves twice.
 5. `prefers-reduced-motion`: no drift, no transitions on the idle scene. 6. Press feedback is instant and reversible.
 
 ## Accessibility
 
 - Minimum touch target 56 px (keys 44 px, accepted because keys are dense and 1 m away is not the use case there).
-- Focus ring: 3 px accent, 2 px offset, on every button and input.
-- State is never colour-only: error blocks also change text, ringing banner also pulses and shows text.
-- Contrast (WCAG 2.x, computed by `scripts/design_tokens.py contrast`, day / night). Needs 4.5 for text, 3 for UI:
-
-| Pair | Day | Night |
-|---|---|---|
-| text on bg0 | 17.04 | 13.81 |
-| text on bg1 | 15.34 | 12.93 |
-| text on bg2 | 13.53 | 11.94 |
-| muted on bg0 | 9.36 | 7.50 |
-| muted on bg1 | 8.43 | 7.02 |
-| muted on bg2 | 7.43 | 6.48 |
-| muted on bg3 | 5.63 | 5.27 |
-| accent on bg0 / bg2 | 9.04 / 7.18 | 6.44 / 5.56 |
-| on-accent on accent | 7.48 | 5.26 |
-| ok / warn / bad on bg0 | 12.28 / 12.95 / 9.09 | 8.85 / 9.34 / 6.74 |
-| bad on banner-bad | 6.89 | 5.52 |
-| text on banner bad / warn / info | 12.91 / 10.80 / 11.47 | 11.32 / 9.89 / 10.34 |
-
-No failures among these pairs. Not covered: the idle scene text (ember date on a black sky) and the recording button text
-(`#2a0007` on `rec`), both visually fine but unmeasured; the white-on-dark QR needs no check.
+- Focus ring: 3 px accent, 2 px offset, on every button and input. Icon-only buttons have a label.
+- State is never colour-only: switches say On / Off / not reachable, the ringing banner also pulses and shows text.
+- Contrast: every pair in `scripts/design_tokens.py` passes by day and by night (4.5 for text, 3 for icons and focus), checked by a
+  test. Lowest: muted on bg3, 4.7. Not covered: the idle scene text and the red recording button.
 
 ## Copy tone (DE/EN)
 

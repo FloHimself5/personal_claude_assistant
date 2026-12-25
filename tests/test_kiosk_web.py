@@ -70,6 +70,8 @@ def test_kiosk_shell_has_no_external_requests():
     from personal_claude_assistant.kiosk.web import ASSETS, WEB
 
     for name in ASSETS:
+        if name.startswith("manrope"):  # the font and its licence text (a file, never linked)
+            continue
         text = (WEB / name).read_text()
         assert not re.search(r"(https?:)?//[a-z0-9.-]+\.[a-z]{2,}", text, re.I), name
         assert "@import" not in text
@@ -83,6 +85,8 @@ def test_kiosk_assets_have_no_inline_code_or_external_hosts():
     assert not re.search(r"<script(?![^>]*\bsrc=)", html)  # no inline script
     assert not re.search(r"\sstyle=|\son[a-z]+=", html)  # no inline style or handlers (strict CSP)
     for name in ASSETS:
+        if name.startswith("manrope"):
+            continue
         text = (WEB / name).read_text()
         assert not re.search(
             r"https?:|wss?:|//cdn|fonts\.googleapis|\beval\(|new Function|document\.write", text
@@ -308,7 +312,8 @@ def test_kiosk_update_check_covers_every_served_page_file():
     block = re.search(r"const PAGE_FILES = \[(.*?)\];", js, re.S).group(1)
     names = {m.rsplit("/", 1)[-1] for m in re.findall(r'"(/kiosk/[a-z.]+)"', block)}
     names.add("app.js")  # SCRIPT_URL
-    assert names == set(ASSETS), (names, set(ASSETS))  # a new asset must be part of the update check
+    page = {n for n in ASSETS if not n.startswith("manrope")}  # the font never changes on its own
+    assert names == page, (names, page)  # a new asset must be part of the update check
 
 
 def test_kiosk_new_strings_exist_in_both_languages():

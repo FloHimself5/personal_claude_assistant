@@ -9,6 +9,23 @@
 <link rel="stylesheet" href="/kiosk/idle.css">
 </head>
 <body>
+<svg class="sprite" width="0" height="0" aria-hidden="true"><defs>
+<symbol id="i-today" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><rect x="5.5" y="3.5" width="13" height="13.5" rx="3"/><path d="M5.5 11h13M9 20.500 10.500 17M15 20.500 13.500 17M9 14h.01M15 14h.01"/></symbol>
+<symbol id="i-todo" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8.500 12.300 2.500 2.500 4.700-5.300"/></symbol>
+<symbol id="i-weather" viewBox="0 0 24 24"><path d="M8 4V2.500M3.600 5.800 2.500 4.700M12.400 5.800l1.100-1.100M2.700 10H1.500M4.800 11.400A4 4 0 1 1 11.700 8"/><path d="M8.500 20a4 4 0 0 1-.3-8 5.500 5.500 0 0 1 10.400 1.300A3.400 3.400 0 0 1 18.500 20z"/></symbol>
+<symbol id="i-shopping" viewBox="0 0 24 24"><path d="M5.500 8h13l1 12.500h-15zM8.800 10.500V7a3.200 3.200 0 0 1 6.400 0v3.500"/></symbol>
+<symbol id="i-lights" viewBox="0 0 24 24"><path d="M9.200 17.500c0-2.300-3-3.600-3-7.300a5.800 5.800 0 0 1 11.600 0c0 3.700-3 5-3 7.300zM9.800 20.800h4.400"/></symbol>
+<symbol id="i-plugs" viewBox="0 0 24 24"><path d="M8.500 3v5M15.500 3v5M6 8h12v3.500a6 6 0 0 1-12 0zM12 17.500V21"/></symbol>
+<symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.500" r="7.500"/><path d="M12 9.500v4l2.500 1.500M9.500 2.500h5"/></symbol>
+<symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></symbol>
+<symbol id="i-keys" viewBox="0 0 24 24"><rect x="2.500" y="6" width="19" height="12.500" rx="3"/><path d="M6.500 10h.01M10.200 10h.01M13.800 10h.01M17.500 10h.01M8 14.500h8"/></symbol>
+<symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500l4.500 4v-13l-4.500 4zM15.500 9.300a4 4 0 0 1 0 5.400M18 6.800a7.500 7.500 0 0 1 0 10.400"/></symbol>
+<symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500l4.500 4v-13l-4.500 4zM16 9.800l4.500 4.500M20.500 9.800 16 14.300"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.500" cy="7" r="2.500"/><circle cx="8.500" cy="17" r="2.500"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</defs></svg>
 <main id="app">
   <section id="pair" hidden>
     <h1 data-i18n="title">Jarvis kiosk</h1>
@@ -23,14 +40,19 @@
 
   <section id="home" hidden>
     <header class="top">
-      <span id="home-clock" class="hclock"></span>
-      <h1 data-i18n="title">Jarvis kiosk</h1>
-      <span id="state" class="pill">...</span>
-      <button id="tiles-done" type="button" class="done-pill" data-i18n="tiles_done" hidden>Done</button>
-      <button id="speaker" type="button" class="icon" aria-pressed="true"><span id="speaker-ico" aria-hidden="true"></span><span id="speaker-txt"></span></button>
-      <button id="lang" type="button" class="icon" aria-label="Language">DE</button>
-      <button id="sun" type="button" class="icon gear" aria-label="Screen brightness" hidden><svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path fill="currentColor" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3h-2zM11 20h2v3h-2zM1 11h3v2H1zM20 11h3v2h-3zM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4zM16.3 17.7l1.4-1.4 2.1 2.1-1.4 1.4zM4.2 18.4l2.1-2.1 1.4 1.4-2.1 2.1zM16.3 6.3l2.1-2.1 1.4 1.4-2.1 2.1z"/></svg></button>
-      <button id="gear" type="button" class="icon gear" aria-label="Settings"><svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-1.7-1L15 3.4h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
+      <div class="when">
+        <span id="home-clock" class="hclock"></span>
+        <span id="home-date" class="hdate"></span>
+        <span id="state" class="pill" role="status" hidden></span>
+      </div>
+      <h1 class="sr" data-i18n="title">Jarvis kiosk</h1>
+      <div class="tools">
+        <button id="tiles-done" type="button" class="done-pill" data-i18n="tiles_done" hidden>Done</button>
+        <button id="speaker" type="button" class="icon" aria-pressed="true"><svg class="i s-on" aria-hidden="true"><use href="#i-sound"/></svg><svg class="i s-off" aria-hidden="true"><use href="#i-mute"/></svg><span id="speaker-txt" class="sr"></span></button>
+        <button id="lang" type="button" class="icon" aria-label="Language">DE</button>
+        <button id="sun" type="button" class="icon gear" aria-label="Screen brightness" hidden><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg></button>
+        <button id="gear" type="button" class="icon gear" aria-label="Settings"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg></button>
+      </div>
     </header>
     <div id="banners">
       <p id="banner" class="banner" role="alert" hidden></p>
@@ -41,7 +63,10 @@
 
     <div id="board">
       <div id="stage">
-        <canvas id="orb" class="orb" aria-hidden="true"></canvas>
+        <div class="orbbox">
+          <canvas id="orb" class="orb" aria-hidden="true"></canvas>
+          <canvas id="orb-gl" class="orb gl" aria-hidden="true" hidden></canvas>
+        </div>
         <p id="orb-state" class="orb-state" aria-live="polite"></p>
         <div id="heard" class="heard" hidden>
           <span id="heard-label" class="lab"></span>
@@ -49,8 +74,8 @@
         </div>
         <p id="say" class="say" aria-live="polite"></p>
         <div class="talkrow">
-          <button id="talk" type="button" class="talk" data-i18n="talk">Hold to talk</button>
-          <button type="button" class="kbd" id="kbd-toggle" data-i18n="type">Type</button>
+          <button id="talk" type="button" class="talk"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg><span id="talk-txt">Hold to talk</span></button>
+          <button type="button" class="kbd" id="kbd-toggle" data-i18n-label="type" aria-label="Type"><svg class="i" aria-hidden="true"><use href="#i-keys"/></svg></button>
         </div>
         <form id="chat-form" autocomplete="off" hidden>
           <input id="chat-text" data-kb="send" aria-label="Message">
@@ -61,56 +86,59 @@
       <div id="side">
         <nav id="tiles" aria-label="Quick actions">
           <button type="button" id="tile-today" class="tile" data-panel="today">
-            <span class="lab" data-i18n="today">Today</span>
-            <span id="tile-today-clock" class="clk"></span>
-            <span id="tile-today-big" class="big"></span>
-            <span id="tile-today-mid" class="mid"></span>
-            <span id="tile-today-list" class="tl"></span>
+            <span class="col" id="tile-today-next" hidden>
+              <span class="h"><svg class="i" aria-hidden="true"><use href="#i-next"/></svg><span class="lab" data-i18n="tile_next">Next</span></span>
+              <span class="wrow"><span id="tile-today-big" class="big"></span><span id="tile-today-late" class="late"></span></span>
+              <span id="tile-today-mid" class="mid"></span>
+              <span id="tile-today-then" class="foot"></span>
+            </span>
+            <span class="col" id="tile-today-todo">
+              <span class="h"><svg class="i" aria-hidden="true"><use href="#i-todo"/></svg><span class="lab" data-i18n="todosTitle">To do</span><b id="tile-today-count"></b></span>
+              <span id="tile-today-list" class="tl"></span>
+            </span>
           </button>
           <button type="button" id="tile-weather" class="tile" data-panel="weather" hidden>
-            <span class="lab" data-i18n="weather">Weather</span>
+            <span class="h"><svg class="i" aria-hidden="true"><use href="#i-weather"/></svg><span class="lab" data-i18n="weather">Weather</span></span>
             <span class="wxrow">
-              <svg id="tile-weather-icon" class="wxi k-cloud" viewBox="8 10 84 84" aria-hidden="true">
-                <g class="g-sun"><g class="rays"><path d="M50 8v10M50 82v10M8 50h10M82 50h10M20.3 20.3l7 7M72.7 72.7l7 7M20.3 79.7l7-7M72.7 27.3l7-7"/></g><circle cx="50" cy="50" r="16"/></g>
-                <g class="g-moon"><path d="M60 22a30 30 0 1 0 22 50 24 24 0 0 1-22-50z"/></g>
-                <g class="g-fog"><path d="M22 36h56M16 50h60M26 64h56M20 78h48"/></g>
-                <g class="g-cloud"><g class="drift"><path d="M27 76h44a15 15 0 0 0 3-29.7A21 21 0 0 0 34 42a17 17 0 0 0-7 34z"/></g></g>
-                <g class="g-rain"><path d="M36 84l-3 8M50 84l-3 8M64 84l-3 8"/></g>
-                <g class="g-snow"><circle cx="36" cy="88" r="3"/><circle cx="50" cy="91" r="3"/><circle cx="64" cy="88" r="3"/></g>
-                <g class="g-bolt"><path d="M54 66l-9 14h8l-4 14 14-18h-9l4-10z"/></g>
-              </svg>
+            <svg id="tile-weather-icon" class="wxi k-cloud" viewBox="8 10 84 84" aria-hidden="true">
+              <g class="g-sun"><g class="rays"><path d="M50 8v10M50 82v10M8 50h10M82 50h10M20.3 20.3l7 7M72.7 72.7l7 7M20.3 79.7l7-7M72.7 27.3l7-7"/></g><circle cx="50" cy="50" r="16"/></g>
+              <g class="g-moon"><path d="M60 22a30 30 0 1 0 22 50 24 24 0 0 1-22-50z"/></g>
+              <g class="g-fog"><path d="M22 36h56M16 50h60M26 64h56M20 78h48"/></g>
+              <g class="g-cloud"><g class="drift"><path d="M27 76h44a15 15 0 0 0 3-29.7A21 21 0 0 0 34 42a17 17 0 0 0-7 34z"/></g></g>
+              <g class="g-rain"><path d="M36 84l-3 8M50 84l-3 8M64 84l-3 8"/></g>
+              <g class="g-snow"><circle cx="36" cy="88" r="3"/><circle cx="50" cy="91" r="3"/><circle cx="64" cy="88" r="3"/></g>
+              <g class="g-bolt"><path d="M54 66l-9 14h8l-4 14 14-18h-9l4-10z"/></g>
+            </svg>
               <span class="wxtemp"><span id="tile-weather-big" class="big"></span><span id="tile-weather-min" class="wxmin"></span></span>
             </span>
-            <span class="wxrain"><span class="bar"><i id="tile-weather-bar"></i></span><span id="tile-weather-pct"></span></span>
-            <span id="tile-weather-mid" class="mid"></span>
-          </button>
-          <button type="button" id="tile-lights" class="tile" data-panel="lights">
-            <span class="lab" data-i18n="lights">Lights</span>
-            <span id="tile-lights-big" class="big"></span>
-            <span id="tile-lights-mid" class="mid"></span>
+            <span class="foot"><span id="tile-weather-mid" class="ln"></span><span id="tile-weather-pct" class="ln m"></span></span>
           </button>
           <button type="button" id="tile-shopping" class="tile" data-panel="shopping">
-            <span id="tile-shopping-lab" class="lab" data-i18n="shopping">Shopping</span>
+            <span class="h"><svg class="i" aria-hidden="true"><use href="#i-shopping"/></svg><span class="lab" data-i18n="shopping">Shopping</span><b id="tile-shopping-count"></b></span>
             <span id="tile-shopping-list" class="tl"></span>
           </button>
+          <button type="button" id="tile-lights" class="tile" data-panel="lights">
+            <span class="h"><svg class="i" aria-hidden="true"><use href="#i-lights"/></svg><span class="lab" data-i18n="lights">Lights</span></span>
+            <span class="foot"><span id="tile-lights-big" class="big"></span><span id="tile-lights-mid" class="mid"></span></span>
+          </button>
           <button type="button" id="tile-plugs" class="tile" data-panel="plugs">
-            <span class="lab" data-i18n="plugs">Plugs</span>
-            <span id="tile-plugs-big" class="big"></span>
-            <span id="tile-plugs-mid" class="mid"></span>
+            <span class="h"><svg class="i" aria-hidden="true"><use href="#i-plugs"/></svg><span class="lab" data-i18n="plugs">Plugs</span></span>
+            <span class="foot"><span id="tile-plugs-big" class="big"></span><span id="tile-plugs-mid" class="mid"></span></span>
           </button>
           <button type="button" id="tile-timer" class="tile" data-panel="timer">
-            <span class="lab" data-i18n="timer">Timer</span>
-            <span class="trow">
+            <span class="h"><svg class="i" aria-hidden="true"><use href="#i-timer"/></svg><span class="lab" data-i18n="timer">Timer</span></span>
+            <span class="foot trow">
               <span id="tile-timer-ring" class="tring" aria-hidden="true"><i class="wv"></i><i class="wv b"></i></span>
-              <span id="tile-timer-big" class="big"></span>
+              <span class="ttx"><span id="tile-timer-big" class="big"></span><span id="tile-timer-mid" class="mid"></span></span>
             </span>
-            <span id="tile-timer-mid" class="mid"></span>
           </button>
         </nav>
         <aside id="drawer" hidden aria-live="polite">
           <header class="top">
             <h2 id="drawer-title"></h2>
-            <button type="button" id="drawer-close" class="icon close" data-i18n="close">Close</button>
+            <div id="drawer-views" class="views" role="group" hidden></div>
+            <button type="button" id="drawer-all" class="dall" hidden></button>
+            <button type="button" id="drawer-close" class="icon close" data-i18n-label="close" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
           </header>
           <div id="drawer-body"></div>
         </aside>
@@ -128,13 +156,13 @@
       <div id="idle-deps" class="lines" hidden></div>
       <div id="idle-todos" class="lines" hidden></div>
     </div>
-    <button id="idle-sun" type="button" class="icon gear idle-sun" aria-label="Screen brightness" hidden><svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path fill="currentColor" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3h-2zM11 20h2v3h-2zM1 11h3v2H1zM20 11h3v2h-3zM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4zM16.3 17.7l1.4-1.4 2.1 2.1-1.4 1.4zM4.2 18.4l2.1-2.1 1.4 1.4-2.1 2.1zM16.3 6.3l2.1-2.1 1.4 1.4-2.1 2.1z"/></svg></button>
-    <button id="idle-gear" type="button" class="icon gear idle-gear" aria-label="Settings"><svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-1.7-1L15 3.4h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
+    <button id="idle-sun" type="button" class="icon gear idle-sun" aria-label="Screen brightness" hidden><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg></button>
+    <button id="idle-gear" type="button" class="icon gear idle-gear" aria-label="Settings"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg></button>
   </div>
 <div id="settings" role="dialog" aria-labelledby="settings-title" hidden>
   <header class="top">
     <h2 id="settings-title" data-i18n="settings">Settings</h2>
-    <button id="settings-close" type="button" class="icon" data-i18n="close">Close</button>
+    <button id="settings-close" type="button" class="icon close" data-i18n-label="close" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
   </header>
   <div id="settings-body">
     <div class="srow"><span class="lbl" data-i18n="set_lang">Language</span><button id="set-lang" type="button"></button></div>
@@ -196,12 +224,14 @@
 </div>
 </main>
 <script src="/kiosk/orb.js"></script>
+<script src="/kiosk/orbgl.js"></script>
 <script src="/kiosk/keyboard.js"></script>
 <script src="/kiosk/skydata.js"></script>
 <script src="/kiosk/sky.js"></script>
 <script src="/kiosk/idle.js"></script>
 <script src="/kiosk/wakehook.js"></script>
 <script src="/kiosk/tiles.js"></script>
+<script src="/kiosk/room.js"></script>
 <script src="/kiosk/app.js"></script>
 </body>
 </html>
