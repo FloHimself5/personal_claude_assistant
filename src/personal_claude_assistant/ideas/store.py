@@ -2,8 +2,9 @@
 
     - 2026-12-11 14:03 — smart plugs for the lamps (tags: app; from: chat)
 
-Writes take an exclusive lock on the file itself (no side files), so nothing but ``ideas.md`` is ever
-created or changed. The developer session reads the file later; Jarvis never touches any other plan file."""
+Writes take an exclusive lock on the file itself (no lock file). A new idea is appended; delete and merge
+replace the file in one step, so that a failed write (full disk) leaves the old one. The developer session
+reads the file later; Jarvis never touches any other plan file."""
 
 from __future__ import annotations
 
@@ -12,11 +13,14 @@ import logging
 import os
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import BinaryIO
 
+from ..util import atomic
 from ..util.filelock import try_lock, unlock
 
 log = logging.getLogger(__name__)
@@ -122,6 +126,37 @@ def _lock(fd: int, wait: float = 3.0) -> None:
         time.sleep(0.02)
 
 
+def _is_current(fh: BinaryIO, path: Path) -> bool:
+    try:
+        return os.path.samestat(os.fstat(fh.fileno()), os.stat(path))
+    except FileNotFoundError:
+        return False
+
+
+@contextmanager
+def _locked(path: Path) -> Iterator[BinaryIO]:
+    """`path` opened (created when missing) and locked. `_replace` puts a new file in its place: whoever
+    waited for the lock of the old one opens the new one."""
+    while True:
+        fh = os.fdopen(os.open(path, os.O_RDWR | os.O_CREAT, 0o600), "r+b", buffering=0)
+        try:
+            _lock(fh.fileno())
+            if _is_current(fh, path):
+                yield fh
+                return
+        finally:
+            if not fh.closed:
+                unlock(fh.fileno())
+                fh.close()
+
+
+def _replace(fh: BinaryIO, path: Path, lines: list[str]) -> None:
+    """New content for the locked file, in one step."""
+    if os.name == "nt":  # Windows replaces no open file; the lock is given back a moment early there
+        fh.close()
+    atomic.write_text(path, "\n".join(lines) + "\n")
+
+
 def merge_legacy(shared: Path, legacy: Path, today: str = "") -> int:
     """Fold ``legacy`` (a regular per-instance ideas.md) into the ``shared`` file, once.
 
@@ -132,48 +167,37 @@ def merge_legacy(shared: Path, legacy: Path, today: str = "") -> int:
     if legacy.is_symlink() or not legacy.is_file():
         return 0
     shared.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(shared, os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        _lock(fd)
+    with _locked(shared) as fh:
+        if legacy.is_symlink() or not legacy.is_file():  # the other instance was faster
+            return 0
         try:
-            if legacy.is_symlink() or not legacy.is_file():  # the other instance was faster
-                return 0
-            try:
-                extra = legacy.read_text(encoding="utf-8").splitlines()
-            except OSError:
-                return 0
-            with os.fdopen(os.dup(fd), "r", encoding="utf-8", closefd=True) as fh:
-                lines = fh.read().splitlines()
-            if not lines:
-                lines = HEADER.rstrip("\n").split("\n") + [""]
-            seen = {_norm(ln) for ln in lines}
-            added = 0
-            for ln in extra:
-                idea = parse_line(ln)
-                if not ln.lstrip().startswith("- ") or _norm(ln) in seen:
-                    continue
-                seen.add(_norm(ln))
-                at = len(lines)
-                for k in range(len(lines) - 1 if idea else -1, -1, -1):
-                    cur = parse_line(lines[k])
-                    if cur is not None and idea is not None and cur.ts <= idea.ts:
-                        at = k + 1
-                        break
-                    if cur is not None:
-                        at = k  # newer than the new one: keep looking further up
-                lines.insert(at, ln.rstrip())
-                added += 1
-            if added:
-                os.ftruncate(fd, 0)
-                os.lseek(fd, 0, os.SEEK_SET)
-                os.write(fd, ("\n".join(lines) + "\n").encode("utf-8"))
-                os.fsync(fd)
-            day = today or datetime.now().strftime("%Y%m%d")
-            legacy.replace(legacy.with_name(f"{legacy.name}.pre-share-{day}"))
-        finally:
-            unlock(fd)
-    finally:
-        os.close(fd)
+            extra = legacy.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return 0
+        lines = fh.read().decode("utf-8").splitlines()
+        if not lines:
+            lines = HEADER.rstrip("\n").split("\n") + [""]
+        seen = {_norm(ln) for ln in lines}
+        added = 0
+        for ln in extra:
+            idea = parse_line(ln)
+            if not ln.lstrip().startswith("- ") or _norm(ln) in seen:
+                continue
+            seen.add(_norm(ln))
+            at = len(lines)
+            for k in range(len(lines) - 1 if idea else -1, -1, -1):
+                cur = parse_line(lines[k])
+                if cur is not None and idea is not None and cur.ts <= idea.ts:
+                    at = k + 1
+                    break
+                if cur is not None:
+                    at = k  # newer than the new one: keep looking further up
+            lines.insert(at, ln.rstrip())
+            added += 1
+        day = today or datetime.now().strftime("%Y%m%d")
+        if added:
+            _replace(fh, shared, lines)
+        legacy.replace(legacy.with_name(f"{legacy.name}.pre-share-{day}"))
     log.info("ideas: merged %d line(s) from %s into the shared file", added, legacy.name)
     return added
 
@@ -204,49 +228,32 @@ class IdeasStore:
             clean_by(by) or self.by,
         )
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
-        try:
-            self._lock(fd)
-            try:
-                size = os.fstat(fd).st_size
-                prefix = ""
-                if size == 0:
-                    prefix = HEADER
-                else:
-                    os.lseek(fd, size - 1, os.SEEK_SET)
-                    if os.read(fd, 1) != b"\n":
-                        prefix = "\n"
-                os.lseek(fd, 0, os.SEEK_END)
-                os.write(fd, (prefix + idea.line() + "\n").encode("utf-8"))
-                os.fsync(fd)
-            finally:
-                unlock(fd)
-        finally:
-            os.close(fd)
+        with _locked(self.path) as fh:
+            fd = fh.fileno()
+            size = os.fstat(fd).st_size
+            prefix = ""
+            if size == 0:
+                prefix = HEADER
+            else:
+                os.lseek(fd, size - 1, os.SEEK_SET)
+                if os.read(fd, 1) != b"\n":
+                    prefix = "\n"
+            os.lseek(fd, 0, os.SEEK_END)
+            os.write(fd, (prefix + idea.line() + "\n").encode("utf-8"))
+            os.fsync(fd)
         return idea
 
     def delete(self, idea_id: str) -> bool:
-        """Remove the idea with this id; False when none matches. Rewrites ``ideas.md`` in place."""
+        """Remove the idea with this id; False when none matches."""
         if not self.path.exists():
             return False
-        fd = os.open(self.path, os.O_RDWR, 0o600)
-        try:
-            self._lock(fd)
-            try:
-                with os.fdopen(os.dup(fd), "r", encoding="utf-8", closefd=True) as fh:
-                    lines = fh.read().splitlines()
-                keep = [ln for ln in lines if not ((i := parse_line(ln)) is not None and i.id == idea_id)]
-                if len(keep) == len(lines):
-                    return False
-                os.ftruncate(fd, 0)
-                os.lseek(fd, 0, os.SEEK_SET)
-                os.write(fd, ("\n".join(keep) + "\n").encode("utf-8"))
-                os.fsync(fd)
-                return True
-            finally:
-                unlock(fd)
-        finally:
-            os.close(fd)
+        with _locked(self.path) as fh:
+            lines = fh.read().decode("utf-8").splitlines()
+            keep = [ln for ln in lines if not ((i := parse_line(ln)) is not None and i.id == idea_id)]
+            if len(keep) == len(lines):
+                return False
+            _replace(fh, self.path, keep)
+            return True
 
     _lock = staticmethod(_lock)
 
