@@ -120,8 +120,9 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
         call(post("/chat/stop", JSONObject()))
     }
 
-    suspend fun capture(text: String): io.github.jarvis.companion.capture.CaptureResult =
-        io.github.jarvis.companion.capture.CaptureLogic.parse(call(post("/capture", JSONObject().put("text", text))))
+    /** [clientId]: a retry with the same id files nothing twice; [at] = epoch seconds when it was written. */
+    suspend fun capture(text: String, clientId: String, at: Long): io.github.jarvis.companion.capture.CaptureResult =
+        io.github.jarvis.companion.capture.CaptureLogic.parse(call(post("/capture", JSONObject().put("text", text).put("client_id", clientId).put("at", at))))
 
     suspend fun undoCapture(token: String) {
         call(post("/capture/undo", JSONObject().put("undo_token", token)))
@@ -444,8 +445,6 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
     suspend fun moneySettle(body: JSONObject): JSONObject = call(post("/money/settle", body))
 
     // --- Contracts and subscriptions (`/contracts...`, `features.contracts`) ---
-    suspend fun contracts(): ContractsData = ContractsLogic.parse(call(request("/contracts").build()))
-
     suspend fun contractAdd(body: JSONObject): JSONObject = call(post("/contracts", body))
 
     suspend fun contractPatch(id: Int, body: JSONObject): JSONObject =
@@ -1009,15 +1008,16 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
 
     suspend fun journal(): List<Note> = NotesLogic.parseList(call(request("/journal").build()).optJSONArray("days"))
 
-    suspend fun journalPut(day: String, text: String) {
-        call(request("/journal/$day").put(JSONObject().put("text", text).toString().toRequestBody(JSON)).build())
+    /** [base] = the text this one replaces: if the day changed elsewhere meanwhile, the server keeps both. */
+    suspend fun journalPut(day: String, text: String, base: String) {
+        call(request("/journal/$day").put(JSONObject().put("text", text).put("base", base).toString().toRequestBody(JSON)).build())
     }
 
     // --- Ideas inbox (`/ideas`) and What Jarvis learned (`/learned`) ---
     suspend fun ideas(): List<IdeaItem> = NotesLogic.parseIdeas(call(request("/ideas").build()).optJSONArray("ideas"))
 
-    suspend fun ideaAdd(text: String) {
-        call(post("/ideas", JSONObject().put("text", text)))
+    suspend fun ideaAdd(text: String, clientId: String) {
+        call(post("/ideas", JSONObject().put("text", text).put("client_id", clientId)))
     }
 
     suspend fun ideaDelete(id: String) {

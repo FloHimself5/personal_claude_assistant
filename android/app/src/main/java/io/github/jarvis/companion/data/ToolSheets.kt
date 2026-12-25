@@ -289,6 +289,10 @@ object TodosLogic {
     fun editBody(f: JSONObject): JSONObject = JSONObject().also { o -> EDIT_KEYS.filter { f.has(it) }.forEach { o.put(it, f.get(it)) } }
 
     /** The server's list with the queued changes on top, in queue order (adds are appended, done/del remove, edits patch). */
+    /** [items] with [row] back at [index] (clamped); no duplicate when it is already there. */
+    fun insertAt(items: List<TodoRow>, index: Int, row: TodoRow): List<TodoRow> =
+        if (items.any { it.id == row.id }) items else items.toMutableList().also { it.add(index.coerceIn(0, it.size), row) }
+
     fun withPending(items: List<TodoRow>, ops: List<JSONObject>): List<TodoRow> {
         var l = items
         for (o in ops) {

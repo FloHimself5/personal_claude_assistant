@@ -154,14 +154,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** What was said or added while the server was unreachable; sent in order when it is back (`OfflineController`). */
+    private val offlineQueue = io.github.jarvis.companion.data.OfflineQueue.shared(app)
     val offline: OfflineController = OfflineController(
-        safeScope, { api }, io.github.jarvis.companion.data.OfflineQueue(java.io.File(app.filesDir, "offline_queue.json")),
+        safeScope, { api }, offlineQueue,
         onChatSent = { upsert(it) },
         onSent = { outbox.markSynced() },
     )
 
     init {
         offline.register(io.github.jarvis.companion.data.QueuedOp.CHAT_DELETE) { a, op -> a.chatDelete(op.text) }
+        offline.register(io.github.jarvis.companion.data.QueuedOp.CAPTURE) { a, op -> io.github.jarvis.companion.capture.CaptureOutbox.post(a, offlineQueue, op) }
+        offline.register(io.github.jarvis.companion.data.QueuedOp.REPLY) { a, op -> upsert(io.github.jarvis.companion.data.BackgroundSends.sendReply(a, op)) }
+        offline.register(io.github.jarvis.companion.data.QueuedOp.EXPENSE) { a, op -> a.moneyAdd(JSONObject(op.text)) }
     }
 
     /** Ids of messages deleted on this phone whose delete has not reached the server yet (kept out of the list). */
@@ -189,7 +193,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val plugs = PlugsController(safeScope, { api }, ::handleError)
 
     /** Kitchen page (shopping, stock, recipes, scan), shown when the server reports `features.kitchen`. */
-    val kitchen = KitchenController(safeScope, { api }, ::handleError, app.appStrings(), { _state.value.status?.features?.get("expenses") == true }) { _state.value.status?.instanceName.orEmpty() }.also { it.offline = offline }
+    val kitchen = KitchenController(safeScope, { api }, ::handleError, app.appStrings(), { _state.value.status?.features?.get("expenses") == true }, offlineCache) { _state.value.status?.instanceName.orEmpty() }.also { it.offline = offline }
 
     /** Money tab (`/money/...`), shown when the server reports `features.expenses`. */
     val money: MoneyController = MoneyController(safeScope, { api }, MoneyOutbox(java.io.File(app.filesDir, "money_outbox.json")), app.appStrings()).also { it.watchNetwork(app); it.onSynced = { outbox.markSynced() } }
@@ -220,7 +224,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Us page (bucket list swipes, date night), shown when the server reports `features.us`. */
     val us = UsController(safeScope, { api })
     /** Contracts and subscriptions in Money (`/contracts...`), shown when the server reports `features.contracts`. */
-    val contracts = ContractsController(safeScope, { api })
+    val contracts = ContractsController(safeScope, offlineCache) { api }
     /** Interests page (`/interests*`), shown when the server reports `features.interests`. */
     val interests = InterestsController(safeScope, { api }, offlineCache).also { it.offline = offline }
     /** Files page (`/library*`), shown when the server reports `features.files`; also feeds the Apps search and the Papers badge. */
@@ -242,7 +246,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val healthSummary = HealthSummaryController(safeScope, { api }, offlineCache)
 
     /** Post tab (`/mail*`), shown when the server reports `features.mail`. */
-    val post = PostController(safeScope, { api }) { inbox.refreshSoon() }
+    val post = PostController(
+        safeScope, { api },
+        drafts = io.github.jarvis.companion.data.MailDraftStore(java.io.File(app.filesDir, "mail_drafts.sealed"), io.github.jarvis.companion.data.KeystoreBox("companion_draft_key")),
+    ) { inbox.refreshSoon() }.also { it.offline = offline }
 
     /** Self-update: checks `/app/update` on start/resume (at most every 6 h). */
     val update = io.github.jarvis.companion.update.UpdateController(app, safeScope) { api }
@@ -265,7 +272,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     /** The brief on the Today tab (`/briefing/today`, section prefs, "for tomorrow"). */
-    val brief = BriefController(safeScope, { api }, offlineCache)
+    val brief = BriefController(safeScope, { api }, offlineCache, ::handleError)
 
     /** Native sheets behind the Apps tools: todos, commute, messages. */
     val toolSheets = ToolSheetsController(safeScope, { api }, offlineCache).also { it.offline = offline }
@@ -351,6 +358,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         store.clear()
         offlineCache.clear() // cached pages belong to the server just left
         offline.clear() // queued chat/note/list writes too
+        io.github.jarvis.companion.capture.CaptureDraft(ctx).text = ""
         uploads.clearAll()
         CookieManager.getInstance().removeAllCookies(null)
         api = null

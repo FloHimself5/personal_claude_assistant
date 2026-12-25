@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased: nothing gets lost offline, deletes can be undone
+- **Offline (app)**: shopping ticks and deletes, quick captures, quick expenses, replies typed into a notification, ideas, journal lines and mail archiving wait on the phone and go out once when it is online again, also without opening the app for the ones entered outside it. "Tomorrow" in a late capture counts from when it was written.
+- **Undo (app)**: deleting a shopping item, to-do or list item and archiving mail can be taken back for 10 seconds. Leaving the page does not cancel the delete.
+- **Mail replies (app)**: a reply you changed but did not send is kept on the phone, encrypted, until you send or discard it.
+- **Offline is not empty (app)**: Kitchen, Contracts, Mail and Inbox say how old their data is, or that it was not loaded yet.
+- **Order of updates**: update the server first. Phones from 0.8.7 on keep working with it and stay paired.
+
 ## 0.8.9 (2026-12-25) — A server that looks after itself
 - **After an outage**: a missed backup, security check and memory upkeep are caught up after the start or after a sleep; one notice says "I was offline from X to Y" (gaps over 15 minutes).
 - **Battery** (Linux servers with one): a notice when the server runs on battery for 5 minutes, an urgent one at 30 %, one when power is back. New settings under `power:`; machines without a battery notice nothing.

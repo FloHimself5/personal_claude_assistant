@@ -156,6 +156,13 @@ async def test_api(tmp_path):
         r = await c.post("/api/v1/ideas", json={"text": "dark mode", "tag": "app"}, headers=h)
         assert r.status_code == 200 and r.json()["idea"]["source"] == "app"
         assert (await c.post("/api/v1/ideas", json={"text": " "}, headers=h)).status_code == 400
+        twice = {"text": "from the train", "client_id": "c1"}  # replayed by the phone's offline queue
+        first = (await c.post("/api/v1/ideas", json=twice, headers=h)).json()
+        assert (await c.post("/api/v1/ideas", json=twice, headers=h)).json() == {
+            "ok": True,
+            "duplicate": True,
+        }
+        await c.delete(f"/api/v1/ideas/{first['idea']['id']}", headers=h)
         got = (await c.get("/api/v1/ideas", headers=h)).json()
         assert got["count"] == 1 and got["ideas"][0]["text"] == "dark mode"
         assert (await c.get("/api/v1/ideas?q=zebra", headers=h)).json()["ideas"] == []
@@ -163,6 +170,32 @@ async def test_api(tmp_path):
         assert (await c.delete("/api/v1/ideas/nope", headers=h)).status_code == 404
         assert (await c.delete(f"/api/v1/ideas/{iid}", headers=h)).status_code == 200
         assert (await c.get("/api/v1/ideas", headers=h)).json()["count"] == 0
+
+
+async def test_api_retry_after_a_failed_write_is_filed(tmp_path, monkeypatch):
+    feat = IdeasFeature()
+    agent = SimpleNamespace(workspace=tmp_path / "workspace")
+    feat.build(SimpleNamespace(settings=SimpleNamespace(agent=agent)), None)
+    devices = DeviceStore(tmp_path / "d.db")
+    code, _ = devices.new_code("u")
+    token, _ = devices.redeem(code, "phone")
+    app = FastAPI()
+    app.include_router(_router(feat, devices))
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    body = {"text": "from the train", "client_id": "c1"}
+
+    def full(*a, **kw):
+        raise OSError("disk full")
+
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://t", headers={"Authorization": f"Bearer {token}"}
+    ) as c:
+        with monkeypatch.context() as m:
+            m.setattr(feat.svc, "add", full)
+            assert (await c.post("/api/v1/ideas", json=body)).status_code == 500
+        assert (await c.post("/api/v1/ideas", json=body)).json()["idea"]["text"] == "from the train"
+        assert (await c.post("/api/v1/ideas", json=body)).json()["duplicate"] is True
+        assert (await c.get("/api/v1/ideas")).json()["count"] == 1
 
 
 def _router(feat, devices):

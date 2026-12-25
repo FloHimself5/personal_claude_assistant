@@ -44,3 +44,14 @@ class ClientIds:
                 self._db.commit()
             self._mem[key] = now
             return True
+
+    def forget(self, scope: str, client_id: object) -> None:
+        """The write behind `first_time` failed: a retry with the same id is a first time again."""
+        if not isinstance(client_id, str):
+            return
+        key = f"{scope}:{client_id[:MAX_ID_LEN]}"
+        with self._lock:
+            self._mem.pop(key, None)
+            if self._db is not None:
+                self._db.execute("DELETE FROM client_ids WHERE key = ?", (key,))
+                self._db.commit()

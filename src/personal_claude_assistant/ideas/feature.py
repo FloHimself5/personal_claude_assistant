@@ -68,9 +68,11 @@ class IdeasFeature(Feature):
 
     def api_routes(self, router: APIRouter, deps: ApiDeps) -> None:
         from ..app_api.api import read_json
+        from ..app_api.dedupe import ClientIds
 
         Authed = Annotated[Any, Depends(deps.auth)]
         svc = self.svc
+        seen = ClientIds()
 
         @router.get("/ideas")
         async def ideas_list(device: Authed, q: str = "", limit: int = 100) -> dict[str, Any]:
@@ -85,8 +87,15 @@ class IdeasFeature(Feature):
             text = data.get("text")
             if not isinstance(text, str) or not text.strip():
                 raise HTTPException(400, "text required")
-            tag = data.get("tag")
-            return {"ok": True, "idea": svc.add(text, tag if isinstance(tag, str) else "", "app").as_dict()}
+            tag, cid = data.get("tag"), data.get("client_id")
+            if not seen.first_time("idea", cid):
+                return {"ok": True, "duplicate": True}  # replayed from the phone's offline queue
+            try:
+                idea = svc.add(text, tag if isinstance(tag, str) else "", "app")
+            except Exception:  # full disk, locked file: the phone's retry must not count as filed
+                seen.forget("idea", cid)
+                raise
+            return {"ok": True, "idea": idea.as_dict()}
 
         @router.delete("/ideas/{idea_id}")
         async def ideas_delete(idea_id: str, device: Authed) -> dict[str, Any]:

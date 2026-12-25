@@ -124,7 +124,9 @@ fun FrontHost(
         }
     }
 
-    LaunchedEffect(inSection) { if (!inSection) vm.front.refresh(FrontParse.sources(origin), force = true) } // the section just left may have changed its figure
+    // the section just left may have changed its figure; once more when a change that waited (undo time, no signal) is sent
+    val offline by vm.offline.state.collectAsStateWithLifecycle()
+    LaunchedEffect(inSection, offline.pending.size) { if (!inSection) vm.front.refresh(FrontParse.sources(origin), force = true) }
 
     // ---- Jarvis ----
     val exchange = talk.asked?.let { TalkLogic.exchange(state.messages, it, state.sending > 0, state.connected) }

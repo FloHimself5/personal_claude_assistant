@@ -18,8 +18,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONArray
-import org.json.JSONObject
 
 data class OfflineUi(
     val pending: List<QueuedOp> = emptyList(),
@@ -49,6 +47,10 @@ class OfflineController(
     private var failures = 0
     private var oldApproved = false
 
+    init {
+        queue.onChange = { scope.launch { refreshState() } }
+    }
+
     private fun refreshState() {
         val all = queue.all()
         if (all.isEmpty()) oldApproved = false
@@ -58,7 +60,7 @@ class OfflineController(
 
     override val name = "offline"
 
-    override fun items(): List<OutboxItem> = OfflineLogic.ordered(queue.all()).map { OutboxLogic.fromOp(it, name) }
+    override fun items(): List<OutboxItem> = OfflineLogic.ordered(queue.all()).filter { !OfflineLogic.isHeld(it, now()) }.map { OutboxLogic.fromOp(it, name) }
 
     override fun retry(id: String) {
         queue.setFailed(id, false)
@@ -109,6 +111,31 @@ class OfflineController(
         return op
     }
 
+    /**
+     * Like [submit], but sent only after [OfflineLogic.UNDO_MS]; [takeBack] undoes it until then. The op is on disk at
+     * once, so the removal also happens when the page or the app is closed meanwhile (then with the next flush).
+     */
+    fun submitHeld(kind: String, id: String, text: String) {
+        queue.upsert(QueuedOp(id, kind, text, now(), after = now() + OfflineLogic.UNDO_MS))
+        refreshState()
+        flushAfterHold()
+    }
+
+    /** Undo of [submitHeld]; false when it is too late (already sent). */
+    fun takeBack(id: String): Boolean = (queue.get(id) != null).also { if (it) drop(id) }
+
+    private var holding: Job? = null
+
+    private fun flushAfterHold() {
+        val next = queue.all().filter { OfflineLogic.isHeld(it, now()) }.minOfOrNull { it.after } ?: return
+        holding?.cancel()
+        holding = scope.launch {
+            delay(next - now() + 50)
+            holding = null // the flush below may plan the next one; it must not cancel itself
+            flushNow()
+        }
+    }
+
     /** Take a queued op back (e.g. a workout discarded before it ever went out). */
     fun drop(id: String) {
         queue.remove(id)
@@ -116,11 +143,6 @@ class OfflineController(
     }
 
     fun queued(kind: String): List<QueuedOp> = OfflineLogic.ordered(queue.all().filter { it.kind == kind })
-
-    fun enqueueShopping(name: String, qty: Double?, unit: String?) = enqueue(
-        QueuedOp.SHOPPING,
-        JSONObject().put("name", name).apply { qty?.let { put("qty", it) }; unit?.let { put("unit", it) } }.toString(),
-    )
 
     /** Call when the server is reachable again (SSE opened) or the app starts. */
     fun flush() {
@@ -146,12 +168,16 @@ class OfflineController(
 
     private suspend fun flushNow() = lock.withLock {
         val a = api() ?: return@withLock
+        queue.release(now())
+        flushAfterHold()
         refreshState()
-        for (op in OfflineLogic.sendable(queue.all(), now(), oldApproved)) {
+        for (listed in OfflineLogic.sendable(queue.all(), now(), oldApproved)) {
+            // taken back or edited while an earlier item was on the wire: send what is queued now, or nothing
+            val op = queue.get(listed.id)?.takeIf { !OfflineLogic.isHeld(it, now()) } ?: continue
             try {
                 send(a, op)
             } catch (e: Exception) {
-                if (OfflineLogic.isOffline(e)) {
+                if (OfflineLogic.isOffline(e) || (e as? ApiException)?.code == 429) { // 429 = slow down, not a refusal
                     scheduleRetry()
                     return@withLock
                 }
@@ -169,13 +195,11 @@ class OfflineController(
     }
 
     private suspend fun send(a: Api, op: QueuedOp) {
+        senders[op.kind]?.let { return it.send(a, op) }
         when (op.kind) {
             QueuedOp.CHAT -> onChatSent(a.chat(op.text, op.id))
             QueuedOp.NOTE -> a.noteAdd(op.text, op.id)
-            QueuedOp.SHOPPING -> a.kitchenShoppingAction(
-                JSONObject().put("action", "add").put("items", JSONArray().put(JSONObject(op.text))).put("client_id", op.id),
-            )
-            else -> senders[op.kind]?.send(a, op) ?: throw ApiException(400, "unknown kind")
+            else -> throw ApiException(400, "unknown kind")
         }
     }
 }

@@ -2269,4 +2269,22 @@
     <string name="w_todos_open">Aufgaben · %1$d offen</string>
     <string name="w_todos_overdue">Aufgaben · %1$d offen, %2$d überfällig</string>
     <string name="w_job_nothing">Jobsuche: nichts Neues</string>
+
+    <!-- Offline and undo -->
+    <string name="offline_not_loaded">Offline, noch nicht geladen</string>
+    <string name="cap_refused">Nicht angenommen: %1$s. Es bleibt in der Liste der wartenden Einträge.</string>
+    <string name="cap_later">Auf dem Handy gesichert, geht raus, sobald du online bist</string>
+    <string name="cap_mic_needed">Mikrofon-Berechtigung nötig</string>
+    <string name="cap_listening">Ich höre zu…</string>
+    <string name="cap_hint">Milch, Mama anrufen morgen um 9, Idee: …</string>
+    <string name="cap_stop">■ Stopp</string>
+    <string name="cap_speak">🎙 Sprechen</string>
+    <string name="cap_saving">Speichert…</string>
+    <string name="cap_save">Speichern</string>
+    <string name="post_unsent">Antwort noch nicht gesendet</string>
+    <string name="post_continue_draft">Antwort weiterschreiben</string>
+    <string name="post_keep_later">Für später behalten</string>
+    <string name="sync_kind_mail_archive">Mail archivieren</string>
+    <string name="ts_todo_deleted">Aufgabe gelöscht</string>
+    <string name="notif_reply_later">Geht raus, sobald du online bist: %1$s</string>
 </resources>

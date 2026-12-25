@@ -153,7 +153,15 @@ class NotesFeature(Feature):
             if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
                 raise HTTPException(400, "day must be YYYY-MM-DD")
             data = await read_json(request, 16 * 1024)
-            svc.store.journal_set(day, text_of(data), svc.clock().timestamp(), append=False)
+            text, base, now = text_of(data), data.get("base"), svc.store.journal(day)
+            if (
+                isinstance(base, str)
+                and now is not None
+                and now.text.strip() not in (base.strip(), text.strip())
+            ):
+                # the day changed elsewhere since the app read it (e.g. written offline): keep both
+                text = now.text if text.strip() in now.text else f"{now.text}\n{text}"
+            svc.store.journal_set(day, text, svc.clock().timestamp(), append=False)
             return {"ok": True, "entry": svc.store.journal(day).as_dict()}  # type: ignore[union-attr]
 
     async def close(self) -> None:

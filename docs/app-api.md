@@ -138,7 +138,7 @@ than 24 h are only sent after the user confirms). Each item carries a UUID: `cli
 optional `client_id` (string, ≤ 100 chars) on the shopping add and on `POST /notes`. The server ignores a repeated
 id for 24 h (kept in memory and in the feature's sqlite db, so it survives a restart): the shopping add returns
 the current list without adding again, the note add returns `{"ok": true, "duplicate": true, "note": ...}`.
-Approvals, calendar confirms and other live-only actions are never queued. Todo adds use `POST /todos` (online only).
+Approvals, calendar confirms and other live-only actions are never queued.
 
 The same outbox (one queue, one "N waiting to send" chip) also carries **state uploads**: one entry per workout
 (`POST /workouts/sync`) and per list item change (`PUT /lists/{id}/items/by-client/{client_id}` or a `PATCH` of a
@@ -158,7 +158,9 @@ idempotent by a client-made id.**
   content, the vault and credentials are never cached**; money and health data are.
 - **Writes** go through the outbox: `OfflineController` (chat, shopping, notes, workouts, lists), `MoneyOutbox` and
   the upload queue are three sources behind one interface (`OutboxSource`) and one header chip ("3 waiting · synced 4
-  min ago"); its sheet lists every queued item with Retry / Discard. Items the server refuses (4xx) are kept as
+  min ago"); its sheet lists every queued item with Retry / Discard. Also queued: todos, shopping ticks and deletes,
+  quick captures, quick expenses, replies typed into a notification, ideas, journal lines and mail archiving (ids only).
+  What is entered outside the app's screens is also sent by a WorkManager job (`data/OutboxWorker.kt`). Items the server refuses (4xx) are kept as
   "refused" for Retry / Discard instead of being dropped silently.
 - **Idempotency (`client_id`).** Each queued write carries its queue id: `client_msg_id` (`/chat`, `/upload`),
   `client_id` (shopping add, notes, list items, workouts and their sets and exercises, `POST /paperwork/scan` as a
@@ -169,6 +171,10 @@ idempotent by a client-made id.**
   newest queued version replaces the older one in place. **Deletes: the server wins**; a delete of something that is
   already gone counts as sent, and an edit of a deleted object is refused (404) and shows as "refused". Adds never
   conflict (new id each). Approvals, calendar confirms and other live-only actions are never queued.
+- **Undo.** Deleting a shopping item, todo or list item and archiving mail wait 10 s in the queue on disk before they
+  are sent (`OfflineController.submitHeld`); Undo takes them out again, closing the page or the app does not cancel them.
+- **Mail.** Only the user's own changed, unsent replies are kept on the phone, sealed with a Keystore key
+  (`data/MailDrafts.kt`), until they are sent or discarded.
 - **Uploads** (photo, document, paperwork scan, voice memo): the files are copied into app-private storage and sent
   by WorkManager (needs a network, exponential backoff from 15 s, survives app kill and reboot). A voice memo
   with an on-device transcript queues only the text as a chat message; without one the audio goes up and the server
@@ -554,7 +560,9 @@ Server side: `core/device_actions.py`, tools `set_timer`, `set_alarm`, `suggest_
 
 ### Quick capture (`POST /capture`, `POST /capture/undo`)
 
-`capture.enabled` (default on, needs todos); flag `features.capture`. Body `{"text": "..."}` (non-empty) ->
+`capture.enabled` (default on, needs todos); flag `features.capture`. Body `{"text": "...", "client_id"?, "at"?}` (non-empty text;
+a repeated `client_id` answers like the first time plus `"duplicate": true`; `at` = epoch seconds when it was written, for
+lines from the phone's offline queue, so "tomorrow" counts from then) ->
 `{"routed_to": "shopping|reminder|idea|todo|note", "label", "id": int|null, "undo_token", "via": "rules|model|fallback",
 "summary", "note"?}`. Local rules decide first: `idea:`/`Idee:` -> `workspace/plans/ideas.md`; a time phrase ("in 20 min",
 "morgen um 9", "at 5pm") -> a timed todo (the reminder service announces it); shopping words, units or known groceries
@@ -1410,7 +1418,8 @@ A note is `{id, ts, text, tags[], pinned, kind: "note"|"journal", day}`; `#tags`
 - `POST /notes {text}` -> `{ok, note}` · `POST /notes/{id}/pin {pinned}` -> `{ok, note}` · `PATCH /notes/{id} {text}` -> `{ok, note}` (tags re-read; 404 when unknown) · `DELETE /notes/{id}` (404 when unknown).
 - `GET /notes/search?q=&limit=` -> `{results: []}`: full-text over notes **and** journal entries.
 - `GET /journal?limit=` -> `{days: [note...], prompt}` (newest day first; `prompt` = the evening prompt is on).
-- `PUT /journal/{YYYY-MM-DD} {text}` -> `{ok, entry}` replaces that day's entry.
+- `PUT /journal/{YYYY-MM-DD} {text, base?}` -> `{ok, entry}` replaces that day's entry. `base` = the text the app replaces;
+  when the day changed elsewhere meanwhile, both texts are kept.
 
 Chat: `note: ...` / `notiere: ...` (fast path), `/note`, `/notes <words>`, `/journal [text]`, tools `notes_search`, `note_add`,
 `journal_day`. The optional evening prompt (`notes.journal_enabled`, `journal_time`, default off) is a "nudge" notice (quiet hours and
@@ -1431,7 +1440,8 @@ Ideas and wishes for Jarvis or the app, stored per instance in `<workspace>/idea
 see `docs/ideas.md`). An idea is `{id, ts: "YYYY-MM-DD HH:MM", text, tags[], source: "chat"|"voice"|"app", by}` (`by` = author's display name, `""` for old notes; `id` = short hash of timestamp and text).
 
 - `GET /ideas?q=&limit=` -> `{ideas: [], count}` newest first; `q` filters by words.
-- `POST /ideas {text, tag?}` -> `{ok, idea}` (source `app`; 400 when `text` is empty).
+- `POST /ideas {text, tag?, client_id?}` -> `{ok, idea}` (source `app`; 400 when `text` is empty; a repeated `client_id`
+  -> `{ok, duplicate: true}`).
 - `DELETE /ideas/{id}` -> `{ok}` (404 when no idea has that id).
 
 The Android Notes page shows them in its "Ideas" tab (list, add, delete). Chat: `idea: ...`, plus `annoying:`/`annoys me:`/`nervt:`/`ärgert mich:`/`stört mich:` (tag `annoyance`), `/idea`, `/ideas [words|tag]`, tools `idea_add`, `ideas_list`.

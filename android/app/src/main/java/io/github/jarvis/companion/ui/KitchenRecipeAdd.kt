@@ -187,8 +187,9 @@ class RecipeAddController(
         scope.launch {
             try {
                 a.recipeDraftDiscard(d.id)
-            } catch (_: Exception) {
-                // already gone: nothing to undo
+            } catch (e: Exception) {
+                // 404: already gone. Else it still waits on the server: say so instead of "discarded"
+                if ((e as? io.github.jarvis.companion.data.ApiException)?.code != 404) return@launch _state.update { it.copy(error = e.message ?: "$e") }
             }
             _state.update { RecipeAddUi(toast = str.get(R.string.ui_recipe_discarded)) }
             onChanged()

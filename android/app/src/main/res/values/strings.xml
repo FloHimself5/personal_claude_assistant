@@ -2270,4 +2270,22 @@
     <string name="w_todos_open">Todos · %1$d open</string>
     <string name="w_todos_overdue">Todos · %1$d open, %2$d overdue</string>
     <string name="w_job_nothing">Job hunt: nothing new</string>
+
+    <!-- Offline and undo -->
+    <string name="offline_not_loaded">Offline, not loaded yet</string>
+    <string name="cap_refused">Not accepted: %1$s. It stays in the list of waiting items.</string>
+    <string name="cap_later">Kept on this phone, goes out when you are online</string>
+    <string name="cap_mic_needed">Microphone permission needed</string>
+    <string name="cap_listening">Listening…</string>
+    <string name="cap_hint">Milk, call Mum tomorrow 9, idea: …</string>
+    <string name="cap_stop">■ Stop</string>
+    <string name="cap_speak">🎙 Speak</string>
+    <string name="cap_saving">Saving…</string>
+    <string name="cap_save">Save</string>
+    <string name="post_unsent">Reply not sent yet</string>
+    <string name="post_continue_draft">Continue reply</string>
+    <string name="post_keep_later">Keep for later</string>
+    <string name="sync_kind_mail_archive">Archive mail</string>
+    <string name="ts_todo_deleted">Todo deleted</string>
+    <string name="notif_reply_later">Goes out when you are online: %1$s</string>
 </resources>

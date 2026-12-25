@@ -186,10 +186,66 @@ private inline fun <T> JSONArray?.objs(f: (JSONObject) -> T): List<T> =
 private fun JSONArray?.strings(): List<String> =
     if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it).ifEmpty { null } }
 
+/**
+ * The shopping list with the outbox on top: what was added, ticked or deleted on this phone and has not reached the
+ * server yet. Refused changes (`failed`) are left out, so the row is back on the list and the sync chip says why.
+ */
+object ShoppingOffline {
+    const val CHECK = "check"
+    const val REMOVE = "remove"
+
+    /** Marks a queued add that was ticked before it went out: the sender adds it and ticks it off right after. */
+    const val BOUGHT = "bought"
+
+    fun editId(action: String, id: Int) = "se:$action:$id"
+
+    fun edit(action: String, id: Int, name: String): JSONObject = JSONObject().put("action", action).put("id", id).put("name", name)
+
+    fun addOp(name: String, qty: Double?, unit: String?): JSONObject = JSONObject().put("name", name.trim()).apply {
+        qty?.let { put("qty", it) }
+        unit?.takeIf { it.isNotBlank() }?.let { put("unit", it.trim()) }
+    }
+
+    /** The queued add shown as row [id] (negative: not on the server yet), or null. */
+    fun localAdd(ops: List<QueuedOp>, id: Int): QueuedOp? = ops.firstOrNull { it.kind == QueuedOp.SHOPPING && ListsLogic.localId(it.id) == id }
+
+    fun withPending(server: List<ShopEntry>, ops: List<QueuedOp>): List<ShopEntry> {
+        var rows = server
+        for (op in ops.filter { !it.failed }) {
+            val o = runCatching { JSONObject(op.text) }.getOrNull() ?: continue
+            when (op.kind) {
+                QueuedOp.SHOP_EDIT -> rows = rows.filter { it.id != o.optInt("id") }
+                QueuedOp.SHOPPING -> rows = if (o.optBoolean(BOUGHT)) rows.filterNot { it.text.equals(o.str("name"), ignoreCase = true) }
+                else rows + ShopEntry(ListsLogic.localId(op.id), o.str("name"), o.dbl("qty"), o.strOrNull("unit"), "user")
+            }
+        }
+        return rows
+    }
+
+    /**
+     * Which row the server made of the add [name]: the one with that name, else the only one that was not on [before]
+     * (the server may use the product's own name). Null = not clear, so nothing is ticked by guess.
+     */
+    fun addedRow(before: List<ShopEntry>, after: List<ShopEntry>, name: String): Int? =
+        after.firstOrNull { it.text.equals(name.trim(), ignoreCase = true) }?.id
+            ?: after.filter { a -> before.none { it.id == a.id } }.singleOrNull()?.id
+}
+
 object KitchenParse {
     fun shopping(o: JSONObject): List<ShopEntry> = o.optJSONArray("items").objs {
         ShopEntry(it.optInt("id"), it.str("text"), it.dbl("qty"), it.strOrNull("unit"), it.str("added_by"), it.strOrNull("added_by_instance"))
     }
+
+    /** The kept scan session, written with [PurchaseItem.json]. */
+    fun purchases(o: JSONObject): List<PurchaseItem> = o.optJSONArray("items").objs {
+        PurchaseItem(it.str("name"), it.strOrNull("barcode"), it.dbl("qty"), it.strOrNull("unit"))
+    }
+
+    /** Cache form of the list (`GET /kitchen/shopping` shape), read back with [shopping]. */
+    fun shoppingJson(rows: List<ShopEntry>): JSONObject = JSONObject().put(
+        "items",
+        JSONArray(rows.map { JSONObject().put("id", it.id).put("text", it.text).put("qty", it.qty).put("unit", it.unit).put("added_by", it.addedBy).put("added_by_instance", it.addedByInstance) }),
+    )
 
     fun stock(o: JSONObject): List<StockRow> = o.optJSONArray("items").objs {
         StockRow(it.optInt("id"), it.str("name"), it.str("location"), it.dbl("qty") ?: 0.0, it.str("unit"), it.strOrNull("best_before"), it.strOrNull("added_by_instance"),

@@ -7,7 +7,15 @@ import java.io.IOException
 import java.util.UUID
 
 /** One thing the user said or added while the server was unreachable. [id] is also sent as the server's `client_id`. */
-data class QueuedOp(val id: String, val kind: String, val text: String, val ts: Long, val failed: Boolean = false) {
+data class QueuedOp(
+    val id: String,
+    val kind: String,
+    val text: String,
+    val ts: Long,
+    val failed: Boolean = false,
+    /** Not to be sent before this time (ms): a removal that can still be undone. 0 = send right away. */
+    val after: Long = 0,
+) {
     companion object {
         const val CHAT = "chat"
         const val SHOPPING = "shopping"
@@ -49,16 +57,42 @@ data class QueuedOp(val id: String, val kind: String, val text: String, val ts: 
         /** A chat message deleted while offline (id `cd:<message id>`, text = message id); the server's delete is idempotent. */
         const val CHAT_DELETE = "chat_delete"
 
+        /** A shopping item ticked or deleted (JSON `{action: check|remove, id, name}`; id `se:<action>:<item id>`; see ShoppingOffline). */
+        const val SHOP_EDIT = "shop_edit"
+
+        /** A quick capture (JSON `{text, at}`; id = the server's dedupe `client_id`); its own time goes along, so it needs no "send old items?". */
+        const val CAPTURE = "capture"
+
+        /** Archive mails (JSON `{ids, mark_read}`, never mail content; id `ma:<uuid>`); archiving twice does nothing. */
+        const val MAIL_ARCHIVE = "mail_archive"
+
+        /** A chat message typed into a notification (JSON `{text, reply_to?}`; id = `client_msg_id`). */
+        const val REPLY = "reply"
+
+        /** A quick expense from the tile (JSON = the `POST /money/entries` body; id = its uuid). */
+        const val EXPENSE = "expense"
+
+        /** An idea (JSON `{text}`; id = the server's dedupe `client_id`). */
+        const val IDEA = "idea"
+
+        /** A day's journal line (JSON `{day, text, base}`; id `jr:<day>`, the latest one wins; [base] = what it replaces). */
+        const val JOURNAL = "journal"
+
         /** State uploads (the latest version wins), never "old messages" that need a yes before sending. */
-        val STATE_KINDS = setOf(CHAT_DELETE, WORKOUT, TEMPLATE, TEMPLATE_NEW, APPLY, LIST, EXERCISE, INTEREST, REVIEW, NOTE_EDIT, LIST_EDIT, TODO)
+        val STATE_KINDS = setOf(CHAT_DELETE, WORKOUT, TEMPLATE, TEMPLATE_NEW, APPLY, LIST, EXERCISE, INTEREST, REVIEW, NOTE_EDIT, LIST_EDIT, TODO, SHOP_EDIT, CAPTURE, MAIL_ARCHIVE, EXPENSE, IDEA, JOURNAL)
     }
 }
 
 /** Pure rules of the offline queue (unit-tested): what is queued, the order, the backoff and the old-item prompt. */
 object OfflineLogic {
     const val OLD_MS = 24L * 3600 * 1000
-    const val MAX_QUEUE = 200
     const val MAX_BACKOFF_MS = 60_000L
+
+    /** How long a removal waits in the queue so that Undo can take it back before anyone else sees it. */
+    const val UNDO_MS = 10_000L
+
+    /** Still inside its undo time. A time far ahead (the phone's clock was set back) does not hold an op for ever. */
+    fun isHeld(op: QueuedOp, now: Long): Boolean = op.after - now in 1..UNDO_MS
 
     fun newId(): String = UUID.randomUUID().toString()
 
@@ -78,14 +112,14 @@ object OfflineLogic {
 
     /** The items a flush may send now: everything fresh, plus the old ones once the user said yes. */
     fun sendable(ops: List<QueuedOp>, now: Long, oldApproved: Boolean): List<QueuedOp> =
-        ordered(ops).filter { !it.failed && (oldApproved || !isOld(it, now)) }
+        ordered(ops).filter { !it.failed && !isHeld(it, now) && (oldApproved || !isOld(it, now)) }
 
     /** 1 s, 2 s, 4 s ... capped at a minute; [failures] is the number of failed rounds so far (0 = first retry). */
     fun backoffMs(failures: Int): Long = (1_000L shl failures.coerceIn(0, 6)).coerceAtMost(MAX_BACKOFF_MS)
 
-    /** Adds [op] unless an op with the same id is queued already. */
+    /** Adds [op] unless an op with the same id is queued already. No cap: dropping the oldest would lose it silently. */
     fun withOp(ops: List<QueuedOp>, op: QueuedOp): List<QueuedOp> =
-        if (ops.any { it.id == op.id }) ops else (ops + op).takeLast(MAX_QUEUE)
+        if (ops.any { it.id == op.id }) ops else ops + op
 
     /**
      * [op] replaces the queued op with the same id (new text, but the first time and place stay, so the
@@ -93,7 +127,7 @@ object OfflineLogic {
      */
     fun upserted(ops: List<QueuedOp>, op: QueuedOp): List<QueuedOp> {
         val i = ops.indexOfFirst { it.id == op.id }
-        return if (i < 0) (ops + op).takeLast(MAX_QUEUE) else ops.toMutableList().also { it[i] = it[i].copy(text = op.text, kind = op.kind, failed = false) }
+        return if (i < 0) ops + op else ops.toMutableList().also { it[i] = it[i].copy(text = op.text, kind = op.kind, failed = false, after = op.after) }
     }
 
     /** [ops] without [sent] when it is unchanged; an op edited while it was on the wire stays to go again. */
@@ -103,6 +137,9 @@ object OfflineLogic {
 /** Small persistent queue (JSON file) of offline writes; same shape as the money outbox. */
 class OfflineQueue(private val file: File) {
     private var ops: MutableList<QueuedOp>? = null
+
+    /** Called after every change, also one made outside the app's own screens (quick capture, its worker). */
+    @Volatile var onChange: (() -> Unit)? = null
 
     @Synchronized
     fun all(): List<QueuedOp> = load().toList()
@@ -144,6 +181,13 @@ class OfflineQueue(private val file: File) {
         if (i >= 0 && l[i].failed != failed) { l[i] = l[i].copy(failed = failed); save() }
     }
 
+    /** Undo time over: the op becomes an ordinary waiting one (also for the sync chip). */
+    @Synchronized
+    fun release(now: Long) {
+        val l = load()
+        if (l.any { it.after != 0L && !OfflineLogic.isHeld(it, now) }) replace(l.map { if (OfflineLogic.isHeld(it, now)) it else it.copy(after = 0) })
+    }
+
     /** Forget every queued op (unpair: they belong to the server just left). */
     @Synchronized
     fun clear() = replace(emptyList())
@@ -162,7 +206,7 @@ class OfflineQueue(private val file: File) {
                 val a = JSONArray(file.readText())
                 for (i in 0 until a.length()) {
                     val o = a.getJSONObject(i)
-                    l += QueuedOp(o.getString("id"), o.getString("kind"), o.getString("text"), o.optLong("ts"), o.optBoolean("failed"))
+                    l += QueuedOp(o.getString("id"), o.getString("kind"), o.getString("text"), o.optLong("ts"), o.optBoolean("failed"), o.optLong("after"))
                 }
             }
         }
@@ -172,8 +216,17 @@ class OfflineQueue(private val file: File) {
 
     private fun save() {
         val a = JSONArray()
-        load().forEach { a.put(JSONObject().put("id", it.id).put("kind", it.kind).put("text", it.text).put("ts", it.ts).put("failed", it.failed)) }
+        load().forEach { a.put(JSONObject().put("id", it.id).put("kind", it.kind).put("text", it.text).put("ts", it.ts).put("failed", it.failed).put("after", it.after)) }
         writeAtomic(file, a.toString())
+        onChange?.invoke()
+    }
+
+    companion object {
+        @Volatile private var instance: OfflineQueue? = null
+
+        /** The app's one queue: a second object on the same file would overwrite what the first one added. */
+        fun shared(ctx: android.content.Context): OfflineQueue =
+            instance ?: synchronized(this) { instance ?: OfflineQueue(File(ctx.applicationContext.filesDir, "offline_queue.json")).also { instance = it } }
     }
 }
 

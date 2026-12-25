@@ -3,6 +3,7 @@ package io.github.jarvis.companion.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +21,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,6 +51,7 @@ import java.time.ZoneId
 fun PostScreen(post: PostController) {
     val ui by post.state.collectAsState()
     LaunchedEffect(Unit) { post.refresh() }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { post.keepEdits() }
     val uri = LocalUriHandler.current
     val noApp = stringResource(R.string.post_no_mail_app)
     LaunchedEffect(ui.openUrl) {
@@ -61,17 +65,27 @@ fun PostScreen(post: PostController) {
         if (MailLogic.shouldConfirmDiscard(ui.draft, ui.draftOriginal)) askDiscard = true else post.discardDraft()
     }
     BackHandler(enabled = ui.open != null) { if (ui.draft != null) draftBack() else post.close() }
-    when {
-        ui.open != null && ui.draft != null -> DraftEditor(ui, post, onBack = draftBack)
-        ui.open != null -> MailDetail(ui, post)
-        else -> Overview(ui, post)
+    val snackbar = remember { SnackbarHostState() }
+    UndoBar(post.undo, snackbar) { res, u -> res.getString(R.string.post_archived, u.count) }
+    Box(Modifier.fillMaxSize()) {
+        when {
+            ui.open != null && ui.draft != null -> DraftEditor(ui, post, onBack = draftBack)
+            ui.open != null -> MailDetail(ui, post)
+            else -> Overview(ui, post)
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = io.github.jarvis.companion.ui.front.LocalOrbSpace.current))
     }
     if (askDiscard && ui.draft != null) {
         AlertDialog(
             onDismissRequest = { askDiscard = false },
             title = { Text(stringResource(R.string.post_discard_title)) },
             confirmButton = { TextButton(onClick = { askDiscard = false; post.discardDraft() }) { Text(stringResource(R.string.post_discard)) } },
-            dismissButton = { TextButton(onClick = { askDiscard = false }) { Text(stringResource(R.string.post_keep_editing)) } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { askDiscard = false; post.putAside() }) { Text(stringResource(R.string.post_keep_later)) }
+                    TextButton(onClick = { askDiscard = false }) { Text(stringResource(R.string.post_keep_editing)) }
+                }
+            },
         )
     }
     ui.askSent?.let { m ->
@@ -124,14 +138,23 @@ private fun Overview(ui: PostUi, post: PostController) {
                 }
             }
         }
+        if (ui.offline) item { OfflineNote(true, ui.asOf) }
         ui.error?.let { e -> item { Text(e, color = Jarvis.Error, style = MaterialTheme.typography.bodySmall) } }
         ui.toast?.let { t ->
             item {
                 val text = when (t) {
                     "unsubscribed" -> stringResource(R.string.post_unsub_done)
-                    else -> t.toIntOrNull()?.let { stringResource(R.string.post_archived, it) } ?: t
+                    else -> t
                 }
                 Text(text, color = Jarvis.Accent, style = MaterialTheme.typography.bodySmall, modifier = Modifier.clickable { post.toastShown() })
+            }
+        }
+        ui.unsent.forEach { (id, d) ->
+            item(key = "unsent-$id") {
+                GlassCard(Modifier.fillMaxWidth().clickable { post.resume(id) }, padding = 10.dp, border = Jarvis.Warn) {
+                    MonoLabel(stringResource(R.string.post_unsent), color = Jarvis.Warn)
+                    Text(d.subject.ifBlank { d.to }, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
         if (ui.tab == MailLogic.BULK && list.isNotEmpty()) {
@@ -151,7 +174,7 @@ private fun Overview(ui: PostUi, post: PostController) {
                 }
             }
         }
-        if (list.isEmpty()) item { Text(stringResource(if (ui.loaded) R.string.post_empty else R.string.post_loading), color = Jarvis.TextMuted) }
+        if (list.isEmpty() && (ui.loaded || !ui.offline)) item { Text(stringResource(if (ui.loaded) R.string.post_empty else R.string.post_loading), color = Jarvis.TextMuted) }
         items(list, key = { it.id }) { m ->
             MailSwipe(m, post) { MailRow(m, MailLogic.timeLabel(m.date, now, zone, yesterday), ui, post) }
         }
@@ -159,7 +182,7 @@ private fun Overview(ui: PostUi, post: PostController) {
     }
 }
 
-/** Swipe right = Done (handled), left = Archive. The row snaps back; it leaves the list only when the server confirmed (offline-safe). */
+/** Swipe right = Done (handled; leaves the list when the server confirmed), left = Archive (leaves at once, with Undo). */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun MailSwipe(m: MailItem, post: PostController, content: @Composable () -> Unit) {
@@ -243,7 +266,8 @@ private fun MailDetail(ui: PostUi, post: PostController) {
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Pill(stringResource(if (ui.drafting) R.string.post_drafting else R.string.post_write_draft), strong = true, enabled = !ui.drafting) { post.draft() }
+                if (m.id in ui.unsent) Pill(stringResource(R.string.post_continue_draft), strong = true) { post.resume(m.id) }
+                else Pill(stringResource(if (ui.drafting) R.string.post_drafting else R.string.post_write_draft), strong = true, enabled = !ui.drafting) { post.draft() }
                 Pill(stringResource(R.string.post_archive)) { post.archive(listOf(m.id)) }
                 Pill(stringResource(R.string.post_done)) { post.done(m) }
             }
