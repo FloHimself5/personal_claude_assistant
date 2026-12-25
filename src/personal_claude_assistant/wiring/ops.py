@@ -253,7 +253,7 @@ async def _check_applied_fix(guard, channels) -> None:
     from ..core.interfaces import OutgoingMessage
 
     async def ready() -> None:
-        for ch in channels.values():
+        for ch in list(channels.values()):  # a refused one is taken out meanwhile
             wait_ready = getattr(ch, "wait_ready", None)
             if wait_ready is not None:
                 await wait_ready()
@@ -293,7 +293,7 @@ def slash_suggestions(router: Router, library=None) -> dict[str, Callable[[], li
 
 async def _resume_jobs(manager, channels) -> None:
     """Once the chat channels are connected, resume jobs interrupted by the last restart."""
-    for ch in channels.values():
+    for ch in list(channels.values()):  # a refused one is taken out meanwhile
         wait_ready = getattr(ch, "wait_ready", None)
         if wait_ready is not None:
             await wait_ready()

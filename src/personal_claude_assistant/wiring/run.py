@@ -6,7 +6,7 @@ import asyncio
 import logging
 import signal
 
-from ..core.interfaces import Channel
+from ..core.interfaces import Channel, ChannelRefused
 from ..core.notice import tagged
 from .features import _make_connectivity
 from .features_loop import close_features, doctor_contributions, start_feature_tasks
@@ -39,8 +39,7 @@ async def run_app(app: App) -> int:
     loop = asyncio.get_running_loop()
     install_stop_signals(loop, app.stop)
 
-    handle = app.router.handle
-    app.tasks = [asyncio.create_task(ch.start(handle), name=ch.name) for ch in app.ctx.channels.values()]
+    app.tasks = [asyncio.create_task(_run_channel(app, ch), name=ch.name) for ch in app.ctx.channels.values()]
     _start_jobs(app)
     _start_alerts(app)
     _start_board(app)
@@ -59,6 +58,17 @@ async def run_app(app: App) -> int:
             exit_code = 1
     await _shutdown(app)
     return exit_code
+
+
+async def _run_channel(app: App, ch: Channel) -> None:
+    """One channel until the end. One that its service refuses (invalid token) is taken out and the rest goes
+    on: ending the server would only make the service manager start it again and again."""
+    try:
+        await ch.start(app.router.handle)
+    except ChannelRefused as e:
+        app.ctx.channels.pop(ch.name, None)  # notices go to the other channels from here on
+        log.error("channel %s is off: %s; the other channels keep running", ch.name, e)
+        await app.stop.wait()
 
 
 def _bg(app: App, coro, name: str) -> None:
