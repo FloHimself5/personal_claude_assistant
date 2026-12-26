@@ -23,8 +23,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,8 +57,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import io.github.jarvis.companion.data.Card
 import io.github.jarvis.companion.data.LatLon
 import io.github.jarvis.companion.data.RouteData
@@ -75,13 +71,15 @@ import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 import java.io.File
 import kotlin.math.cos
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.FullScreenDialog
 
 /** Route card: 16:9 map preview (tap = fullscreen), summary row and a Navigate button (Google Maps). */
 @Composable
 fun RouteCardView(card: Card, route: RouteData) {
     val ctx = LocalContext.current
     var full by remember { mutableStateOf(false) }
-    GlassCard(Modifier.fillMaxWidth(), border = Jarvis.Border) {
+    GlassCard(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(card.title, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
             Box(
@@ -109,11 +107,11 @@ fun RouteCardView(card: Card, route: RouteData) {
 @Composable
 private fun RouteDialog(route: RouteData, onClose: () -> Unit) {
     val ctx = LocalContext.current
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    FullScreenDialog(onClose) {
         Box(Modifier.fillMaxSize().background(Jarvis.BgBottom)) {
             RouteMap(route, Modifier.fillMaxSize())
             IconButton(onClick = onClose, Modifier.statusBarsPadding().align(Alignment.TopEnd).padding(8.dp)) {
-                Icon(Icons.Default.Close, stringResource(R.string.ui_close_map), tint = Jarvis.Text)
+                Icon(LineIcons.Close, stringResource(R.string.ui_close_map), tint = Jarvis.Text)
             }
             Row(
                 Modifier

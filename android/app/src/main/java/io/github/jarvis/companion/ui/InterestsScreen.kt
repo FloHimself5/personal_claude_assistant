@@ -14,15 +14,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -44,6 +40,10 @@ import io.github.jarvis.companion.data.InterestsLogic
 import io.github.jarvis.companion.data.MoneyDates
 import io.github.jarvis.companion.data.MoneyFormat
 import java.time.LocalDate
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
+import io.github.jarvis.companion.ui.kit.Switch
+import io.github.jarvis.companion.ui.kit.TextField
 
 private fun stars(n: Int) = "★".repeat(n) + "☆".repeat(InterestsLogic.MAX_STRENGTH - n)
 
@@ -168,7 +168,7 @@ private fun WatchChip(text: String) {
 private fun ForYouRow(item: ForYouItem, revealed: Boolean, maxed: Boolean, onReveal: () -> Unit, onDismiss: () -> Unit, onMore: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val hidden = InterestsLogic.hidden(item.spoiler, revealed)
-    GlassCard(Modifier.fillMaxWidth(), padding = 14.dp, border = Jarvis.Border, onClick = if (hidden) onReveal else null) {
+    GlassCard(Modifier.fillMaxWidth(), padding = 14.dp, onClick = if (hidden) onReveal else null) {
         Text(item.interest, color = Jarvis.TextMuted, style = MaterialTheme.typography.labelMedium)
         Text(
             if (hidden) stringResource(R.string.int_result_available) else InterestsLogic.shownTitle(item.title, item.fullTitle, item.spoiler, revealed),
@@ -193,7 +193,7 @@ private fun InterestSheet(i: Interest, c: InterestsController, onEdit: () -> Uni
     var pick by rememberSaveable { mutableStateOf(false) }
     var showWhy by rememberSaveable { mutableStateOf(false) }
     var revealedWhy by rememberSaveable { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = { c.show(null) }, containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = { c.show(null) }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(i.name, style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
             Text("${stars(i.strength)}  ${strengthName(i.strength)} · ${i.kindLabel}", color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
@@ -276,10 +276,10 @@ private fun InterestFormSheet(edit: Interest?, kinds: List<Pair<String, String>>
     var spoiler by rememberSaveable { mutableStateOf(edit?.spoiler ?: false) }
     var saving by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
-    ModalBottomSheet(onDismissRequest = close, containerColor = Jarvis.Panel, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismissRequest = close, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(if (edit == null) R.string.int_add else R.string.int_edit_title), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_name)) }, singleLine = true)
+            TextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_name)) }, singleLine = true)
             Text(stringResource(R.string.int_f_kind), Modifier.padding(top = 4.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (edit == null) Chip(stringResource(R.string.int_kind_auto), kind == null) { kind = null }
@@ -289,7 +289,7 @@ private fun InterestFormSheet(edit: Interest?, kinds: List<Pair<String, String>>
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (1..InterestsLogic.MAX_STRENGTH).forEach { n -> Chip("${stars(n)} ${strengthName(n)}", strength == n) { strength = n } }
             }
-            OutlinedTextField(watch, { watch = it }, Modifier.fillMaxWidth().padding(top = 4.dp), label = { Text(stringResource(R.string.int_f_watch)) }, supportingText = { Text(stringResource(R.string.int_f_watch_hint)) })
+            TextField(watch, { watch = it }, Modifier.fillMaxWidth().padding(top = 4.dp), label = { Text(stringResource(R.string.int_f_watch)) }, supportingText = { Text(stringResource(R.string.int_f_watch_hint)) })
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.int_f_spoiler), color = Jarvis.Text, style = MaterialTheme.typography.bodyLarge)

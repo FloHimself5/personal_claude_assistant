@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,11 +27,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.PrivacyArea
 import io.github.jarvis.companion.data.PrivacyPage
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.FullScreenDialog
 
 /**
  * "Who sees what": per area what the other person sees and what lies on the computer. A full-screen dialog, so the
@@ -55,10 +53,10 @@ fun WhoSeesWhat(load: suspend (lang: String) -> PrivacyPage, onClose: () -> Unit
             failed = true
         }
     }
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+    FullScreenDialog(onClose) {
         Column(Modifier.fillMaxSize().background(Jarvis.BgBottom).systemBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Jarvis.Accent) }
+                IconButton(onClose) { Icon(LineIcons.Back, stringResource(R.string.back), tint = Jarvis.Text) }
                 Text(stringResource(R.string.wsw_title), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
             }
             val p = page

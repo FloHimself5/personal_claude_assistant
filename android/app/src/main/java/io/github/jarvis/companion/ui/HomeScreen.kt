@@ -3,7 +3,6 @@ package io.github.jarvis.companion.ui
 import io.github.jarvis.companion.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,15 +18,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -52,6 +46,9 @@ import io.github.jarvis.companion.data.HomeLogic
 import io.github.jarvis.companion.data.HomeModel
 import io.github.jarvis.companion.data.Plug
 import io.github.jarvis.companion.data.PlugModel
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.Slider
+import io.github.jarvis.companion.ui.kit.Switch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,7 +62,7 @@ fun HomeScreen(home: HomeController, plugs: PlugsController? = null, modifier: M
         modifier = modifier.fillMaxSize(),
     ) {
         plugsUi?.confirm?.let { name ->
-            androidx.compose.material3.AlertDialog(
+            io.github.jarvis.companion.ui.kit.AlertDialog(
                 onDismissRequest = { plugs?.dismissConfirm() },
                 title = { Text(name) },
                 text = { Text(stringResource(R.string.ui_plug_confirm_off)) },
@@ -79,7 +76,7 @@ fun HomeScreen(home: HomeController, plugs: PlugsController? = null, modifier: M
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             state = listState,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (state == null) {
@@ -178,7 +175,7 @@ private fun GroupCard(g: HomeGroup, home: HomeController) {
                     MonoLabel(stringResource(if (g.kind == "zone") R.string.ui_home_zone_on else R.string.ui_home_on, lit, g.lights.size))
                 }
                 IconButton(onClick = { expanded = !expanded }) {
-                    Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, stringResource(R.string.ui_lamps))
+                    Icon(if (expanded) LineIcons.Up else LineIcons.Down, stringResource(R.string.ui_lamps))
                 }
                 Switch(checked = g.on, onCheckedChange = { home.setGroup(g.groupedLight, on = it) })
             }
@@ -186,7 +183,7 @@ private fun GroupCard(g: HomeGroup, home: HomeController) {
             if (g.scenes.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     g.scenes.forEach { s ->
-                        Pill(s.name, strong = s.active) { home.scene(s.id) }
+                        Pill(s.name, on = s.active) { home.scene(s.id) }
                     }
                 }
             }
@@ -212,8 +209,7 @@ private fun LightRow(l: HomeLight, home: HomeController) {
                             .size(28.dp)
                             .clip(CircleShape)
                             .background(Color(p.argb))
-                            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                            .clickable { home.setLight(l.id, color = p.value) },
+                                                        .clickable { home.setLight(l.id, color = p.value) },
                     )
                 }
             }

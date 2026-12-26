@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +36,8 @@ import io.github.jarvis.companion.connections.PhoneCalendar
 import io.github.jarvis.companion.health.HealthAccess
 import io.github.jarvis.companion.location.LocationController
 import kotlinx.coroutines.launch
+import io.github.jarvis.companion.ui.kit.Checkbox
+import io.github.jarvis.companion.ui.kit.TextField
 
 /** O01, right after QR pairing: home first, then a suggested checklist whose permission dialogs run in a row. */
 @Composable
@@ -95,7 +95,7 @@ fun OnboardingScreen(vm: AppViewModel, done: () -> Unit) {
                 if (LocationController.hasForeground(ctx)) scope.launch { hereHome(ctx, vm) { hint = it } }
                 else homeLoc.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             }
-            OutlinedTextField(address, { address = it }, label = { Text(stringResource(R.string.cs_or_address)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            TextField(address, { address = it }, label = { Text(stringResource(R.string.cs_or_address)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Pill(stringResource(R.string.cs_use_address), enabled = address.isNotBlank()) {
                 scope.launch {
                     val g = geocode(ctx, address)

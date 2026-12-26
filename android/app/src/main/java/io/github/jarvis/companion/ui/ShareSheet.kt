@@ -7,12 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,6 +17,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.jarvis.companion.share.Destination
 import io.github.jarvis.companion.share.ShareParser
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.Button
+import io.github.jarvis.companion.ui.kit.FilterChip
+import io.github.jarvis.companion.ui.kit.TextField
 
 /** Note + destination for shared files/text; Send uploads (with progress) and then shows the chat. */
 @Composable
@@ -49,7 +49,7 @@ fun ShareSheet(draft: ShareDraft, upload: Float?, vm: AppViewModel) {
                         )
                     }
                 }
-                OutlinedTextField(
+                TextField(
                     value = draft.note,
                     onValueChange = { vm.editShare(note = it) },
                     label = { Text(stringResource(R.string.ui_note_optional)) },

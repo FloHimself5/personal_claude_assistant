@@ -1,7 +1,6 @@
 package io.github.jarvis.companion.ui.front
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,17 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +56,10 @@ import io.github.jarvis.companion.ui.InboxCard
 import io.github.jarvis.companion.ui.Jarvis
 import io.github.jarvis.companion.ui.MarkdownText
 import io.github.jarvis.companion.ui.MessageRow
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.TextField
+import androidx.compose.runtime.CompositionLocalProvider
+import io.github.jarvis.companion.ui.LocalStep
 
 /** Size of the orb at the side and the room it takes at the bottom of a page. */
 val SIDE_ORB = 92.dp
@@ -71,11 +68,11 @@ val SIDE_ORB_SPACE = 100.dp
 /** The raised box his words and cards stand in, over whatever section is open. */
 @Composable
 private fun Bubble(modifier: Modifier, content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = Jarvis.Card
     Column(
-        modifier.clip(shape).background(Front.Bubble, shape).border(2.dp, Jarvis.Accent, shape).padding(horizontal = 14.dp, vertical = 11.dp),
+        modifier.clip(shape).background(Front.Bubble, shape).padding(horizontal = 14.dp, vertical = 11.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) { content() }
+    ) { CompositionLocalProvider(LocalStep provides 1) { content() } }
 }
 
 /** The small orb in the lower corner of a section ([shown]: it fades in with the panel), with the number of open questions on it. */
@@ -132,7 +129,7 @@ fun BoxScope.AnswerBubble(vm: AppViewModel, talk: JarvisTalk, exchange: Exchange
                 if (answer != null) Answer(answer, vm)
                 else Text(exchangeText(exchange.state), style = frontText(16f), color = if (exchange.state == ExchangeState.FAILED) Jarvis.Error else Front.Text)
             }
-            IconButton(onClick = { talk.close() }) { Icon(Icons.Default.Close, stringResource(R.string.front_close), tint = Front.Muted) }
+            IconButton(onClick = { talk.close() }) { Icon(LineIcons.Close, stringResource(R.string.front_close), tint = Front.Muted) }
         }
         if (answer != null || exchange.state == ExchangeState.FAILED) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FrontPill(stringResource(R.string.front_talk_write)) { talk.write() }
@@ -165,7 +162,7 @@ fun BoxScope.QuestionCard(vm: AppViewModel, talk: JarvisTalk, bottom: Dp, busy: 
     Bubble(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = bottom).fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(questionText(talk.questions.size), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = frontText(16f, FontWeight.SemiBold), color = Jarvis.Warn)
-            IconButton(onClick = { talk.close() }) { Icon(Icons.Default.Close, stringResource(R.string.front_close), tint = Front.Muted) }
+            IconButton(onClick = { talk.close() }) { Icon(LineIcons.Close, stringResource(R.string.front_close), tint = Front.Muted) }
         }
         Column(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             InboxCard(item, vm.inbox, onOpen, focused = false, busy = item.id in busy) { vm.inbox.focus(item.id); onAll() }
@@ -189,19 +186,15 @@ fun BoxScope.TypeBox(talk: JarvisTalk) {
     }
     Bubble(Modifier.align(Alignment.BottomCenter).padding(10.dp).fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value, { value = it; talk.draft = it.text }, Modifier.weight(1f).focusRequester(focus), maxLines = 5, shape = RoundedCornerShape(16.dp),
+            TextField(
+                value, { value = it; talk.draft = it.text }, Modifier.weight(1f).focusRequester(focus), maxLines = 5,
                 placeholder = { Text(stringResource(R.string.front_talk_hint), color = Front.Muted) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Front.Low, unfocusedContainerColor = Front.Low, focusedBorderColor = Jarvis.Accent,
-                    unfocusedBorderColor = Front.Edge, cursorColor = Jarvis.Accent, focusedTextColor = Front.Text, unfocusedTextColor = Front.Text,
-                ),
             )
             IconButton(onClick = send, enabled = value.text.isNotBlank()) {
-                Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.ui_send), tint = if (value.text.isBlank()) Front.Muted else Jarvis.Accent)
+                Icon(LineIcons.Send, stringResource(R.string.ui_send), tint = if (value.text.isBlank()) Front.Muted else Jarvis.Accent)
             }
-            IconButton(onClick = { keyboard?.hide(); talk.close() }) { Icon(Icons.Default.Close, stringResource(R.string.front_close), tint = Front.Muted) }
+            IconButton(onClick = { keyboard?.hide(); talk.close() }) { Icon(LineIcons.Close, stringResource(R.string.front_close), tint = Front.Muted) }
         }
     }
 }

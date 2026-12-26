@@ -29,19 +29,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -51,9 +38,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -68,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -79,16 +64,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.content.FileProvider
 import io.github.jarvis.companion.R
-import io.github.jarvis.companion.ui.glass
+import io.github.jarvis.companion.ui.GlassCard
 import io.github.jarvis.companion.ui.Jarvis
 import io.github.jarvis.companion.ui.jarvisBackground
 import java.io.File
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.Button
+import io.github.jarvis.companion.ui.kit.Checkbox
+import io.github.jarvis.companion.ui.kit.DropdownMenu
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
+import io.github.jarvis.companion.ui.kit.TextField
+import io.github.jarvis.companion.ui.kit.TonalButton
+import io.github.jarvis.companion.ui.kit.FullScreenDialog
 
 /**
  * The vault, laid out like the other app pages: a top bar (title, lock, overflow), the item list with one "Add"
@@ -139,7 +130,7 @@ fun VaultScreen(vm: VaultViewModel, activity: Activity, onDone: () -> Unit) {
                         VaultPhase.NOT_PAIRED -> Calm { Body(stringResource(R.string.vault_not_paired)) }
                         VaultPhase.OFFLINE -> Calm {
                             Body(stringResource(R.string.vault_err_offline))
-                            OutlinedButton(onClick = vm::refresh) { Text(stringResource(R.string.vault_retry), color = Jarvis.Text) }
+                            TonalButton(onClick = vm::refresh) { Text(stringResource(R.string.vault_retry), color = Jarvis.Text) }
                         }
                         VaultPhase.SETUP -> SetupScreen(vm, ui.busy != null)
                         VaultPhase.LOCKED -> UnlockScreen(vm, ui, ui.busy != null, quick)
@@ -160,12 +151,12 @@ fun VaultScreen(vm: VaultViewModel, activity: Activity, onDone: () -> Unit) {
 private fun TopBar(unlocked: Boolean, onBack: () -> Unit, onLock: () -> Unit, menu: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.vault_close), tint = Jarvis.Text) }
+        IconButton(onClick = onBack) { Icon(LineIcons.Back, stringResource(R.string.vault_close), tint = Jarvis.Text) }
         Text(stringResource(R.string.vault_title), style = MaterialTheme.typography.headlineSmall, color = Jarvis.Text, modifier = Modifier.weight(1f))
-        if (unlocked) IconButton(onClick = onLock) { Icon(Icons.Default.Lock, stringResource(R.string.vault_lock), tint = Jarvis.Accent) }
+        if (unlocked) IconButton(onClick = onLock) { Icon(LineIcons.Lock, stringResource(R.string.vault_lock), tint = Jarvis.Accent) }
         Box {
-            IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.vault_more), tint = Jarvis.Text) }
-            DropdownMenu(open, { open = false }, containerColor = Jarvis.Panel) { menu { open = false } }
+            IconButton(onClick = { open = true }) { Icon(LineIcons.More, stringResource(R.string.vault_more), tint = Jarvis.Text) }
+            DropdownMenu(open, { open = false }) { menu { open = false } }
         }
     }
 }
@@ -174,7 +165,7 @@ private fun TopBar(unlocked: Boolean, onBack: () -> Unit, onLock: () -> Unit, me
 private fun MenuItem(label: Int, checked: Boolean? = null, onClick: () -> Unit) = DropdownMenuItem(
     text = { Text(stringResource(label), color = Jarvis.Text) },
     onClick = onClick,
-    trailingIcon = if (checked == true) ({ Icon(Icons.Default.Check, null, tint = Jarvis.Accent) }) else null,
+    trailingIcon = if (checked == true) ({ Icon(LineIcons.Check, null, tint = Jarvis.Accent) }) else null,
 )
 
 /** Busy line, a message (error / done) and files waiting for the unlock. */
@@ -189,7 +180,7 @@ private fun Status(ui: VaultUi, vm: VaultViewModel) {
             VaultCard(Modifier.fillMaxWidth(), padding = 4.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(m, Modifier.weight(1f).padding(start = 10.dp), color = Jarvis.Text)
-                    IconButton(onClick = vm::dismissMessage) { Icon(Icons.Default.Close, stringResource(R.string.ok), tint = Jarvis.TextMuted) }
+                    IconButton(onClick = vm::dismissMessage) { Icon(LineIcons.Close, stringResource(R.string.ok), tint = Jarvis.TextMuted) }
                 }
             }
         }
@@ -211,19 +202,15 @@ private fun Calm(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-/** Like the app's glass cards, but filled with the opaque panel: translucent glass near the top of the gradient
- *  drops muted text below 4.5:1 (VaultLookTest). */
+/** The app's card. */
 @Composable
 private fun VaultCard(modifier: Modifier = Modifier, padding: Dp = 14.dp, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier.glass(fill = Jarvis.Panel).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(padding),
-        content = content,
-    )
+    GlassCard(modifier, padding = padding, onClick = onClick, content = content)
 }
 
 @Composable
-private fun Badge(glyph: String = "🔒") {
-    Box(Modifier.size(72.dp).background(Jarvis.SurfaceStrong, CircleShape), contentAlignment = Alignment.Center) { Text(glyph, fontSize = 32.sp) }
+private fun Badge() {
+    Box(Modifier.size(72.dp).background(Jarvis.SurfaceStrong, CircleShape), contentAlignment = Alignment.Center) { Icon(LineIcons.Lock, null, Modifier.size(30.dp), tint = Jarvis.Text) }
 }
 
 @Composable
@@ -235,7 +222,7 @@ private fun Body(text: String, modifier: Modifier = Modifier, center: Boolean = 
 
 @Composable
 private fun PassField(value: String, onChange: (String) -> Unit, label: Int) {
-    OutlinedTextField(
+    TextField(
         value = value,
         onValueChange = onChange,
         label = { Text(stringResource(label)) },
@@ -244,9 +231,6 @@ private fun PassField(value: String, onChange: (String) -> Unit, label: Int) {
         modifier = Modifier.fillMaxWidth(),
     )
 }
-
-@Composable
-private fun accentButton() = ButtonDefaults.buttonColors(containerColor = Jarvis.Accent, contentColor = Jarvis.OnAccent)
 
 // ---- setup / unlock ----------------------------------------------------------------------------------
 
@@ -262,23 +246,19 @@ private fun SetupScreen(vm: VaultViewModel, busy: Boolean) {
         Body(stringResource(R.string.vault_setup_intro))
         PassField(pass, { pass = it }, R.string.vault_passphrase)
         PassField(confirm, { confirm = it }, R.string.vault_passphrase_again)
-        OutlinedTextField(hint, { hint = it }, label = { Text(stringResource(R.string.vault_hint)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        TextField(hint, { hint = it }, label = { Text(stringResource(R.string.vault_hint)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         // the whole row (box and label) toggles; the label is the warning itself
         Row(
             Modifier.fillMaxWidth().toggleable(understood, role = Role.Checkbox, onValueChange = { understood = it }).padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Checkbox(
-                understood, null,
-                colors = CheckboxDefaults.colors(checkedColor = Jarvis.Accent, uncheckedColor = Jarvis.TextMuted, checkmarkColor = Jarvis.OnAccent),
-            )
+            Checkbox(understood, null)
             Spacer(Modifier.size(12.dp))
             Text(stringResource(R.string.vault_understood), Modifier.weight(1f), color = Jarvis.Text, style = MaterialTheme.typography.bodyMedium)
         }
         Button(
             onClick = { vm.setup(pass.toCharArray(), confirm.toCharArray(), hint); pass = ""; confirm = "" },
             enabled = understood && !busy && pass.isNotEmpty(),
-            colors = accentButton(),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.vault_create)) }
     }
@@ -300,10 +280,9 @@ private fun UnlockScreen(vm: VaultViewModel, ui: VaultUi, busy: Boolean, onQuick
         Button(
             onClick = { vm.unlock(pass.toCharArray()); pass = "" },
             enabled = pass.isNotEmpty() && !busy,
-            colors = accentButton(),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.vault_unlock)) }
-        if (ui.quickUnlock) OutlinedButton(onClick = onQuick, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+        if (ui.quickUnlock) TonalButton(onClick = onQuick, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.vault_unlock_bio), color = Jarvis.Text)
         }
     }
@@ -340,7 +319,7 @@ private fun ItemsScreen(vm: VaultViewModel, ui: VaultUi) {
         }
         ExtendedFloatingActionButton(
             onClick = { if (!busy) adding = true },
-            icon = { Icon(Icons.Default.Add, null) },
+            icon = { Icon(LineIcons.Add, null) },
             text = { Text(stringResource(R.string.vault_add)) },
             containerColor = Jarvis.Accent,
             contentColor = Jarvis.OnAccent,
@@ -350,17 +329,17 @@ private fun ItemsScreen(vm: VaultViewModel, ui: VaultUi) {
 
     if (adding) {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(onDismissRequest = { adding = false }, sheetState = sheet, containerColor = Jarvis.Panel, contentColor = Jarvis.Text) {
+        ModalBottomSheet(onDismissRequest = { adding = false }, sheetState = sheet) {
             Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
                 SheetTitle(stringResource(R.string.vault_add_sheet))
-                SheetRow("📁", R.string.vault_add_file, R.string.vault_add_file_sub) { adding = false; pick.launch(arrayOf("*/*")) }
-                SheetRow("📷", R.string.vault_add_photo, R.string.vault_add_photo_sub) {
+                SheetRow(LineIcons.Folder, R.string.vault_add_file, R.string.vault_add_file_sub) { adding = false; pick.launch(arrayOf("*/*")) }
+                SheetRow(LineIcons.Camera, R.string.vault_add_photo, R.string.vault_add_photo_sub) {
                     adding = false
                     val f = VaultFiles.newPhoto(ctx)
                     photo = f
                     camera.launch(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f))
                 }
-                SheetRow("📝", R.string.vault_add_note, R.string.vault_add_note_sub) { adding = false; noteOpen = true }
+                SheetRow(LineIcons.Note, R.string.vault_add_note, R.string.vault_add_note_sub) { adding = false; noteOpen = true }
             }
         }
     }
@@ -376,7 +355,7 @@ private fun ItemRow(e: VaultEntry, onClick: () -> Unit) {
     VaultCard(Modifier.fillMaxWidth(), padding = 12.dp, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).background(Jarvis.SurfaceStrong, CircleShape), contentAlignment = Alignment.Center) {
-                Text(VaultLook.glyph(e.mime), fontSize = 18.sp)
+                Icon(LineIcons.file(e.mime), null, Modifier.size(20.dp), tint = Jarvis.TextMuted)
             }
             Spacer(Modifier.size(12.dp))
             Column(Modifier.weight(1f)) {
@@ -396,9 +375,9 @@ private fun EmptyState() {
         Body(stringResource(R.string.vault_empty_body))
         VaultCard(Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Way("💬", R.string.vault_way_chat)
-                Way("📎", R.string.vault_way_attach)
-                Way("↗", R.string.vault_way_share)
+                Way(LineIcons.Chat, R.string.vault_way_chat)
+                Way(LineIcons.Attach, R.string.vault_way_attach)
+                Way(LineIcons.Open, R.string.vault_way_share)
             }
         }
         Body(stringResource(R.string.vault_way_add))
@@ -407,9 +386,9 @@ private fun EmptyState() {
 }
 
 @Composable
-private fun Way(glyph: String, text: Int) {
+private fun Way(icon: ImageVector, text: Int) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(glyph, Modifier.widthIn(min = 28.dp), fontSize = 18.sp, color = Jarvis.Accent)
+        Icon(icon, null, Modifier.padding(end = 12.dp).size(20.dp), tint = Jarvis.TextMuted)
         Text(stringResource(text), color = Jarvis.Text, style = MaterialTheme.typography.bodyMedium)
     }
 }
@@ -419,12 +398,12 @@ private fun SheetTitle(text: String) =
     Text(text, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
 
 @Composable
-private fun SheetRow(glyph: String, title: Int, sub: Int? = null, color: Color = Jarvis.Text, enabled: Boolean = true, onClick: () -> Unit) {
+private fun SheetRow(icon: ImageVector, title: Int, sub: Int? = null, color: Color = Jarvis.Text, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(glyph, Modifier.widthIn(min = 36.dp), fontSize = 20.sp)
+        Icon(icon, null, Modifier.padding(end = 14.dp), tint = if (color == Jarvis.Text) Jarvis.TextMuted else color)
         Column(Modifier.weight(1f)) {
             Text(stringResource(title), color = if (enabled) color else Jarvis.TextMuted, style = MaterialTheme.typography.bodyLarge)
             sub?.let { Text(stringResource(it), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall) }
@@ -441,10 +420,10 @@ private fun ItemSheet(e: VaultEntry, vm: VaultViewModel, busy: Boolean, onClose:
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(e.mime)) { uri -> if (uri != null) vm.saveCopy(e, uri) }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val name = entryName(e)
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheet, containerColor = Jarvis.Panel, contentColor = Jarvis.Text) {
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheet) {
         Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
             Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(VaultLook.glyph(e.mime), Modifier.widthIn(min = 36.dp), fontSize = 24.sp)
+                Icon(LineIcons.file(e.mime), null, Modifier.padding(end = 14.dp), tint = Jarvis.TextMuted)
                 Column(Modifier.weight(1f)) {
                     Text(name, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(stringResource(R.string.vault_item_meta, VaultLook.size(e.size), VaultLook.day(e.createdAt)), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
@@ -452,19 +431,18 @@ private fun ItemSheet(e: VaultEntry, vm: VaultViewModel, busy: Boolean, onClose:
                 }
             }
             HorizontalDivider(color = Jarvis.BorderSoft)
-            SheetRow("👁", R.string.vault_view, enabled = !busy) { onClose(); vm.open(e) }
-            SheetRow("💾", R.string.vault_export, R.string.vault_export_note, enabled = !busy) { save.launch(e.name ?: "vault-item") }
-            SheetRow("✏️", R.string.vault_rename, enabled = !busy && e.name != null) { renaming = true }
-            SheetRow("🙈", if (e.hidden) R.string.vault_show_name else R.string.vault_hide_name, enabled = !busy && e.name != null) {
+            SheetRow(LineIcons.Eye, R.string.vault_view, enabled = !busy) { onClose(); vm.open(e) }
+            SheetRow(LineIcons.Download, R.string.vault_export, R.string.vault_export_note, enabled = !busy) { save.launch(e.name ?: "vault-item") }
+            SheetRow(LineIcons.Edit, R.string.vault_rename, enabled = !busy && e.name != null) { renaming = true }
+            SheetRow(LineIcons.EyeOff, if (e.hidden) R.string.vault_show_name else R.string.vault_hide_name, enabled = !busy && e.name != null) {
                 onClose(); vm.rename(e, e.name.orEmpty(), !e.hidden)
             }
-            SheetRow("🗑", R.string.vault_delete, color = Jarvis.Error, enabled = !busy) { deleting = true }
+            SheetRow(LineIcons.Delete, R.string.vault_delete, color = Jarvis.Error, enabled = !busy) { deleting = true }
         }
     }
     if (renaming) RenameDialog(e, onDismiss = { renaming = false }) { n -> renaming = false; onClose(); vm.rename(e, n, e.hidden) }
     if (deleting) AlertDialog(
         onDismissRequest = { deleting = false },
-        containerColor = Jarvis.Panel,
         title = { Text(stringResource(R.string.vault_delete_q, name), color = Jarvis.Text) },
         text = { Text(stringResource(R.string.vault_delete_body), color = Jarvis.TextMuted) },
         confirmButton = { TextButton(onClick = { deleting = false; onClose(); vm.delete(e) }) { Text(stringResource(R.string.vault_delete), color = Jarvis.Error) } },
@@ -478,9 +456,6 @@ private fun ItemSheet(e: VaultEntry, vm: VaultViewModel, busy: Boolean, onClose:
 private fun VaultDialog(title: Int, onDismiss: () -> Unit, confirm: @Composable () -> Unit, dismiss: (@Composable () -> Unit)? = null, body: @Composable () -> Unit) =
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Jarvis.Panel,
-        titleContentColor = Jarvis.Text,
-        textContentColor = Jarvis.Text,
         title = { Text(stringResource(title)) },
         text = body,
         confirmButton = confirm,
@@ -503,7 +478,7 @@ private fun AboutDialog(onDismiss: () -> Unit) = VaultDialog(
 @Composable
 private fun HideRow(hidden: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().toggleable(hidden, role = Role.Checkbox, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(hidden, null, colors = CheckboxDefaults.colors(checkedColor = Jarvis.Accent, uncheckedColor = Jarvis.TextMuted, checkmarkColor = Jarvis.OnAccent))
+        Checkbox(hidden, null)
         Spacer(Modifier.size(8.dp))
         Text(stringResource(R.string.vault_hide_name), color = Jarvis.Text)
     }
@@ -520,8 +495,8 @@ private fun NoteDialog(onDismiss: () -> Unit, onSave: (String, String, Boolean) 
         dismiss = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = Jarvis.Text) } },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(title, { title = it }, label = { Text(stringResource(R.string.vault_name)) }, singleLine = true)
-            OutlinedTextField(body, { body = it }, label = { Text(stringResource(R.string.vault_note_text)) }, minLines = 4, maxLines = 10)
+            TextField(title, { title = it }, label = { Text(stringResource(R.string.vault_name)) }, singleLine = true)
+            TextField(body, { body = it }, label = { Text(stringResource(R.string.vault_note_text)) }, minLines = 4, maxLines = 10)
             HideRow(hidden) { hidden = it }
         }
     }
@@ -535,7 +510,7 @@ private fun RenameDialog(e: VaultEntry, onDismiss: () -> Unit, onSave: (String) 
         confirm = { TextButton(onClick = { onSave(name) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.vault_save), color = if (name.isNotBlank()) Jarvis.Accent else Jarvis.TextMuted) } },
         dismiss = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = Jarvis.Text) } },
     ) {
-        OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.vault_name)) }, singleLine = true)
+        TextField(name, { name = it }, label = { Text(stringResource(R.string.vault_name)) }, singleLine = true)
     }
 }
 
@@ -567,14 +542,14 @@ private fun ViewerDialog(v: VaultView, vm: VaultViewModel) {
         if (uri != null) runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(v.bytes) } }
             .onSuccess { Toast.makeText(ctx, ctx.getString(R.string.vault_exported), Toast.LENGTH_SHORT).show() }
     }
-    Dialog(onDismissRequest = vm::closeView, properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+    FullScreenDialog(vm::closeView, SecureFlagPolicy.SecureOn, Jarvis.Panel) {
         Column(
             Modifier.fillMaxSize().background(Jarvis.Panel).safeDrawingPadding().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("🔒 " + v.name, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text, modifier = Modifier.weight(1f))
-                IconButton(onClick = vm::closeView) { Icon(Icons.Default.Close, stringResource(R.string.vault_close), tint = Jarvis.Text) }
+                Text(v.name, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text, modifier = Modifier.weight(1f))
+                IconButton(onClick = vm::closeView) { Icon(LineIcons.Close, stringResource(R.string.vault_close), tint = Jarvis.Text) }
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 val mime = v.entry.mime
@@ -589,7 +564,7 @@ private fun ViewerDialog(v: VaultView, vm: VaultViewModel) {
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { save.launch(v.name) }, colors = accentButton()) { Text(stringResource(R.string.vault_export)) }
+                Button(onClick = { save.launch(v.name) }) { Text(stringResource(R.string.vault_export)) }
                 Spacer(Modifier.size(12.dp))
                 Text(stringResource(R.string.vault_export_note), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
             }

@@ -9,17 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,6 +31,12 @@ import io.github.jarvis.companion.data.LearnedItem
 import io.github.jarvis.companion.data.Note
 import io.github.jarvis.companion.data.NotesLogic
 import java.time.LocalDate
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.FilterChip
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.TextField
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 
 /** Notes page (More): add, list, search, pin, tags; and the journal by date. */
 @Composable
@@ -53,7 +51,7 @@ fun NotesScreen(notes: NotesController, onOpenLists: (() -> Unit)? = null, ideas
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(tab == 0, { tab = 0 }, { Text(stringResource(R.string.notes_tab_notes)) })
                 FilterChip(tab == 1, { tab = 1 }, { Text(stringResource(R.string.notes_tab_journal)) })
                 if (ideasOn) FilterChip(tab == 2, { tab = 2 }, { Text(stringResource(R.string.notes_tab_ideas)) })
@@ -63,7 +61,7 @@ fun NotesScreen(notes: NotesController, onOpenLists: (() -> Unit)? = null, ideas
         }
         ui.error?.let { e -> item { Text(e, color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall) } }
         if (tab < 2) item {
-            OutlinedTextField(
+            TextField(
                 ui.query, { notes.search(it) }, Modifier.fillMaxWidth(),
                 placeholder = { Text(stringResource(R.string.notes_search_hint), color = Jarvis.TextMuted) },
                 singleLine = true,
@@ -75,12 +73,12 @@ fun NotesScreen(notes: NotesController, onOpenLists: (() -> Unit)? = null, ideas
         } else if (tab == 0) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
+                    TextField(
                         draft, { draft = it }, Modifier.weight(1f),
                         placeholder = { Text(stringResource(R.string.notes_add_hint), color = Jarvis.TextMuted) },
                     )
                     IconButton(onClick = { notes.add(draft); draft = "" }, enabled = draft.isNotBlank()) {
-                        Icon(Icons.Default.Add, stringResource(R.string.notes_add), tint = Jarvis.Accent)
+                        Icon(LineIcons.Add, stringResource(R.string.notes_add), tint = Jarvis.Accent)
                     }
                 }
             }
@@ -105,7 +103,7 @@ fun NotesScreen(notes: NotesController, onOpenLists: (() -> Unit)? = null, ideas
                             Text(i.ts, style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
                         }
                         IconButton(onClick = { notes.deleteIdea(i) }) {
-                            Icon(Icons.Default.Delete, stringResource(R.string.notes_delete), tint = Jarvis.TextMuted)
+                            Icon(LineIcons.Delete, stringResource(R.string.notes_delete), tint = Jarvis.TextMuted)
                         }
                     }
                 }
@@ -120,7 +118,7 @@ fun NotesScreen(notes: NotesController, onOpenLists: (() -> Unit)? = null, ideas
                             Text(l.date, style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
                         }
                         IconButton(onClick = { editing = l }) {
-                            Icon(Icons.Default.Edit, stringResource(R.string.learned_edit), tint = Jarvis.Accent)
+                            Icon(LineIcons.Edit, stringResource(R.string.learned_edit), tint = Jarvis.Accent)
                         }
                     }
                 }
@@ -146,12 +144,12 @@ fun NotesScreen(notes: NotesController, onOpenLists: (() -> Unit)? = null, ideas
 private fun IdeaAdd(notes: NotesController) {
     var draft by rememberSaveable { mutableStateOf("") }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
+        TextField(
             draft, { draft = it }, Modifier.weight(1f),
             placeholder = { Text(stringResource(R.string.ideas_add_hint), color = Jarvis.TextMuted) },
         )
         IconButton(onClick = { notes.addIdea(draft); draft = "" }, enabled = draft.isNotBlank()) {
-            Icon(Icons.Default.Add, stringResource(R.string.notes_add), tint = Jarvis.Accent)
+            Icon(LineIcons.Add, stringResource(R.string.notes_add), tint = Jarvis.Accent)
         }
     }
 }
@@ -163,7 +161,7 @@ private fun LearnedEditDialog(item: LearnedItem, notes: NotesController, onClose
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.learned_edit)) },
-        text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth()) },
+        text = { TextField(text, { text = it }, Modifier.fillMaxWidth()) },
         confirmButton = {
             TextButton(onClick = { notes.editLearned(item, text); onClose() }, enabled = text.isNotBlank() && text.trim() != item.text) {
                 Text(stringResource(R.string.journal_save))
@@ -203,11 +201,11 @@ private fun NoteRow(n: Note, notes: NotesController) {
             }
             if (!n.isJournal) {
                 IconButton(onClick = { notes.pin(n) }) {
-                    Icon(Icons.Default.Star, stringResource(R.string.notes_pin), tint = if (n.pinned) Jarvis.Accent else Jarvis.TextMuted)
+                    Icon(LineIcons.Star, stringResource(R.string.notes_pin), tint = if (n.pinned) Jarvis.Accent else Jarvis.TextMuted)
                 }
             }
             IconButton(onClick = { confirm = true }) {
-                Icon(Icons.Default.Delete, stringResource(R.string.notes_delete), tint = Jarvis.TextMuted)
+                Icon(LineIcons.Delete, stringResource(R.string.notes_delete), tint = Jarvis.TextMuted)
             }
         }
     }
@@ -220,7 +218,7 @@ private fun JournalToday(days: List<Note>, notes: NotesController) {
     val existing = days.firstOrNull { it.day == today }?.text.orEmpty()
     var text by rememberSaveable(existing) { mutableStateOf(existing) }
     Column {
-        OutlinedTextField(
+        TextField(
             text, { text = it }, Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.journal_today)) },
         )
@@ -237,7 +235,7 @@ private fun NoteEditDialog(n: Note, notes: NotesController, onClose: () -> Unit)
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.notes_edit)) },
-        text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth()) },
+        text = { TextField(text, { text = it }, Modifier.fillMaxWidth()) },
         confirmButton = {
             TextButton(onClick = { notes.edit(n, text); onClose() }, enabled = text.isNotBlank() && text.trim() != n.text) {
                 Text(stringResource(R.string.journal_save))

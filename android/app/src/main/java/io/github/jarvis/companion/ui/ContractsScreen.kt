@@ -14,8 +14,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +33,8 @@ import io.github.jarvis.companion.data.ContractItem
 import io.github.jarvis.companion.data.ContractsLogic
 import io.github.jarvis.companion.data.MoneyFormat
 import java.time.LocalDate
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
+import io.github.jarvis.companion.ui.kit.TextField
 
 @androidx.annotation.StringRes
 private fun intervalLabel(i: String) = when (i) {
@@ -102,7 +102,7 @@ fun LazyListScope.contractsSection(ui: ContractsUi, c: ContractsController, onAd
         item { Text(stringResource(R.string.ctr_suggestions), color = Jarvis.TextMuted, style = MaterialTheme.typography.labelLarge) }
         ui.data.suggestions.forEach { s ->
             item(key = "sug-" + s.key) {
-                GlassCard(Modifier.fillMaxWidth(), padding = 14.dp, border = Jarvis.Border) {
+                GlassCard(Modifier.fillMaxWidth(), padding = 14.dp) {
                     Text(s.name, color = Jarvis.Text, style = MaterialTheme.typography.titleSmall)
                     Text(s.text, color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
                     Text(stringResource(perLabel(s.interval), MoneyFormat.cents(s.amountCents, s.currency)), color = Jarvis.Text, style = Tnum.merge(MaterialTheme.typography.bodyMedium))
@@ -145,7 +145,7 @@ private fun noticeLine(x: ContractItem): String = when {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ContractDetailSheet(x: ContractItem, c: ContractsController, onOpenDoc: (io.github.jarvis.companion.data.ContractDoc) -> Unit = {}, onEdit: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = { c.show(null) }, containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = { c.show(null) }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(x.name, style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
             Text(stringResource(perLabel(x.interval), MoneyFormat.cents(x.amountCents, x.currency)), color = Jarvis.Text, style = Tnum.merge(MaterialTheme.typography.titleMedium))
@@ -198,12 +198,12 @@ fun ContractFormSheet(edit: ContractItem?, c: ContractsController, close: () -> 
     var intent by rememberSaveable { mutableStateOf(edit?.intent ?: "keep") }
     val cents = ContractsLogic.cents(amount)
     val valid = name.isNotBlank() && cents != null && ContractsLogic.dateOk(start)
-    ModalBottomSheet(onDismissRequest = close, containerColor = Jarvis.Panel, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismissRequest = close, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(if (edit == null) R.string.ctr_add else R.string.ctr_edit_title), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ctr_f_name)) }, singleLine = true)
-            OutlinedTextField(provider, { provider = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ctr_f_provider)) }, singleLine = true)
-            OutlinedTextField(amount, { amount = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_amount)) }, singleLine = true)
+            TextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ctr_f_name)) }, singleLine = true)
+            TextField(provider, { provider = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ctr_f_provider)) }, singleLine = true)
+            TextField(amount, { amount = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_amount)) }, singleLine = true)
             Text(stringResource(R.string.ctr_f_interval), Modifier.padding(top = 4.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CONTRACT_INTERVALS.forEach { Chip(stringResource(intervalLabel(it)), interval == it) { interval = it } }
@@ -212,9 +212,9 @@ fun ContractFormSheet(edit: ContractItem?, c: ContractsController, close: () -> 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CONTRACT_CATEGORIES.forEach { Chip(MoneyFormat.category(it), category == it) { category = it } }
             }
-            OutlinedTextField(start, { start = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ctr_f_start)) }, singleLine = true, isError = !ContractsLogic.dateOk(start))
-            OutlinedTextField(minTerm, { minTerm = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ctr_f_term)) }, singleLine = true)
-            OutlinedTextField(notice, { notice = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ctr_f_notice)) }, singleLine = true)
+            TextField(start, { start = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ctr_f_start)) }, singleLine = true, isError = !ContractsLogic.dateOk(start))
+            TextField(minTerm, { minTerm = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ctr_f_term)) }, singleLine = true)
+            TextField(notice, { notice = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ctr_f_notice)) }, singleLine = true)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Chip(stringResource(R.string.ctr_f_eom), eom) { eom = !eom } }
             Text(stringResource(R.string.ctr_f_renewal), Modifier.padding(top = 4.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

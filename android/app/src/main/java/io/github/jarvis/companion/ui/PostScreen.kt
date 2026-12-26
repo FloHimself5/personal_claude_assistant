@@ -12,18 +12,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +37,15 @@ import io.github.jarvis.companion.data.MailItem
 import io.github.jarvis.companion.data.MailLogic
 import java.time.Instant
 import java.time.ZoneId
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.Checkbox
+import io.github.jarvis.companion.ui.kit.FilterChip
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.SnackbarHost
+import io.github.jarvis.companion.ui.kit.Switch
+import io.github.jarvis.companion.ui.kit.TextField
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 
 /** Post tab: Antworten / Info / Werbung with counts, mail detail with summary, draft editor, bulk archive, unsubscribe. */
 @Composable
@@ -127,14 +128,14 @@ private fun Overview(ui: PostUi, post: PostController) {
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = ui.syncing, onRefresh = { post.sync() }, modifier = Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MailLogic.CATEGORIES.forEach { c ->
-                    FilterChip(ui.tab == c, { post.selectTab(c) }, { Text("${catLabel(c)} ${ui.counts[c] ?: 0}") })
-                }
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
-                    IconButton(onClick = { post.sync() }, enabled = !ui.syncing) {
-                        Icon(Icons.Default.Refresh, stringResource(R.string.post_sync), tint = Jarvis.Accent)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MailLogic.CATEGORIES.forEach { c ->
+                        FilterChip(ui.tab == c, { post.selectTab(c) }, { Text("${catLabel(c)} ${ui.counts[c] ?: 0}") })
                     }
+                }
+                IconButton(onClick = { post.sync() }, enabled = !ui.syncing) {
+                    Icon(LineIcons.Refresh, stringResource(R.string.post_sync), tint = Jarvis.TextMuted)
                 }
             }
         }
@@ -151,7 +152,7 @@ private fun Overview(ui: PostUi, post: PostController) {
         }
         ui.unsent.forEach { (id, d) ->
             item(key = "unsent-$id") {
-                GlassCard(Modifier.fillMaxWidth().clickable { post.resume(id) }, padding = 10.dp, border = Jarvis.Warn) {
+                GlassCard(Modifier.fillMaxWidth().clickable { post.resume(id) }, padding = 10.dp, tone = Jarvis.Warn) {
                     MonoLabel(stringResource(R.string.post_unsent), color = Jarvis.Warn)
                     Text(d.subject.ifBlank { d.to }, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -250,7 +251,7 @@ private fun MailDetail(ui: PostUi, post: PostController) {
         }
         ui.error?.let { e -> item { Text(e, color = Jarvis.Error, style = MaterialTheme.typography.bodySmall) } }
         item {
-            GlassCard(Modifier.fillMaxWidth(), border = Jarvis.Border) {
+            GlassCard(Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     MonoLabel(stringResource(R.string.post_summary))
                     when {
@@ -301,10 +302,10 @@ private fun DraftEditor(ui: PostUi, post: PostController, onBack: () -> Unit) {
         }
         item { Text(stringResource(R.string.post_to, d.to), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall) }
         item {
-            OutlinedTextField(d.subject, { post.editSubject(it) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.post_subject)) })
+            TextField(d.subject, { post.editSubject(it) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.post_subject)) })
         }
         item {
-            OutlinedTextField(d.body, { post.editDraft(it) }, Modifier.fillMaxWidth().heightIn(min = 200.dp))
+            TextField(d.body, { post.editDraft(it) }, Modifier.fillMaxWidth().heightIn(min = 200.dp))
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

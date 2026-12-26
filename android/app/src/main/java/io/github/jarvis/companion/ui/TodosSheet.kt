@@ -12,32 +12,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,6 +51,11 @@ import io.github.jarvis.companion.data.TodosLogic
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.Checkbox
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
+import io.github.jarvis.companion.ui.kit.TextField
 
 /**
  * Todos as project lists: a chip row (All, each project with its open count, No project), one add field on the list
@@ -87,7 +82,7 @@ fun TodosSheet(c: ToolSheetsController, onDismiss: () -> Unit) {
             Pill(stringResource(R.string.ts_todos_confirm, ui.inbox.size), Modifier.padding(bottom = 8.dp), strong = true) { inboxOpen = true }
         }
         ProjectChips(ui, c::setFilter)
-        OutlinedTextField(
+        TextField(
             text, { text = it }, Modifier.fillMaxWidth().padding(top = 10.dp),
             placeholder = { Text(stringResource(if (project != null) R.string.ts_todos_hint_in else R.string.ts_todos_hint, project.orEmpty()), color = Jarvis.TextMuted) },
             supportingText = { Text(stringResource(R.string.ts_todos_quick_help), color = Jarvis.TextMuted) },
@@ -152,8 +147,8 @@ private fun SwipeTodo(t: TodoRow, onDone: () -> Unit, onSnooze: () -> Unit, cont
     SwipeToDismissBox(state, backgroundContent = {
         val toDone = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
         Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = if (toDone) Alignment.CenterStart else Alignment.CenterEnd) {
-            if (toDone) Icon(Icons.Default.Check, stringResource(R.string.ts_todos_add), tint = Jarvis.Accent)
-            else Icon(Icons.Default.DateRange, stringResource(R.string.ts_snooze_title), tint = Jarvis.TextMuted)
+            if (toDone) Icon(LineIcons.Check, stringResource(R.string.ts_todos_add), tint = Jarvis.Accent)
+            else Icon(LineIcons.Today, stringResource(R.string.ts_snooze_title), tint = Jarvis.TextMuted)
         }
     }) { Box(Modifier.background(Jarvis.Panel)) { content() } }
 }
@@ -174,7 +169,7 @@ private fun WhenSheet(title: String, text: String, onPick: (String?) -> Unit, on
             dismissButton = { TextButton(onClick = { pickDate = false }) { Text(stringResource(R.string.cancel)) } },
         ) { DatePicker(picker) }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
             Text(text, color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -192,7 +187,7 @@ private fun WhenSheet(title: String, text: String, onPick: (String?) -> Unit, on
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun InboxSheet(items: List<TodoRow>, onAccept: (Int) -> Unit, onDrop: (Int) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.ts_todos_confirm, items.size), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
             items.forEach { t ->
@@ -214,11 +209,11 @@ private fun ProjectChips(ui: TodosUi, onPick: (TodoFilter) -> Unit) {
     val projects = TodosLogic.projects(ui.items)
     val none = TodosLogic.noneOpen(ui.items)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Pill(stringResource(R.string.ts_todos_all, ui.items.size), strong = ui.filter == TodoFilter.All) { onPick(TodoFilter.All) }
+        Pill(stringResource(R.string.ts_todos_all, ui.items.size), selected = ui.filter == TodoFilter.All) { onPick(TodoFilter.All) }
         projects.forEach { (name, n) ->
-            Pill("$name · $n", strong = (ui.filter as? TodoFilter.Project)?.name.equals(name, ignoreCase = true)) { onPick(TodoFilter.Project(name)) }
+            Pill("$name · $n", selected = (ui.filter as? TodoFilter.Project)?.name.equals(name, ignoreCase = true)) { onPick(TodoFilter.Project(name)) }
         }
-        if (none > 0 && projects.isNotEmpty()) Pill(stringResource(R.string.ts_todos_no_project, none), strong = ui.filter == TodoFilter.NoProject) { onPick(TodoFilter.NoProject) }
+        if (none > 0 && projects.isNotEmpty()) Pill(stringResource(R.string.ts_todos_no_project, none), selected = ui.filter == TodoFilter.NoProject) { onPick(TodoFilter.NoProject) }
     }
 }
 
@@ -250,18 +245,18 @@ private fun TodoLine(t: TodoRow, open: Boolean, onTick: () -> Unit, onDelete: ()
                         )
                     }
                     if (t.repeat != "none") {
-                        Icon(Icons.Default.Refresh, stringResource(R.string.ts_todo_repeat), Modifier.size(13.dp), tint = Jarvis.TextMuted)
+                        Icon(LineIcons.Refresh, stringResource(R.string.ts_todo_repeat), Modifier.size(13.dp), tint = Jarvis.TextMuted)
                         Text(repeatLabel(t.repeat), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
                     }
                     t.remindAt?.let {
-                        Icon(Icons.Default.Notifications, stringResource(R.string.ts_todo_remind), Modifier.size(13.dp), tint = Jarvis.TextMuted)
+                        Icon(LineIcons.Bell, stringResource(R.string.ts_todo_remind), Modifier.size(13.dp), tint = Jarvis.TextMuted)
                         Text(TodosLogic.dueLabel(it), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
                     }
                     t.project?.let { Text("#$it", color = Jarvis.Accent, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
             }
         }
-        IconButton(onClick = onDelete) { Icon(Icons.Default.Close, stringResource(R.string.ts_todo_delete), tint = Jarvis.TextMuted) }
+        IconButton(onClick = onDelete) { Icon(LineIcons.Close, stringResource(R.string.ts_todo_delete), tint = Jarvis.TextMuted) }
     }
 }
 
@@ -327,37 +322,37 @@ private fun TodoEditor(t: TodoRow, ui: TodosUi, onEdit: (JSONObject) -> Unit) {
     }
     Column(Modifier.fillMaxWidth().padding(start = 40.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         EditRow(R.string.ts_todo_priority) {
-            TodosLogic.LEVELS.forEach { p -> Pill(priorityLabel(p), strong = t.priority == p) { onEdit(JSONObject().put("priority", p)) } }
+            TodosLogic.LEVELS.forEach { p -> Pill(priorityLabel(p), selected = t.priority == p) { onEdit(JSONObject().put("priority", p)) } }
         }
         EditRow(R.string.ts_todo_repeat) {
-            TodosLogic.REPEATS.forEach { r -> Pill(repeatLabel(r), strong = t.repeat == r) { onEdit(JSONObject().put("repeat", r)) } }
+            TodosLogic.REPEATS.forEach { r -> Pill(repeatLabel(r), selected = t.repeat == r) { onEdit(JSONObject().put("repeat", r)) } }
         }
         EditRow(R.string.ts_todo_due) {
             val today = LocalDate.now()
             listOf(R.string.ts_due_none, R.string.ts_due_today, R.string.ts_due_tomorrow, R.string.ts_due_week).forEachIndexed { i, label ->
                 val value = TodosLogic.dueFor(i, today)
-                Pill(stringResource(label), strong = t.due?.take(10) == value) { onEdit(JSONObject().put("due", value ?: JSONObject.NULL)) }
+                Pill(stringResource(label), selected = t.due?.take(10) == value) { onEdit(JSONObject().put("due", value ?: JSONObject.NULL)) }
             }
             val presets = (1..3).map { TodosLogic.dueFor(it, today) }
             val custom = t.due != null && t.due.take(10) !in presets
-            Pill(if (custom) TodosLogic.dueLabel(t.due!!) else stringResource(R.string.ts_due_pick), strong = custom) { pickDate = true }
+            Pill(if (custom) TodosLogic.dueLabel(t.due!!) else stringResource(R.string.ts_due_pick), selected = custom) { pickDate = true }
             if (t.due != null) {
                 val time = TodosLogic.dueTime(t.due)
-                Pill(time ?: stringResource(R.string.ts_due_time), strong = time != null) { pickTime = true }
+                Pill(time ?: stringResource(R.string.ts_due_time), selected = time != null) { pickTime = true }
             }
         }
         EditRow(R.string.ts_todo_remind) {
             val now = LocalDateTime.now()
             listOf(R.string.ts_remind_none, R.string.ts_remind_hour, R.string.ts_remind_evening, R.string.ts_remind_morning).forEachIndexed { i, label ->
                 val value = TodosLogic.remindFor(i, now)
-                if (i == 0 || value != null) Pill(stringResource(label), strong = if (i == 0) t.remindAt == null else t.remindAt == value) { onEdit(JSONObject().put("remind_at", value ?: JSONObject.NULL)) }
+                if (i == 0 || value != null) Pill(stringResource(label), selected = if (i == 0) t.remindAt == null else t.remindAt == value) { onEdit(JSONObject().put("remind_at", value ?: JSONObject.NULL)) }
             }
         }
         EditRow(R.string.ts_todo_project) {
-            TodosLogic.projects(ui.items).forEach { (name, _) -> Pill(name, strong = t.project.equals(name, ignoreCase = true)) { project = name; onEdit(JSONObject().put("project", name)) } }
-            Pill(stringResource(R.string.ts_todos_no_project_short), strong = t.project == null) { project = ""; onEdit(JSONObject().put("project", JSONObject.NULL)) }
+            TodosLogic.projects(ui.items).forEach { (name, _) -> Pill(name, selected = t.project.equals(name, ignoreCase = true)) { project = name; onEdit(JSONObject().put("project", name)) } }
+            Pill(stringResource(R.string.ts_todos_no_project_short), selected = t.project == null) { project = ""; onEdit(JSONObject().put("project", JSONObject.NULL)) }
         }
-        OutlinedTextField(
+        TextField(
             project, { project = it }, Modifier.fillMaxWidth(), singleLine = true,
             placeholder = { Text(stringResource(R.string.ts_todo_project_new), color = Jarvis.TextMuted) },
             trailingIcon = {

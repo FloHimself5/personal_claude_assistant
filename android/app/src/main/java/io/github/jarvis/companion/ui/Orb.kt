@@ -1,5 +1,22 @@
 package io.github.jarvis.companion.ui
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.PowerManager
+import androidx.annotation.RequiresApi
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntSize
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -133,7 +150,8 @@ fun Orb(
  * Drawing only: one Canvas whose draw lambda reads a frame tick (frames redraw without recomposing). Every state
  * is a parameter pose ([OrbMorph.target]); a change springs all parameters from their current on-screen values
  * (interruptible), while breathing, moon angles and ring spin keep running on one clock. Runs only while the
- * screen is started and motion is allowed; with reduced motion the pose snaps and nothing moves.
+ * screen is started, the orb is on screen and motion is allowed; with reduced motion the pose snaps and nothing moves.
+ * Large orbs are drawn by the kiosk's shader ([OrbShaderPaint]) where the phone can ([OrbRender]), else by [drawOrb].
  * [simulate]: drive voiced states with a simulated level (debug gallery).
  */
 @Composable
@@ -147,7 +165,8 @@ fun OrbCanvas(
 ) {
     val reduced = LocalReducedMotion.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val animate = !reduced && lifecycle.isAtLeast(Lifecycle.State.STARTED)
+    var onScreen by remember { mutableStateOf(true) }
+    val animate = !reduced && onScreen && lifecycle.isAtLeast(Lifecycle.State.STARTED)
     val dark = Appearance.dark
     val hue = Appearance.accent.hue
     val dots = OrbLogic.orbitDots(agents)
@@ -155,13 +174,24 @@ fun OrbCanvas(
     val morph = remember { OrbMorph(state, target) }
     SideEffect { morph.setTarget(state, target, snap = reduced) }
     val painter = remember(dark) { OrbPainter(dark) }
+    val wanted = OrbRender.shader(Build.VERSION.SDK_INT, reduced, rememberPowerSave(), dark, OrbRender.failed) && diameter.value > OrbRender.SMALL_DP
+    val shader = remember(wanted) {
+        if (!wanted || Build.VERSION.SDK_INT < OrbRender.MIN_SDK) null else runCatching { OrbShaderPaint() }.onFailure { OrbRender.failed = true }.getOrNull()
+    }
+    val uniforms = remember { OrbUniforms(state, hue).also { it.update(morph, hue, 0f) } }
+    val layer = rememberGraphicsLayer()
+    var scaleStep by remember { mutableIntStateOf(0) }
     val levelNow by rememberUpdatedState(level)
     val stateNow by rememberUpdatedState(state)
     val simulateNow by rememberUpdatedState(simulate)
+    val hueNow by rememberUpdatedState(hue)
+    val shaderNow by rememberUpdatedState(shader)
     val frame = remember { mutableLongStateOf(0L) }
     LaunchedEffect(animate) {
         if (!animate) return@LaunchedEffect
         var last = -1L
+        var calm = false
+        val watch = FrameWatch()
         while (true) {
             withFrameNanos { now ->
                 val dt = if (last < 0) 0f else (now - last) / 1e9f
@@ -173,14 +203,59 @@ fun OrbCanvas(
                     else -> 0f
                 }
                 morph.step(dt, lin)
+                uniforms.update(morph, hueNow, dt)
                 frame.longValue = now
+                if (shaderNow != null && watch.tick(dt * 1000f, if (calm) CALM_MS else FRAME_MS) == FrameWatch.Verdict.SLOW) {
+                    if (scaleStep < OrbRender.SCALES.lastIndex) scaleStep++ else OrbRender.failed = true
+                    watch.reset()
+                }
             }
+            // 30 pictures a second at rest, 60 otherwise (also on 120 Hz screens): skip to just before the wanted frame
+            calm = OrbRender.calm(stateNow, morph.moving)
+            delay(if (calm) 24L else 9L)
         }
     }
-    Canvas(modifier.size(diameter)) {
+    Canvas(modifier.size(diameter).onGloballyPositioned { onScreen = it.isAttached && !it.boundsInWindow().isEmpty }) {
         frame.longValue // redraw on every frame tick
-        translate(size.width / 2, size.height / 2) { drawOrb(painter, morph, if (reduced) FROZEN_LEVEL else morph.level) }
+        val share = if (shader == null) 0f else OrbRender.share(diameter.value)
+        if (share < 1f) translate(size.width / 2, size.height / 2) { drawOrb(painter, morph, if (reduced) FROZEN_LEVEL else morph.level) }
+        if (share > 0f && shader != null && Build.VERSION.SDK_INT >= OrbRender.MIN_SDK) drawShader(shader, uniforms, morph.time, share, OrbRender.SCALES[scaleStep], layer)
     }
+}
+
+private const val FRAME_MS = 1000f / 60
+private const val CALM_MS = 1000f / 30
+
+/** The shader's picture; below full resolution it goes through a smaller [layer] that is stretched. */
+@RequiresApi(OrbRender.MIN_SDK)
+private fun DrawScope.drawShader(shader: OrbShaderPaint, u: OrbUniforms, time: Float, alpha: Float, scale: Float, layer: GraphicsLayer) {
+    val full = size.minDimension
+    val px = min(full * scale, OrbRender.MAX_PX.toFloat())
+    shader.set(u, px, time)
+    shader.paint.alpha = (alpha * 255).roundToInt()
+    if (px >= full) {
+        drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, full, full, shader.paint) }
+        return
+    }
+    layer.compositingStrategy = CompositingStrategy.Offscreen
+    layer.record(IntSize(px.roundToInt(), px.roundToInt())) { drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, px, px, shader.paint) } }
+    scale(full / px.roundToInt(), Offset.Zero) { drawLayer(layer) }
+}
+
+/** Battery saver on: the light orb is enough. */
+@Composable
+private fun rememberPowerSave(): Boolean {
+    val ctx = LocalContext.current
+    val power = remember(ctx) { ctx.getSystemService(PowerManager::class.java) }
+    var on by remember { mutableStateOf(power?.isPowerSaveMode == true) }
+    DisposableEffect(ctx) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: Intent?) { on = power?.isPowerSaveMode == true }
+        }
+        ContextCompat.registerReceiver(ctx, receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { ctx.unregisterReceiver(receiver) }
+    }
+    return on
 }
 
 /** One still frame of the orb as a bitmap, for places Compose can't draw in (home-screen widgets). Same drawing as [OrbCanvas]. */

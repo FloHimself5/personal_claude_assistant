@@ -2,7 +2,6 @@ package io.github.jarvis.companion.ui.front
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -254,9 +252,9 @@ object FrontPages {
 /** One row of the kiosk's panels: 56 dp, rounded, name left and a small value right. */
 @Composable
 internal fun FrontRowItem(text: String, value: String?, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = Jarvis.Control
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape).background(Front.High).border(2.dp, Front.Edge, shape)
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape).background(Front.High)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.activity.compose.BackHandler
@@ -42,6 +41,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import androidx.compose.ui.graphics.Color
+import io.github.jarvis.companion.ui.kit.Switch
 
 /** "Jarvis did": what Jarvis did on its own (undo, Do it / Skip), the on-off switch, and the Levels sub-page. */
 @Composable
@@ -155,7 +156,7 @@ private fun dayLabel(d: DidDay): String {
 private fun ActionCard(item: DidItem, now: Long, zone: ZoneId, busy: Boolean, c: AutonomyController) {
     val shown = item.shownState()
     var open by rememberSaveable(item.id) { mutableStateOf(false) }
-    GlassCard(Modifier.fillMaxWidth(), onClick = { open = !open }, border = if (shown == "pending") Jarvis.Accent else Jarvis.BorderSoft) {
+    GlassCard(Modifier.fillMaxWidth(), onClick = { open = !open }, tone = if (shown == "pending") Jarvis.Accent else Color.Unspecified) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MonoLabel(AutonomyLogic.clock(item.created, zone).toString())
             MonoLabel(levelText(item.level), color = Jarvis.Accent)
@@ -246,7 +247,7 @@ private fun KindCard(k: LevelKind, allowed: List<String>, busy: Boolean, set: (S
         if (k.suggestRaise) Text(stringResource(R.string.did_suggest), color = Jarvis.Accent, style = MaterialTheme.typography.bodySmall)
         androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AutonomyLogic.choices(k, allowed).forEach { l ->
-                Pill(levelText(l), strong = l == k.level, enabled = !busy && l != k.level) { set(l) }
+                Pill(levelText(l), selected = l == k.level, enabled = !busy && l != k.level) { set(l) }
             }
         }
     }

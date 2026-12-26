@@ -41,7 +41,7 @@ nightshift · expenses · learning · spotify · interests (interests.db, `sourc
 · overview (`/status all`, `overview_get`, `automation_set_level`; `core/feature_labels.py` = shared feature labels/areas)
 · admin_console (Mac admin app: `/admin` console + API, `jarvis-admin` + `install-app` bundle + menu-bar popover, audit log, control, monitor screens, `/admin/events` SSE;
 `instances/overrides.py` overlay + `instances/control.py` `/ops/control`; `core/notice_count.py` sent counter; `docs/instances.md`)
-**Android app:** `android/app/src/main/java/io/github/jarvis/companion/` ui/ (Theme.kt, ChatScreen, TodayScreen, Home,
+**Android app:** `android/app/src/main/java/io/github/jarvis/companion/` ui/ (Theme.kt, kit/ = controls and line icons, OrbShader.kt, ChatScreen, TodayScreen, Home,
 AgentsStrip, …), data/, voice/, share/, widget/, tile/, health/, location/, notify/, files/ · API contract: `docs/app-api.md`
 **Tests:** `tests/test_<feature>.py` (pytest, asyncio auto); fakes only, never real network; shared fakes (`FakeChannel`, `FakeAgent`) live in `tests/fakes.py` (imported by `tests/conftest.py`) — extend them, don't re-declare; `tests/test_app_boot.py` boots the whole app offline and must stay green
 - Household (two people): `household/live.py` (`data.changed` on `/events` when shared kitchen, meal plan or presence rows change), `household/privacy.py` ("Who sees what", GET /household/privacy: update it when a feature shares something new); shared meal plan: `mealplan/store.py` (`me`, `transaction()`), `mealplan/merge.py`, `instances/share.py`; app: `ui/LiveReload.kt` (used by `KitchenController`, `MealPlanController`), `ui/WhoSeesWhat.kt`; tests `LiveReloadTest`, `LiveKitchenTest`, `tests/test_household_*.py`, `tests/test_mealplan_shared.py`

@@ -10,7 +10,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +30,8 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.PairLink
+import androidx.compose.ui.graphics.Color
+import io.github.jarvis.companion.ui.kit.AlertDialog
 
 private const val TAILSCALE = "com.tailscale.ipn"
 
@@ -67,9 +68,9 @@ fun ServerCard(vm: AppViewModel) {
         result.contents?.let(PairLink::parse)?.let(vm::pair)
     }
 
-    GlassCard(Modifier.fillMaxWidth(), border = if (st == null && state.statusError != null) Jarvis.Warn else Jarvis.Border) {
+    GlassCard(Modifier.fillMaxWidth(), tone = if (st == null && state.statusError != null) Jarvis.Warn else Color.Unspecified) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            MonoLabel(stringResource(R.string.srv_title).uppercase())
+            MonoLabel(stringResource(R.string.srv_title))
             Text(
                 stringResource(if (st != null) R.string.srv_reachable else R.string.srv_unreachable),
                 style = MaterialTheme.typography.titleMedium, color = if (st != null) Jarvis.Text else Jarvis.Warn,

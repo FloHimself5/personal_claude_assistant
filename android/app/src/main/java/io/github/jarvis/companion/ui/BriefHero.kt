@@ -8,18 +8,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddCircle
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -31,10 +19,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,7 +42,6 @@ import io.github.jarvis.companion.data.BriefHero
 import io.github.jarvis.companion.data.BriefLogic
 import io.github.jarvis.companion.data.BriefSection
 import io.github.jarvis.companion.data.BriefSwitches
-import io.github.jarvis.companion.data.BriefTodo
 import io.github.jarvis.companion.data.Cached
 import io.github.jarvis.companion.data.OfflineCache
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +51,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalTime
+import io.github.jarvis.companion.ui.kit.Checkbox
+import io.github.jarvis.companion.ui.kit.DropdownMenu
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.TextField
 
 data class BriefUi(
     val hero: BriefHero? = null,
@@ -221,16 +210,16 @@ fun BriefLine(brief: BriefController, onOpen: () -> Unit, modifier: Modifier = M
 
 /** Icon of a section (server names: alert, weather, calendar, check, box, mail, heart, coins, star, sun). */
 private fun sectionIcon(name: String): ImageVector = when (name) {
-    "alert" -> Icons.Default.Warning
-    "weather" -> Icons.Default.Info
-    "calendar" -> Icons.Default.DateRange
-    "check" -> Icons.Default.Check
-    "box" -> Icons.Default.ShoppingCart
-    "mail" -> Icons.Default.Email
-    "heart" -> Icons.Default.Favorite
-    "coins" -> Icons.Default.AddCircle
-    "sun" -> Icons.Default.Home
-    else -> Icons.Default.Star
+    "alert" -> LineIcons.Warning
+    "weather" -> LineIcons.Weather
+    "calendar" -> LineIcons.Today
+    "check" -> LineIcons.Check
+    "box" -> LineIcons.Box
+    "mail" -> LineIcons.Mail
+    "heart" -> LineIcons.Heart
+    "coins" -> LineIcons.Coins
+    "sun" -> LineIcons.Sun
+    else -> LineIcons.Star
 }
 
 /** "Read it to me": speaks [text] with the phone's own text-to-speech; only when asked, never on its own. */
@@ -340,7 +329,7 @@ fun BriefSectionView(
                 style = MaterialTheme.typography.titleSmall,
                 color = Jarvis.Accent,
             )
-            if (mode != null && mode != "normal") MonoLabel(BriefLogic.modeLabel(mode).uppercase())
+            if (mode != null && mode != "normal") MonoLabel(BriefLogic.modeLabel(mode))
             if (!open) MonoLabel("${s.lines.size}")
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -360,7 +349,7 @@ fun ForTomorrow(current: String?, sent: Boolean, unsent: String?, onSend: (Strin
     var text by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(unsent) { if (unsent != null && text.isBlank()) text = unsent }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
+        TextField(
             value = text,
             onValueChange = { text = it.take(300) },
             modifier = Modifier.weight(1f),

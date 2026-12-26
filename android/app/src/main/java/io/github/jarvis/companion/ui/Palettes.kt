@@ -13,7 +13,27 @@ enum class Accent(val id: String, val hue: Float) {
     TEAL("teal", 172f),
 }
 
+/** Settings > Look: [DARK] = "Always dark" (the default), [SYSTEM] = "Follow the phone"; [LIGHT] only from an earlier choice or by chat. */
 enum class ThemeMode(val id: String) { SYSTEM("system"), LIGHT("light"), DARK("dark") }
+
+/** The stored look (pure, so the migration is unit-tested). */
+object LookSetting {
+    /** New key since "always dark" is the default; under the older one "system" was only what nobody had changed. */
+    const val KEY = "look"
+    const val OLD_KEY = "mode"
+
+    /**
+     * The mode to start with: what was chosen since ([look]), else what an [old] install had. There "system" becomes
+     * "always dark"; light was a choice of its own and stays.
+     */
+    fun resolve(look: String?, old: String?): ThemeMode =
+        parse(look) ?: parse(old)?.takeIf { it != ThemeMode.SYSTEM } ?: ThemeMode.DARK
+
+    private fun parse(v: String?) = ThemeMode.entries.firstOrNull { it.id == v }
+
+    /** The kiosk's calmer night values: late in the evening and at night (the light colours have none). */
+    fun calm(hour: Int): Boolean = hour >= 22 || hour < 6
+}
 
 /** What the user picked: "instance" (follow /status `instance.color`) or a fixed [Accent]. */
 object AccentChoice {
@@ -63,40 +83,58 @@ data class Palette(
     val surfaceVariant: Long, val surfaceLowest: Long, val surfaceLow: Long, val surfaceHigh: Long, val surfaceHighest: Long,
     val glow: Long, val surface: Long, val surfaceStrong: Long, val border: Long, val borderSoft: Long,
     val warn: Long, val ok: Long, val error: Long, val onError: Long, val errorContainer: Long, val onErrorContainer: Long,
+    /** "On": switches, lit rooms (amber), and the text on it. */
+    val on: Long, val onOn: Long,
+    /** Quiet fills for something that needs you, and for news from Jarvis. */
+    val warnContainer: Long, val infoContainer: Long,
 )
 
 object Palettes {
     const val AA = 4.5
 
-    fun resolve(accent: Accent, dark: Boolean): Palette = if (dark) dark(accent.hue) else light(accent.hue)
+    /** [calm]: the kiosk's night values (dark only). */
+    fun resolve(accent: Accent, dark: Boolean, calm: Boolean = false): Palette = if (dark) dark(accent, calm) else light(accent.hue)
 
-    private fun dark(h: Float): Palette {
-        val bgTop = hsl(h, .55f, .18f)
-        val bgBottom = 0xFF07090DL
-        val panel = hsl(h, .45f, .10f)
-        val text = hsl(h, 1f, .92f)
-        val bgs = listOf(bgTop, bgBottom, panel)
-        val accent = ensure(h, .85f, .62f, bgs, lighter = true)
-        val containerS = hsl(h, .5f, .22f)
-        val ctrl = hsl(h, .45f, .16f)
+    /** The kiosk's neutral steps and signal colours (docs/design-system/tokens.json; a test keeps them equal). */
+    private class Tokens(
+        val bg0: Long, val bg1: Long, val bg2: Long, val bg3: Long, val text: Long, val muted: Long,
+        val accent: Long, val accentDim: Long, val onAccent: Long, val on: Long, val onOn: Long,
+        val ok: Long, val warn: Long, val bad: Long, val bannerBad: Long, val bannerWarn: Long, val bannerInfo: Long,
+    )
+
+    private val DAY = Tokens(
+        bg0 = 0xFF0C1115L, bg1 = 0xFF161E25L, bg2 = 0xFF202B34L, bg3 = 0xFF30404CL, text = 0xFFEDF2F5L, muted = 0xFF9FAFBAL,
+        accent = 0xFF4BB9EAL, accentDim = 0xFF124A61L, onAccent = 0xFF06202CL, on = 0xFFF3BE5CL, onOn = 0xFF2A1C04L,
+        ok = 0xFF5BE3A1L, warn = 0xFFF3BE5CL, bad = 0xFFFF8F8FL, bannerBad = 0xFF3A1F1AL, bannerWarn = 0xFF3B2F12L, bannerInfo = 0xFF153545L,
+    )
+    private val NIGHT = Tokens(
+        bg0 = 0xFF080B0EL, bg1 = 0xFF10161BL, bg2 = 0xFF182127L, bg3 = 0xFF25323BL, text = 0xFFD2DADEL, muted = 0xFF8D9CA6L,
+        accent = 0xFF3A98C2L, accentDim = 0xFF0E3C4FL, onAccent = 0xFF04161FL, on = 0xFFCF9F4CL, onOn = 0xFF241803L,
+        ok = 0xFF4CC08AL, warn = 0xFFCF9F4CL, bad = 0xFFD97A7AL, bannerBad = 0xFF2F1915L, bannerWarn = 0xFF30260EL, bannerInfo = 0xFF102A37L,
+    )
+
+    /** The surfaces are the same for every accent; Blue is the kiosk's own, the other hues get the same weight. */
+    private fun dark(a: Accent, calm: Boolean): Palette {
+        val t = if (calm) NIGHT else DAY
+        val blue = a == Accent.BLUE
+        val h = a.hue
+        val accent = if (blue) t.accent else ensure(h, if (calm) .55f else .78f, if (calm) .5f else .62f, listOf(t.bg0, t.bg1, t.bg2), lighter = true)
+        val dim = if (blue) t.accentDim else hsl(h, .55f, if (calm) .17f else .22f)
         return Palette(
-            dark = true, bgTop = bgTop, bgBottom = bgBottom, panel = panel, text = text,
-            textMuted = ensure(h, .35f, .62f, bgs, lighter = true),
-            accent = accent, onAccent = onColor(accent),
-            primaryContainer = bgTop, onPrimaryContainer = text,
-            secondaryContainer = containerS, onSecondaryContainer = text,
-            surfaceVariant = hsl(h, .42f, .13f), surfaceLowest = 0xFF080D12L, surfaceLow = hsl(h, .45f, .08f),
-            surfaceHigh = ctrl, surfaceHighest = hsl(h, .45f, .19f),
-            glow = withAlpha(accent, 0x59), surface = withAlpha(accent, 0x12), surfaceStrong = withAlpha(accent, 0x21),
-            border = withAlpha(hsl(h, 1f, .78f), 0x59), borderSoft = withAlpha(hsl(h, 1f, .78f), 0x2E),
-            warn = 0xFFFFC857L, ok = 0xFF5BE3A1L, error = 0xFFFF9AAAL,
-            onError = 0xFF1A0006L, errorContainer = 0xFF4A1420L, onErrorContainer = 0xFFFFD9DEL,
+            dark = true, bgTop = t.bg0, bgBottom = t.bg0, panel = t.bg1, text = t.text, textMuted = t.muted,
+            accent = accent, onAccent = if (blue) t.onAccent else onColor(accent),
+            primaryContainer = dim, onPrimaryContainer = t.text,
+            secondaryContainer = t.bg3, onSecondaryContainer = t.text,
+            surfaceVariant = t.bg2, surfaceLowest = t.bg0, surfaceLow = t.bg1, surfaceHigh = t.bg2, surfaceHighest = t.bg3,
+            glow = withAlpha(accent, 0x59), surface = t.bg2, surfaceStrong = t.bg3, border = t.bg3, borderSoft = t.bg3,
+            warn = t.warn, ok = t.ok, error = t.bad, onError = 0xFF2A0007L, errorContainer = t.bannerBad, onErrorContainer = t.text,
+            on = t.on, onOn = t.onOn, warnContainer = t.bannerWarn, infoContainer = if (blue) t.bannerInfo else hsl(h, .45f, if (calm) .13f else .17f),
         )
     }
 
     private fun light(h: Float): Palette {
-        val bgTop = hsl(h, .6f, .93f)
-        val bgBottom = hsl(h, .3f, .98f)
+        val bgBottom = hsl(h, .3f, .955f)
+        val bgTop = bgBottom
         val panel = hsl(h, .4f, .995f)
         val text = hsl(h, .4f, .10f)
         val bgs = listOf(bgTop, bgBottom, panel)
@@ -110,11 +148,13 @@ object Palettes {
             primaryContainer = pc, onPrimaryContainer = hsl(h, .6f, .12f),
             secondaryContainer = sc, onSecondaryContainer = hsl(h, .6f, .12f),
             surfaceVariant = hsl(h, .3f, .92f), surfaceLowest = 0xFFFFFFFFL, surfaceLow = hsl(h, .4f, .96f),
-            surfaceHigh = hsl(h, .3f, .93f), surfaceHighest = hsl(h, .3f, .90f),
-            glow = withAlpha(accent, 0x40), surface = withAlpha(accent, 0x14), surfaceStrong = withAlpha(accent, 0x26),
-            border = withAlpha(accent, 0x66), borderSoft = withAlpha(accent, 0x33),
+            surfaceHigh = hsl(h, .3f, .93f), surfaceHighest = hsl(h, .3f, .88f),
+            // cards have no outline any more: white cards on a slightly darker page keep them apart
+            glow = withAlpha(accent, 0x40), surface = hsl(h, .35f, .925f), surfaceStrong = hsl(h, .35f, .86f),
+            border = hsl(h, .3f, .80f), borderSoft = hsl(h, .3f, .86f),
             warn = 0xFF7A4F00L, ok = 0xFF0B6E40L, error = 0xFFB3261EL,
             onError = 0xFFFFFFFFL, errorContainer = 0xFFF9DEDCL, onErrorContainer = 0xFF410E0BL,
+            on = 0xFFE0A030L, onOn = 0xFF2A1C04L, warnContainer = 0xFFFCEFCDL, infoContainer = hsl(h, .6f, .91f),
         )
     }
 

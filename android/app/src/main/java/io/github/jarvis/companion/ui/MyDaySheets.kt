@@ -13,9 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -36,6 +33,8 @@ import io.github.jarvis.companion.data.LiveLeave
 import io.github.jarvis.companion.data.TodayItem
 import io.github.jarvis.companion.data.WeekItem
 import java.time.LocalDate
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
+import io.github.jarvis.companion.ui.kit.Switch
 
 /** Cards the user switched off on My day (only [io.github.jarvis.companion.data.CardKind.hideable] ones); kept on the phone. */
 class DayCardStore(context: Context) {
@@ -59,7 +58,7 @@ class DayCardStore(context: Context) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DaySheetFrame(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding(),
         ) {
@@ -144,7 +143,6 @@ fun CustomizeCardsSheet(store: DayCardStore, brief: BriefController? = null, onD
                     Switch(
                         checked = k.key !in store.hidden,
                         onCheckedChange = { store.toggle(k.key) },
-                        colors = SwitchDefaults.colors(checkedTrackColor = Jarvis.Accent, checkedThumbColor = Jarvis.OnAccent),
                     )
                 }
             }
@@ -166,7 +164,6 @@ fun BriefSwitchesList(brief: BriefController) {
             Switch(
                 checked = BriefLogic.isOn(ui.switches, k),
                 onCheckedChange = { brief.setSwitch(k, it) },
-                colors = SwitchDefaults.colors(checkedTrackColor = Jarvis.Accent, checkedThumbColor = Jarvis.OnAccent),
             )
         }
     }

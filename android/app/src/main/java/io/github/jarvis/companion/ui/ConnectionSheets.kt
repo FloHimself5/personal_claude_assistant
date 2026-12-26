@@ -15,10 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +50,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import io.github.jarvis.companion.ui.kit.Switch
+import io.github.jarvis.companion.ui.kit.TextField
 
 @Composable
 private fun SwitchRow(title: String, detail: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
@@ -308,7 +307,7 @@ fun HomeSheet(vm: AppViewModel, ui: ConnUi, st: ConnStatus?) {
         if (io.github.jarvis.companion.location.LocationController.hasForeground(ctx)) scope.launch { useHere(ctx, vm) { hint = it } }
         else perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
-    OutlinedTextField(address, { address = it }, label = { Text(stringResource(R.string.cs_or_address)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    TextField(address, { address = it }, label = { Text(stringResource(R.string.cs_or_address)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     Text(stringResource(R.string.cs_address_note), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
     Pill(stringResource(R.string.cs_use_address), enabled = address.isNotBlank() && !ui.busy) {
         scope.launch {
@@ -349,14 +348,14 @@ fun MailSheet(vm: AppViewModel, ui: ConnUi, st: ConnStatus?) {
     provider.link?.let { link ->
         Pill(stringResource(R.string.cs_open_account)) { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     }
-    OutlinedTextField(user, { user = it }, label = { Text(stringResource(R.string.cs_mail_user)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(
+    TextField(user, { user = it }, label = { Text(stringResource(R.string.cs_mail_user)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    TextField(
         password, { password = it }, label = { Text(stringResource(R.string.cs_mail_password)) }, singleLine = true,
         visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
     )
     if (provider.needsHost) {
-        OutlinedTextField(host, { host = it }, label = { Text(stringResource(R.string.cs_mail_host)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(port, { port = it }, label = { Text(stringResource(R.string.ui_port)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        TextField(host, { host = it }, label = { Text(stringResource(R.string.cs_mail_host)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        TextField(port, { port = it }, label = { Text(stringResource(R.string.ui_port)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     }
     Pill(stringResource(R.string.cs_test_save), strong = true, enabled = MailProviders.valid(provider, user, password, host) && !ui.busy) {
         vm.connections.saveMail(MailProviders.body(provider, user, password, host, port)) { ok, msg ->

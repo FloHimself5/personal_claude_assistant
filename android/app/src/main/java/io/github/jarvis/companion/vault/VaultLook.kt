@@ -2,17 +2,8 @@ package io.github.jarvis.companion.vault
 
 import io.github.jarvis.companion.ui.Palette
 
-/** Pure look rules of the vault screens (unit-tested): type glyphs, sizes, and the colour pairs they draw with. */
+/** Pure look rules of the vault screens (unit-tested): sizes, and the colour pairs they draw with. */
 object VaultLook {
-    fun glyph(mime: String): String = when {
-        mime.startsWith("image/") -> "🖼"
-        mime == "application/pdf" -> "📄"
-        mime.startsWith("text/") || mime == "application/json" -> "📝"
-        mime.startsWith("audio/") -> "🎵"
-        mime.startsWith("video/") -> "🎬"
-        else -> "📦"
-    }
-
     fun size(n: Long): String = when {
         n < 1024 -> "$n B"
         n < 1 shl 20 -> "${n / 1024} KB"
@@ -22,11 +13,10 @@ object VaultLook {
     fun day(createdAt: String): String = createdAt.take(10)
 
     /**
-     * Every (foreground, background) token pair the vault screens use: text and muted text on the gradient and on
+     * Every (foreground, background) token pair the vault screens use: text and muted text on the page and on
      * panels (sheets, dialogs, cards), the accent for icons and the FAB label on the accent. Each must reach WCAG AA.
      */
     fun pairs(p: Palette): List<Triple<String, Long, Long>> = buildList {
-        // cards, sheets, menus and dialogs are filled with the opaque panel (translucent glass over bgTop falls short)
         val bgs = listOf("bgTop" to p.bgTop, "bgBottom" to p.bgBottom, "panel" to p.panel)
         for ((bgName, bg) in bgs) {
             add(Triple("text/$bgName", p.text, bg))

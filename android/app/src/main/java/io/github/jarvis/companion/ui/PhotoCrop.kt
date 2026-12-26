@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,14 +38,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.CropMath
 import io.github.jarvis.companion.data.CropRect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import io.github.jarvis.companion.ui.kit.FilterChip
+import io.github.jarvis.companion.ui.kit.FullScreenDialog
 
 /** Longest edge the crop step works on (the server keeps at most 1280 px; a cut-out still has detail). */
 private const val CROP_MAX_EDGE = 3000
@@ -95,7 +94,7 @@ fun PhotoCropDialog(file: File, onDone: (File?) -> Unit) {
     var view by remember { mutableStateOf(IntSize.Zero) }
     var saving by remember { mutableStateOf(false) }
     fun finish(out: File?) { file.delete(); onDone(out) }
-    Dialog(onDismissRequest = { finish(null) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    FullScreenDialog({ finish(null) }, color = Jarvis.Panel) {
         Column(Modifier.fillMaxSize().background(Jarvis.Panel).padding(12.dp)) {
             Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { view = it }, contentAlignment = Alignment.Center) {
                 val b = bmp

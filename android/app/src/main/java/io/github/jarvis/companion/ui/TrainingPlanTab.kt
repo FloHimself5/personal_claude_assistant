@@ -2,7 +2,6 @@ package io.github.jarvis.companion.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,22 +10,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,6 +37,12 @@ import io.github.jarvis.companion.data.PlanSet
 import io.github.jarvis.companion.data.WoTemplate
 import io.github.jarvis.companion.data.WorkoutLogic
 import kotlinx.coroutines.delay
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.Button
+import io.github.jarvis.companion.ui.kit.DropdownMenu
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.Switch
+import io.github.jarvis.companion.ui.kit.TextField
 
 /** Plan: the list of workout types, a type's exercises, and the set editor of one exercise. Edits go through the outbox. */
 @Composable
@@ -83,7 +76,7 @@ private fun TypeList(training: TrainingController, types: List<WoTemplate>, onOp
         AlertDialog(
             onDismissRequest = { creating = false },
             title = { Text(stringResource(R.string.ui_tr_new_type_title)) },
-            text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.ui_tr_type_name)) }) },
+            text = { TextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.ui_tr_type_name)) }) },
             confirmButton = { TextButton(onClick = { training.createType(name); creating = false }, enabled = name.isNotBlank()) { Text(stringResource(R.string.ui_tr_create)) } },
             dismissButton = { TextButton(onClick = { creating = false }) { Text(stringResource(R.string.ui_wo_cancel)) } },
         )
@@ -101,14 +94,14 @@ private fun TypeDetail(training: TrainingController, type: WoTemplate, onOpen: (
     val warm = stringResource(R.string.ui_tr_warm_short)
     val body = stringResource(R.string.ui_tr_bodyweight)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_tr_back)) }
+        IconButton(onClick = onBack) { Icon(LineIcons.Back, stringResource(R.string.ui_tr_back)) }
         Column(Modifier.weight(1f)) {
             Text(type.name, style = MaterialTheme.typography.titleLarge)
             Text(pluralStringResource(R.plurals.ui_tr_exercises_n, type.plan.size, type.plan.size) + " · " + lastDoneText(type), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
         }
         Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.ui_wo_more)) }
-            DropdownMenu(menu, { menu = false }, containerColor = Jarvis.Panel) {
+            IconButton(onClick = { menu = true }) { Icon(LineIcons.More, stringResource(R.string.ui_wo_more)) }
+            DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text(stringResource(R.string.ui_tr_rename)) }, { menu = false; renaming = true })
                 DropdownMenuItem({ Text(stringResource(R.string.ui_tr_archive)) }, { menu = false; training.editType(type, archived = true); onBack() })
             }
@@ -129,8 +122,8 @@ private fun TypeDetail(training: TrainingController, type: WoTemplate, onOpen: (
                     }
                     RuleChip(PlanLogic.ruleChip(item.rule, unit) ?: stringResource(R.string.ui_tr_fixed), ruleTone(item.rule.kind))
                     Column {
-                        IconButton(onClick = { training.editType(type, items = PlanLogic.move(type.plan, i, i - 1)) }, Modifier.width(36.dp).height(30.dp), enabled = i > 0) { Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.ui_tr_move_up)) }
-                        IconButton(onClick = { training.editType(type, items = PlanLogic.move(type.plan, i, i + 1)) }, Modifier.width(36.dp).height(30.dp), enabled = i < type.plan.lastIndex) { Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.ui_tr_move_down)) }
+                        IconButton(onClick = { training.editType(type, items = PlanLogic.move(type.plan, i, i - 1)) }, Modifier.width(36.dp).height(30.dp), enabled = i > 0) { Icon(LineIcons.Up, stringResource(R.string.ui_tr_move_up)) }
+                        IconButton(onClick = { training.editType(type, items = PlanLogic.move(type.plan, i, i + 1)) }, Modifier.width(36.dp).height(30.dp), enabled = i < type.plan.lastIndex) { Icon(LineIcons.Down, stringResource(R.string.ui_tr_move_down)) }
                     }
                 }
             }
@@ -139,14 +132,14 @@ private fun TypeDetail(training: TrainingController, type: WoTemplate, onOpen: (
     Pill(stringResource(R.string.ui_tr_add_exercise)) { picker = true }
     var note by remember(type.id) { mutableStateOf(type.note) }
     LaunchedEffect(note) { if (note != type.note) { delay(700); training.editType(type, note = note) } }
-    OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_tr_note)) }, minLines = 1, maxLines = 4)
+    TextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_tr_note)) }, minLines = 1, maxLines = 4)
     if (ui.active == null && type.plan.isNotEmpty()) Button(onClick = { training.start(type.id) }, Modifier.fillMaxWidth().height(56.dp)) { Text(stringResource(R.string.ui_wo_start_named, type.name)) }
     if (renaming) {
         var name by remember { mutableStateOf(type.name) }
         AlertDialog(
             onDismissRequest = { renaming = false },
             title = { Text(stringResource(R.string.ui_tr_rename)) },
-            text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.ui_tr_type_name)) }) },
+            text = { TextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.ui_tr_type_name)) }) },
             confirmButton = { TextButton(onClick = { training.editType(type, name = name); renaming = false }, enabled = name.isNotBlank()) { Text(stringResource(R.string.ui_tr_save)) } },
             dismissButton = { TextButton(onClick = { renaming = false }) { Text(stringResource(R.string.ui_wo_cancel)) } },
         )
@@ -183,7 +176,7 @@ private fun SetEditor(training: TrainingController, type: WoTemplate, item: Plan
     val ref = working.firstOrNull() ?: PlanSet("working", 8, null)
 
     Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_tr_back)) }
+        IconButton(onClick = onBack) { Icon(LineIcons.Back, stringResource(R.string.ui_tr_back)) }
         Text(ex?.name(de) ?: "#${item.exerciseId}", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
     }
     if (!timed) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -222,7 +215,7 @@ private fun SetEditor(training: TrainingController, type: WoTemplate, item: Plan
                         else Stepper(s.reps?.toString().orEmpty(), stringResource(R.string.ui_tr_reps), { sets(item.sets.mapIndexed { j, x -> if (j == i) x.copy(reps = WorkoutLogic.stepReps(x.reps, -1).coerceAtLeast(1)) else x }) }, { sets(item.sets.mapIndexed { j, x -> if (j == i) x.copy(reps = WorkoutLogic.stepReps(x.reps, 1)) else x }) }, size = 44.dp)
                     }
                     if (showKg) Box(Modifier.weight(1f).padding(start = 6.dp)) { KgStepper(s.weightKg, unit, { kg -> sets(item.sets.mapIndexed { j, x -> if (j == i) x.copy(weightKg = kg) else x }) }, size = 44.dp) }
-                    if (item.sets.size > 1) IconButton(onClick = { sets(item.sets.filterIndexed { j, _ -> j != i }) }) { Icon(Icons.Default.Delete, stringResource(R.string.ui_tr_remove_set), tint = Jarvis.TextMuted) }
+                    if (item.sets.size > 1) IconButton(onClick = { sets(item.sets.filterIndexed { j, _ -> j != i }) }) { Icon(LineIcons.Delete, stringResource(R.string.ui_tr_remove_set), tint = Jarvis.TextMuted) }
                 }
             }
         }
@@ -239,7 +232,7 @@ private fun SetEditor(training: TrainingController, type: WoTemplate, item: Plan
     // note + superset + remove
     var note by remember(item.exerciseId) { mutableStateOf(item.note) }
     LaunchedEffect(note) { if (note != item.note) { delay(700); put(item.copy(note = note)) } }
-    OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_tr_note)) }, minLines = 1, maxLines = 3)
+    TextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_tr_note)) }, minLines = 1, maxLines = 3)
     if (index >= 0 && (item.superset != null || index < type.plan.lastIndex)) {
         Pill(stringResource(if (item.superset != null) R.string.ui_tr_superset_unlink else R.string.ui_tr_superset_link)) { training.editType(type, items = PlanLogic.toggleSuperset(type.plan, index)) }
     }
@@ -279,7 +272,7 @@ private fun RuleSection(rule: PlanRule, unit: String, ref: PlanSet, repsBased: B
     if (rule.kind != "none") {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.ui_tr_step), color = Jarvis.TextMuted, modifier = Modifier.padding(end = 4.dp))
-            PlanLogic.STEPS.forEach { st -> Pill(WorkoutLogic.fmtWeight(st, unit), strong = rule.stepKg == st) { onChange(rule.copy(stepKg = st)) } }
+            PlanLogic.STEPS.forEach { st -> Pill(WorkoutLogic.fmtWeight(st, unit), selected = rule.stepKg == st) { onChange(rule.copy(stepKg = st)) } }
         }
     }
     if (rule.kind == "double" && repsBased) {

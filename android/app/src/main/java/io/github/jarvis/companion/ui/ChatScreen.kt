@@ -17,9 +17,7 @@ import io.github.jarvis.companion.voice.PttPhase
 import io.github.jarvis.companion.voice.SpeechPlayer
 import io.github.jarvis.companion.voice.PushToTalk
 import kotlinx.coroutines.delay
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -34,7 +32,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -64,16 +61,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -90,23 +82,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -144,6 +132,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.rememberCoroutineScope
 import java.io.File
+import io.github.jarvis.companion.ui.kit.DropdownMenu
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.TextField
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.isSpecified
 
 /** Speech dictation (into the composer) and voice memos for the composer's mic; the orb is push-to-talk. */
 @Stable
@@ -357,7 +350,7 @@ private fun OfflineChip(vm: AppViewModel) {
     if (q.pending.isEmpty()) return
     MonoLabel(stringResource(R.string.offline_waiting, q.pending.size), Modifier.padding(horizontal = 14.dp, vertical = 4.dp), color = Jarvis.Accent)
     if (q.oldAsk > 0) {
-        androidx.compose.material3.AlertDialog(
+        io.github.jarvis.companion.ui.kit.AlertDialog(
             onDismissRequest = {},
             title = { Text(stringResource(R.string.offline_old_title, q.oldAsk)) },
             text = { Text(stringResource(R.string.offline_old_body)) },
@@ -561,13 +554,13 @@ private fun Composer(
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (commands != null) {
             IconButton(onClick = { sheet = true }) {
-                Text("⊞", color = Jarvis.TextMuted, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { contentDescription = ctx.getString(R.string.cmd_open) })
+                Icon(LineIcons.Apps, stringResource(R.string.cmd_open), tint = Jarvis.TextMuted)
             }
             if (sheet) CommandSheet(commands) { sheet = false }
         }
         Box {
             IconButton(onClick = { menu = true }) {
-                Icon(painterResource(R.drawable.ic_attach), contentDescription = stringResource(R.string.ui_attach), tint = Jarvis.TextMuted)
+                Icon(LineIcons.Attach, contentDescription = stringResource(R.string.ui_attach), tint = Jarvis.TextMuted)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text(stringResource(R.string.ui_photo_or_video)) }, onClick = {
@@ -582,20 +575,13 @@ private fun Composer(
                 })
             }
         }
-        OutlinedTextField(
+        TextField(
             value = input,
             onValueChange = setInput,
             placeholder = { Text(stringResource(if (voice.listening) R.string.ui_orb_listening else R.string.jt_message_hint), color = Jarvis.TextMuted) },
             modifier = Modifier.weight(1f).focusRequester(focus),
             maxLines = 5,
-            shape = RoundedCornerShape(24.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = Jarvis.Surface,
-                unfocusedContainerColor = Jarvis.Surface,
-                focusedBorderColor = Jarvis.Accent,
-                unfocusedBorderColor = Jarvis.BorderSoft,
-                cursorColor = Jarvis.Accent,
-            ),
+            shape = Jarvis.Card,
         )
         if (input.isBlank()) {
             MicButton(
@@ -606,7 +592,7 @@ private fun Composer(
             )
         } else {
             IconButton(onClick = { vm.send(input); setInput("") }) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.ui_send), tint = Jarvis.Accent)
+                Icon(LineIcons.Send, contentDescription = stringResource(R.string.ui_send), tint = Jarvis.Accent)
             }
         }
     }
@@ -645,14 +631,14 @@ private fun MicButton(active: Boolean, onTap: () -> Unit, onHoldStart: () -> Uni
             .semantics { contentDescription = micCd },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(R.drawable.ic_mic), contentDescription = null, tint = if (active) Jarvis.Error else Jarvis.Accent)
+        Icon(LineIcons.Mic, contentDescription = null, tint = if (active) Jarvis.Error else Jarvis.Accent)
     }
 }
 
 @Composable
 private fun RecordingBar(vm: AppViewModel) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp).glass(border = Jarvis.Error).padding(horizontal = 12.dp, vertical = 2.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp).glass(tone = Jarvis.Error).padding(horizontal = 12.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MonoLabel(stringResource(R.string.ui_recording_voice_memo), Modifier.weight(1f), color = Jarvis.Error)
@@ -669,19 +655,19 @@ private fun JobProgressRow(row: ChatItem.JobRow) {
     Column(
         Modifier
             .fillMaxWidth()
-            .background(tint.copy(alpha = 0.05f), AssistantShape)
-            .drawBehind { drawRect(tint, size = Size(2.dp.toPx(), size.height)) }
+            .clip(AssistantShape).background(Jarvis.Panel)
             .clickable(enabled = row.lines.size > 1) { open = !open }
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
     ) {
         val head = listOf(row.agent, row.state, if (row.elapsed > 0) Jobs.clock(row.elapsed.toLong()) else "")
             .filter { it.isNotBlank() }.joinToString(" · ")
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (row.done) Icon(LineIcons.Check, null, Modifier.size(18.dp), tint = tint) else GlowDot(Modifier.size(9.dp), color = tint)
             Text(
-                (if (row.done) "✓ " else "● ") + head, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                head, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                 color = Jarvis.TextMuted, maxLines = if (open) 3 else 1, overflow = TextOverflow.Ellipsis,
             )
-            if (row.lines.size > 1) Text(if (open) " ▴" else " ▾", style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted)
+            if (row.lines.size > 1) Icon(if (open) LineIcons.Up else LineIcons.Down, null, Modifier.size(18.dp), tint = Jarvis.TextMuted)
         }
         if (open) row.lines.dropLast(1).asReversed().forEach {
             Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
@@ -689,8 +675,8 @@ private fun JobProgressRow(row: ChatItem.JobRow) {
     }
 }
 
-private val AssistantShape = RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp)
-private val UserShape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)
+private val AssistantShape = RoundedCornerShape(6.dp, 20.dp, 20.dp, 20.dp)
+private val UserShape = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
 
 @Composable
 internal fun MessageRow(m: Message, vm: AppViewModel) {
@@ -711,15 +697,14 @@ internal fun MessageRow(m: Message, vm: AppViewModel) {
             m.isUser -> Column(
                 Modifier
                     .widthIn(max = 300.dp)
-                    .glass(UserShape, border = Jarvis.BorderSoft, fill = Color(0x10FFFFFF))
+                    .background(Jarvis.Surface, UserShape)
                     .padding(horizontal = 14.dp, vertical = 9.dp),
             ) { MessageBody(m, vm) }
             else -> Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(Jarvis.Surface, AssistantShape)
-                    .drawBehind { drawRect(Jarvis.Accent, size = Size(2.dp.toPx(), size.height)) }
-                    .padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                    .background(Jarvis.Panel, AssistantShape)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             ) { MessageBody(m, vm) }
         }
         if (m.actionsOpen && m.actions.isNotEmpty()) ButtonRow(m.actions, m, vm, Modifier.padding(top = 6.dp))
@@ -739,16 +724,14 @@ private fun RatingRow(m: Message, vm: AppViewModel) {
             Modifier.clickable { clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.text)) }.padding(horizontal = 8.dp, vertical = 4.dp),
             color = Jarvis.Accent,
         )
-        Text(
-            "👍", Modifier.clickable { vm.rate(m, 1) }.padding(horizontal = 8.dp, vertical = 4.dp).semantics { contentDescription = up },
-            style = MaterialTheme.typography.bodySmall, color = Jarvis.Text.copy(alpha = if (m.rating == 1) 1f else 0.35f),
-        )
-        Text(
-            "👎", Modifier.clickable { vm.rate(m, -1) }.padding(horizontal = 8.dp, vertical = 4.dp).semantics { contentDescription = down },
-            style = MaterialTheme.typography.bodySmall, color = Jarvis.Text.copy(alpha = if (m.rating == -1) 1f else 0.35f),
-        )
+        Thumb(LineIcons.ThumbUp, up, m.rating == 1) { vm.rate(m, 1) }
+        Thumb(LineIcons.ThumbDown, down, m.rating == -1) { vm.rate(m, -1) }
     }
 }
+
+@Composable
+private fun Thumb(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, chosen: Boolean, onClick: () -> Unit) =
+    Icon(icon, label, Modifier.clip(Jarvis.Chip).clickable(onClick = onClick).padding(8.dp).size(18.dp), tint = if (chosen) Jarvis.Text else Jarvis.TextMuted.copy(alpha = .7f))
 
 @Composable
 private fun MessageBody(m: Message, vm: AppViewModel) {
@@ -772,7 +755,7 @@ private fun SpeakButton(messageId: String, url: String) {
     val ctx = LocalContext.current
     val playing by SpeechPlayer.playing.collectAsStateWithLifecycle()
     val on = playing == messageId
-    Pill(stringResource(if (on) R.string.jt_speak_stop else R.string.jt_speak_listen)) { SpeechPlayer.toggle(ctx, messageId, url) }
+    Pill(stringResource(if (on) R.string.jt_speak_stop else R.string.jt_speak_listen), icon = if (on) LineIcons.Pause else LineIcons.Sound) { SpeechPlayer.toggle(ctx, messageId, url) }
 }
 
 @Composable
@@ -788,10 +771,11 @@ private fun CardView(card: MsgCard, m: Message, vm: AppViewModel) {
         "attention" -> Jarvis.Warn
         "ok" -> Jarvis.Ok
         "error" -> Jarvis.Error
-        else -> Jarvis.Border
+        else -> Color.Unspecified
     }
     val report = card.kind == "report"
-    GlassCard(Modifier.fillMaxWidth(), border = accent) {
+    // the chip and the headings carry the colour; only a failure tints the whole card
+    GlassCard(Modifier.fillMaxWidth(), tone = if (card.accent == "error") accent else Color.Unspecified) {
         Column(verticalArrangement = Arrangement.spacedBy(if (report) 10.dp else 6.dp)) {
             if (card.header.isNotEmpty() || card.chip.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -815,7 +799,7 @@ private fun CardView(card: MsgCard, m: Message, vm: AppViewModel) {
                     )
                     return@forEach
                 }
-                if (s.heading.isNotEmpty()) Text(s.heading, fontWeight = FontWeight.SemiBold, color = accent.takeIf { it != Jarvis.Border } ?: Jarvis.Accent)
+                if (s.heading.isNotEmpty()) Text(s.heading, fontWeight = FontWeight.SemiBold, color = accent.takeIf { it.isSpecified } ?: Jarvis.Text)
                 s.lines.forEach { MarkdownText(it) }
             }
             if (card.rows.isNotEmpty()) DecisionRows(card.rows, m, vm)
@@ -852,8 +836,7 @@ private fun QuietLine(card: MsgCard, m: Message) {
     Row(
         Modifier
             .fillMaxWidth()
-            .background(Jarvis.Ok.copy(alpha = 0.05f), AssistantShape)
-            .drawBehind { drawRect(Jarvis.Ok, size = Size(2.dp.toPx(), size.height)) }
+            .clip(AssistantShape).background(Jarvis.Panel)
             .then(if (url.isNotEmpty()) Modifier.clickable { openUrl(ctx, url) } else Modifier)
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
             .semantics { contentDescription = quietCd },
@@ -867,7 +850,7 @@ private fun QuietLine(card: MsgCard, m: Message) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (url.isNotEmpty()) Text(" ↗", style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted)
+        if (url.isNotEmpty()) Icon(LineIcons.Open, null, Modifier.padding(start = 6.dp).size(16.dp), tint = Jarvis.TextMuted)
     }
 }
 
@@ -880,9 +863,9 @@ private fun StatusChip(chip: String) {
     }
     Box(
         Modifier
-            .border(1.dp, color.copy(alpha = 0.45f), Jarvis.Pill)
+            .background(color.copy(alpha = 0.14f), Jarvis.Pill)
             .padding(horizontal = 9.dp, vertical = 3.dp),
-    ) { Text(chip, style = Jarvis.Label.copy(letterSpacing = 0.04.em), color = color, maxLines = 1) }
+    ) { Text(chip, style = Jarvis.Label, color = color, maxLines = 1) }
 }
 
 @Composable
@@ -900,8 +883,8 @@ private fun StatTiles(stats: List<CardStat>) {
                     ) {
                         Text(st.value, style = MaterialTheme.typography.titleLarge, color = Jarvis.Text, maxLines = 1)
                         Text(
-                            st.label.uppercase(),
-                            style = Jarvis.Label.copy(fontSize = 10.sp, letterSpacing = 0.06.em),
+                            st.label,
+                            style = Jarvis.Label.copy(fontSize = 12.sp),
                             color = Jarvis.TextMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -984,7 +967,7 @@ private fun ButtonRow(buttons: List<Button>, m: Message, vm: AppViewModel, modif
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         buttons.forEach { b ->
             if (b.url.isNotEmpty()) {
-                Pill(b.label + " ↗") { openUrl(ctx, b.url) }
+                Pill(b.label, icon = LineIcons.Open) { openUrl(ctx, b.url) }
             } else {
                 Pill(b.label, strong = true) { vm.tapAction(m, b.actionId.ifEmpty { b.label }) }
             }
@@ -1000,7 +983,7 @@ private fun FileLink(f: FileRef, vm: AppViewModel) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
     } else {
         Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Pill("📎 $label") { vm.openFile(f.url, f.name) }
+            Pill(label, icon = LineIcons.Attach) { vm.openFile(f.url, f.name) }
             Spacer(Modifier.width(4.dp))
         }
     }

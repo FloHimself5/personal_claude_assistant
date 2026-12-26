@@ -10,13 +10,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,6 +36,11 @@ import io.github.jarvis.companion.ui.tools.ToolPins
 import io.github.jarvis.companion.ui.tools.ToolRegistry
 import io.github.jarvis.companion.ui.tools.localDescription
 import io.github.jarvis.companion.ui.tools.localName
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
+import io.github.jarvis.companion.ui.kit.TextField
+import androidx.compose.material3.Icon
+import io.github.jarvis.companion.ui.kit.LineIcons
+import androidx.compose.foundation.layout.size
 
 /** Everything the Jarvis tab's command sheet and suggestion chips need from the host (CompanionApp). */
 class CommandHost(
@@ -77,7 +79,7 @@ fun CommandSheet(host: CommandHost, onDismiss: () -> Unit) {
     val all = ToolRegistry.visible(host.features, host.pins.admin).filter(::match)
     fun act(block: () -> Unit) { onDismiss(); block() }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.cmd_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
@@ -85,7 +87,7 @@ fun CommandSheet(host: CommandHost, onDismiss: () -> Unit) {
                     Text(stringResource(if (editing) R.string.cmd_done else R.string.cmd_edit), color = Jarvis.Accent)
                 }
             }
-            MonoLabel(stringResource(R.string.cmd_quick).uppercase(), Modifier.padding(top = 4.dp, bottom = 6.dp))
+            MonoLabel(stringResource(R.string.cmd_quick), Modifier.padding(top = 4.dp, bottom = 6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuickActions.DEFAULT.forEach { q ->
                     val tool = if (q.kind == QuickAction.Kind.TOOL) ToolRegistry.find(q.value) else null
@@ -105,27 +107,28 @@ fun CommandSheet(host: CommandHost, onDismiss: () -> Unit) {
                     }
                 }
             }
-            MonoLabel(stringResource(R.string.cmd_pinned).uppercase(), Modifier.padding(top = 16.dp, bottom = 6.dp))
+            MonoLabel(stringResource(R.string.cmd_pinned), Modifier.padding(top = 16.dp, bottom = 6.dp))
             if (pinned.isEmpty()) {
                 Text(stringResource(R.string.cmd_no_pins), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 pinned.forEachIndexed { i, t ->
-                    Row(Modifier.glass().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.glass(Jarvis.Chip).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (editing && i > 0) {
-                            Text("‹", Modifier.clickable { host.pins.move(t.id, -1, host.features) }.padding(8.dp), color = Jarvis.TextMuted)
+                            Icon(LineIcons.Left, stringResource(R.string.cust_up), Modifier.clickable { host.pins.move(t.id, -1, host.features) }.padding(8.dp), tint = Jarvis.TextMuted)
                         }
+                        Icon(t.icon, null, Modifier.padding(start = 8.dp).size(20.dp), tint = Jarvis.TextMuted)
                         Text(
-                            t.icon + " " + t.localName(ctx),
+                            t.localName(ctx),
                             Modifier.clickable { if (editing) host.pins.toggle(t.id, host.features) else act { host.onTool(t) } }.padding(horizontal = 8.dp, vertical = 10.dp),
                             color = Jarvis.Text,
                             style = MaterialTheme.typography.labelLarge,
                         )
                         if (editing) {
                             if (i < pinned.lastIndex) {
-                                Text("›", Modifier.clickable { host.pins.move(t.id, 1, host.features) }.padding(8.dp), color = Jarvis.TextMuted)
+                                Icon(LineIcons.Right, stringResource(R.string.cust_down), Modifier.clickable { host.pins.move(t.id, 1, host.features) }.padding(8.dp), tint = Jarvis.TextMuted)
                             }
-                            Text("✕", Modifier.clickable { host.pins.toggle(t.id, host.features) }.padding(8.dp), color = Jarvis.Warn)
+                            Icon(LineIcons.Close, stringResource(R.string.ui_remove), Modifier.clickable { host.pins.toggle(t.id, host.features) }.padding(8.dp), tint = Jarvis.TextMuted)
                         }
                     }
                 }
@@ -134,10 +137,10 @@ fun CommandSheet(host: CommandHost, onDismiss: () -> Unit) {
                 Text(stringResource(R.string.cmd_pins_full, ToolPins.MAX), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
             }
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                MonoLabel(stringResource(R.string.cmd_all).uppercase(), Modifier.weight(1f))
-                TextButton({ act(host.onAllTools) }) { Text("⊞", color = Jarvis.Accent) }
+                MonoLabel(stringResource(R.string.cmd_all), Modifier.weight(1f))
+                TextButton({ act(host.onAllTools) }) { Icon(LineIcons.Apps, stringResource(R.string.tab_more), tint = Jarvis.Accent) }
             }
-            OutlinedTextField(
+            TextField(
                 query, { query = it }, Modifier.fillMaxWidth(),
                 placeholder = { Text(stringResource(R.string.tools_search), color = Jarvis.TextMuted) },
                 singleLine = true,
@@ -148,12 +151,12 @@ fun CommandSheet(host: CommandHost, onDismiss: () -> Unit) {
                     Modifier.fillMaxWidth().clickable { if (editing) host.pins.toggle(t.id, host.features) else act { host.onTool(t) } }.padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(t.icon, Modifier.width(36.dp), style = MaterialTheme.typography.titleLarge)
+                    Icon(t.icon, null, Modifier.padding(end = 14.dp), tint = Jarvis.TextMuted)
                     Column(Modifier.weight(1f)) {
                         Text(t.localName(ctx), color = Jarvis.Text, style = MaterialTheme.typography.titleSmall)
                         Text(t.localDescription(ctx), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                     }
-                    if (editing || isPinned) Text("📌", Modifier.padding(8.dp), color = if (isPinned) Jarvis.Accent else Jarvis.TextMuted)
+                    if (editing || isPinned) Icon(LineIcons.Pin, null, Modifier.padding(8.dp).size(20.dp), tint = if (isPinned) Jarvis.Text else Jarvis.TextMuted.copy(alpha = .5f))
                 }
             }
         }

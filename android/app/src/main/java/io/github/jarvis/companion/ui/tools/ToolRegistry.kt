@@ -1,8 +1,10 @@
 package io.github.jarvis.companion.ui.tools
 
+import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.jarvis.companion.ui.Launch
 import io.github.jarvis.companion.ui.MorePage
 import io.github.jarvis.companion.ui.ToolSheet
+import io.github.jarvis.companion.ui.kit.LineIcons
 
 enum class ToolGroup(val title: String) {
     DAILY("Daily"),
@@ -37,7 +39,7 @@ sealed interface ToolAction {
 data class Tool(
     val id: String,
     val name: String,
-    val icon: String,
+    val icon: ImageVector,
     val group: ToolGroup,
     val description: String,
     val action: ToolAction,
@@ -50,36 +52,36 @@ data class Tool(
 /** The single list of tools: adding a feature to the app = one entry here. */
 object ToolRegistry {
     val ALL: List<Tool> = listOf(
-        Tool("today", "Today", "📅", ToolGroup.DAILY, "Agenda, weather, what is next", ToolAction.GoTab("today"), "today"),
-        Tool("ask_today", "What's on today?", "💬", ToolGroup.DAILY, "Open My day: agenda, weather, what is next", ToolAction.GoTab("today")),
-        Tool("todos", "Todos", "✅", ToolGroup.DAILY, "Your open todos", ToolAction.Sheet(ToolSheet.TODOS), "todos"),
-        Tool("messages", "Messages", "✉️", ToolGroup.DAILY, "Write to the other Jarvis", ToolAction.Sheet(ToolSheet.MESSAGES), "messages"),
-        Tool("library", "Files", "🗂", ToolGroup.DAILY, "Library and reports from Jarvis", ToolAction.Page(MorePage.FILES), "files"),
-        Tool("contracts", "Contracts", "📑", ToolGroup.DAILY, "Subscriptions, contracts and their notice periods", ToolAction.Page("money/contracts"), "contracts"),
-        Tool("vault", "Vault", "🔒", ToolGroup.DAILY, "Encrypted files only you can open", ToolAction.Vault, "vault", hiddenUnlessKnown = true),
-        Tool("health", "Health", "❤️", ToolGroup.DAILY, "Health Connect sync and trends", ToolAction.Page(MorePage.HEALTH), "health"),
-        Tool("voice_memo", "Voice memo", "🎙", ToolGroup.DAILY, "Record a memo for Jarvis", ToolAction.Start(Launch.MEMO), "upload"),
-        Tool("photo", "Photo / document", "📷", ToolGroup.DAILY, "Upload a photo or document", ToolAction.Start(Launch.PHOTO), "upload"),
-        Tool("paperwork", "Scan letter", "📄", ToolGroup.DAILY, "File a letter, get its deadlines reminded", ToolAction.Page(MorePage.PAPERWORK), "paperwork"),
-        Tool("learn", "Learn", "🎓", ToolGroup.DAILY, "Daily French: cards, stories, progress", ToolAction.Page(MorePage.LEARN), "learning", hiddenUnlessKnown = true),
+        Tool("today", "Today", LineIcons.Today, ToolGroup.DAILY, "Agenda, weather, what is next", ToolAction.GoTab("today"), "today"),
+        Tool("ask_today", "What's on today?", LineIcons.Chat, ToolGroup.DAILY, "Open My day: agenda, weather, what is next", ToolAction.GoTab("today")),
+        Tool("todos", "Todos", LineIcons.Todo, ToolGroup.DAILY, "Your open todos", ToolAction.Sheet(ToolSheet.TODOS), "todos"),
+        Tool("messages", "Messages", LineIcons.Mail, ToolGroup.DAILY, "Write to the other Jarvis", ToolAction.Sheet(ToolSheet.MESSAGES), "messages"),
+        Tool("library", "Files", LineIcons.Folder, ToolGroup.DAILY, "Library and reports from Jarvis", ToolAction.Page(MorePage.FILES), "files"),
+        Tool("contracts", "Contracts", LineIcons.Contract, ToolGroup.DAILY, "Subscriptions, contracts and their notice periods", ToolAction.Page("money/contracts"), "contracts"),
+        Tool("vault", "Vault", LineIcons.Lock, ToolGroup.DAILY, "Encrypted files only you can open", ToolAction.Vault, "vault", hiddenUnlessKnown = true),
+        Tool("health", "Health", LineIcons.Pulse, ToolGroup.DAILY, "Health Connect sync and trends", ToolAction.Page(MorePage.HEALTH), "health"),
+        Tool("voice_memo", "Voice memo", LineIcons.Mic, ToolGroup.DAILY, "Record a memo for Jarvis", ToolAction.Start(Launch.MEMO), "upload"),
+        Tool("photo", "Photo / document", LineIcons.Camera, ToolGroup.DAILY, "Upload a photo or document", ToolAction.Start(Launch.PHOTO), "upload"),
+        Tool("paperwork", "Scan letter", LineIcons.Scan, ToolGroup.DAILY, "File a letter, get its deadlines reminded", ToolAction.Page(MorePage.PAPERWORK), "paperwork"),
+        Tool("learn", "Learn", LineIcons.Learn, ToolGroup.DAILY, "Daily French: cards, stories, progress", ToolAction.Page(MorePage.LEARN), "learning", hiddenUnlessKnown = true),
 
-        Tool("shopping", "Shopping", "🛒", ToolGroup.HOME_KITCHEN, "The shopping list", ToolAction.Page(MorePage.KITCHEN, 0), "kitchen"),
-        Tool("stock", "Stock", "🥫", ToolGroup.HOME_KITCHEN, "What is in the pantry", ToolAction.Page(MorePage.KITCHEN, 1), "kitchen"),
-        Tool("recipes", "Recipes", "🍳", ToolGroup.HOME_KITCHEN, "Recipes and what is missing", ToolAction.Page(MorePage.KITCHEN, 2), "kitchen"),
-        Tool("scan", "Scan purchases", "🧾", ToolGroup.HOME_KITCHEN, "Add groceries by scanning", ToolAction.Page(MorePage.KITCHEN, 1, "scan"), "kitchen"),
-        Tool("cook", "What can I cook?", "👨‍🍳", ToolGroup.HOME_KITCHEN, "Recipes that fit your stock", ToolAction.Page(MorePage.KITCHEN, 2, "cookable"), "kitchen"),
-        Tool("home", "Home", "💡", ToolGroup.HOME_KITCHEN, "Rooms, lights and scenes", ToolAction.GoTab("home"), "home"),
-        Tool("lights_off", "Lights off", "🌙", ToolGroup.HOME_KITCHEN, "Switch all lights off", ToolAction.LightsOff, "home"),
+        Tool("shopping", "Shopping", LineIcons.Shopping, ToolGroup.HOME_KITCHEN, "The shopping list", ToolAction.Page(MorePage.KITCHEN, 0), "kitchen"),
+        Tool("stock", "Stock", LineIcons.Jar, ToolGroup.HOME_KITCHEN, "What is in the pantry", ToolAction.Page(MorePage.KITCHEN, 1), "kitchen"),
+        Tool("recipes", "Recipes", LineIcons.Pan, ToolGroup.HOME_KITCHEN, "Recipes and what is missing", ToolAction.Page(MorePage.KITCHEN, 2), "kitchen"),
+        Tool("scan", "Scan purchases", LineIcons.Barcode, ToolGroup.HOME_KITCHEN, "Add groceries by scanning", ToolAction.Page(MorePage.KITCHEN, 1, "scan"), "kitchen"),
+        Tool("cook", "What can I cook?", LineIcons.Pot, ToolGroup.HOME_KITCHEN, "Recipes that fit your stock", ToolAction.Page(MorePage.KITCHEN, 2, "cookable"), "kitchen"),
+        Tool("home", "Home", LineIcons.Light, ToolGroup.HOME_KITCHEN, "Rooms, lights and scenes", ToolAction.GoTab("home"), "home"),
+        Tool("lights_off", "Lights off", LineIcons.Moon, ToolGroup.HOME_KITCHEN, "Switch all lights off", ToolAction.LightsOff, "home"),
 
-        Tool("commute", "Route to work", "🚆", ToolGroup.ON_THE_MOVE, "Best way to work right now", ToolAction.Sheet(ToolSheet.COMMUTE), "commute"),
-        Tool("car", "Car & parking", "🚗", ToolGroup.ON_THE_MOVE, "Bluetooth car, parking spot", ToolAction.Page(MorePage.CAR), "parking"),
-        Tool("drive", "Drive mode", "🚘", ToolGroup.ON_THE_MOVE, "Big buttons for the car", ToolAction.Drive),
-        Tool("location", "Location", "📍", ToolGroup.ON_THE_MOVE, "Tracking, zones, pause", ToolAction.Page(MorePage.LOCATION), "location"),
+        Tool("commute", "Route to work", LineIcons.Train, ToolGroup.ON_THE_MOVE, "Best way to work right now", ToolAction.Sheet(ToolSheet.COMMUTE), "commute"),
+        Tool("car", "Car & parking", LineIcons.Car, ToolGroup.ON_THE_MOVE, "Bluetooth car, parking spot", ToolAction.Page(MorePage.CAR), "parking"),
+        Tool("drive", "Drive mode", LineIcons.Wheel, ToolGroup.ON_THE_MOVE, "Big buttons for the car", ToolAction.Drive),
+        Tool("location", "Location", LineIcons.Location, ToolGroup.ON_THE_MOVE, "Tracking, zones, pause", ToolAction.Page(MorePage.LOCATION), "location"),
 
-        Tool("agents", "Agents & jobs", "🤖", ToolGroup.JARVIS, "Running sub-agents and their jobs", ToolAction.GoTab("jarvis"), "jobs", adminOnly = true),
-        Tool("dashboard", "Dashboard", "📊", ToolGroup.JARVIS, "Usage, jobs, errors, panels", ToolAction.Dashboard("/"), "dashboard", adminOnly = true),
+        Tool("agents", "Agents & jobs", LineIcons.Agents, ToolGroup.JARVIS, "Running sub-agents and their jobs", ToolAction.GoTab("jarvis"), "jobs", adminOnly = true),
+        Tool("dashboard", "Dashboard", LineIcons.Chart, ToolGroup.JARVIS, "Usage, jobs, errors, panels", ToolAction.Dashboard("/"), "dashboard", adminOnly = true),
         // pairing, VPN and version live in the "Jarvis server" card at the top of Connections
-        Tool("status", "Status", "🟢", ToolGroup.JARVIS, "Server, connection, version, VPN", ToolAction.Page(MorePage.CONNECTIONS)),
+        Tool("status", "Status", LineIcons.Signal, ToolGroup.JARVIS, "Server, connection, version, VPN", ToolAction.Page(MorePage.CONNECTIONS)),
     )
 
     private val byId = ALL.associateBy { it.id }

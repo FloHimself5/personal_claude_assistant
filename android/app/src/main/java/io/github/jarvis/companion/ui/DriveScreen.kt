@@ -33,11 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.car.DriveAction
 import io.github.jarvis.companion.car.DriveMode
+import io.github.jarvis.companion.ui.kit.FullScreenDialog
 
 /** Fullscreen big-button screen while the car is connected: Talk, Navigate home, Next appointment route, Read last message. */
 @Composable
@@ -71,7 +70,7 @@ fun DriveScreen(vm: AppViewModel) {
     }
     val reply = state.messages.lastOrNull { !it.isUser && it.card == null && it.text.isNotBlank() && !ChatRows.hidden(it) }
     val sending = state.messages.lastOrNull()?.let { it.isUser && it.pending } == true
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    FullScreenDialog(close) {
         Column(Modifier.fillMaxSize().background(Jarvis.BgBottom).statusBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.drive_title), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, color = Jarvis.Text)
@@ -83,7 +82,7 @@ fun DriveScreen(vm: AppViewModel) {
                 else -> reply?.text
             }
             if (status != null) {
-                Text(status, Modifier.fillMaxWidth().glass(Jarvis.Card, border = Jarvis.Border, fill = Jarvis.Surface).padding(12.dp), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text, maxLines = 6)
+                Text(status, Modifier.fillMaxWidth().glass(Jarvis.Card, fill = Jarvis.Surface).padding(12.dp), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text, maxLines = 6)
             }
             listOf(
                 DriveAction.TALK to R.string.drive_talk,
@@ -95,7 +94,7 @@ fun DriveScreen(vm: AppViewModel) {
                     Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .glass(Jarvis.Card, border = Jarvis.Border, fill = if (a == DriveAction.TALK) Jarvis.SurfaceStrong else Jarvis.Surface)
+                        .glass(Jarvis.Card, fill = if (a == DriveAction.TALK) Jarvis.AccentDim else Jarvis.Surface)
                         .clickable { go(a) }
                         .padding(16.dp),
                     verticalArrangement = Arrangement.Center,

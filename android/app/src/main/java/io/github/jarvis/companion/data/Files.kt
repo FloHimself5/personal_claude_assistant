@@ -193,18 +193,6 @@ object FilesLogic {
     /** `[match]` markers of a search snippet as plain text. */
     fun plainSnippet(s: String?): String? = s?.replace("[", "")?.replace("]", "")?.trim()?.ifBlank { null }
 
-    /** Single glyph for the type icon fallback. */
-    fun glyph(i: LibItem): String = when {
-        i.locked -> "🔒"
-        i.mime.startsWith("image/") -> "🖼"
-        i.mime == "application/pdf" -> "📄"
-        i.source == "receipt" -> "🧾"
-        i.mime.startsWith("text/") -> "📝"
-        i.mime.startsWith("audio/") -> "🎵"
-        i.mime.startsWith("video/") -> "🎬"
-        else -> "📁"
-    }
-
     /** Which actions a sheet offers for an item. */
     data class Actions(val open: Boolean, val share: Boolean, val ask: Boolean, val rename: Boolean, val move: Boolean, val delete: Boolean)
 

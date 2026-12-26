@@ -1,7 +1,6 @@
 package io.github.jarvis.companion.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,8 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,6 +23,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.jarvis.companion.R
+import io.github.jarvis.companion.ui.kit.RadioButton
+import io.github.jarvis.companion.ui.kit.Switch
 
 private fun accentName(a: Accent) = when (a) {
     Accent.BLUE -> R.string.accent_blue
@@ -50,13 +49,23 @@ private fun ChoiceRow(selected: Boolean, label: String, swatch: Color? = null, o
 
 @Composable
 private fun Swatch(c: Color) {
-    androidx.compose.foundation.layout.Box(Modifier.padding(end = 8.dp).size(20.dp).clip(CircleShape).background(c).border(1.dp, Jarvis.BorderSoft, CircleShape))
+    androidx.compose.foundation.layout.Box(Modifier.padding(end = 8.dp).size(20.dp).clip(CircleShape).background(c))
 }
 
-/** More → Settings → Appearance: colour scheme (instance colour or a fixed accent) and theme mode. */
+/** More → Settings → Appearance: the look (always dark or like the phone), the accent (instance colour or a fixed one), the app icon. */
 @Composable
 fun AppearanceSection() {
-    SettingsAnchor("appearance/accent") { MonoLabel(stringResource(R.string.appearance_scheme)) }
+    SettingsAnchor("appearance/theme") { MonoLabel(stringResource(R.string.appearance_mode)) }
+    GlassCard(Modifier.fillMaxWidth(), padding = 4.dp) {
+        Column {
+            // "Light" is no longer offered, but stays visible for whoever had chosen it
+            listOfNotNull(ThemeMode.DARK to R.string.mode_dark, ThemeMode.SYSTEM to R.string.mode_system, (ThemeMode.LIGHT to R.string.mode_light).takeIf { Appearance.mode == ThemeMode.LIGHT }).forEach { (m, label) ->
+                ChoiceRow(Appearance.mode == m, stringResource(label)) { Appearance.chooseMode(m) }
+            }
+        }
+    }
+    Text(stringResource(R.string.appearance_mode_note), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, modifier = Modifier.padding(top = 4.dp))
+    SettingsAnchor("appearance/accent") { MonoLabel(stringResource(R.string.appearance_scheme), Modifier.padding(top = 8.dp)) }
     GlassCard(Modifier.fillMaxWidth(), padding = 4.dp) {
         Column {
             val inst = AccentChoice.fromColor(Appearance.instanceColor)
@@ -72,15 +81,6 @@ fun AppearanceSection() {
     }
     Text(stringResource(R.string.appearance_scheme_note), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
     AppIconPicker()
-    SettingsAnchor("appearance/theme") { MonoLabel(stringResource(R.string.appearance_mode), Modifier.padding(top = 8.dp)) }
-    GlassCard(Modifier.fillMaxWidth(), padding = 4.dp) {
-        Column {
-            listOf(ThemeMode.SYSTEM to R.string.mode_system, ThemeMode.LIGHT to R.string.mode_light, ThemeMode.DARK to R.string.mode_dark).forEach { (m, label) ->
-                ChoiceRow(Appearance.mode == m, stringResource(label)) { Appearance.chooseMode(m) }
-            }
-        }
-    }
-    Text(stringResource(R.string.appearance_mode_note), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, modifier = Modifier.padding(top = 4.dp))
 }
 
 private fun iconName(v: LauncherVariant) = when (v) {

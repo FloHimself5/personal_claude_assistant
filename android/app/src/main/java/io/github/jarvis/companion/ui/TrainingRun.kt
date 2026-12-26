@@ -21,18 +21,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,8 +42,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.R
@@ -64,8 +54,16 @@ import io.github.jarvis.companion.data.WorkoutLogic
 import io.github.jarvis.companion.voice.SpeechInput
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.Color
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.Button
+import io.github.jarvis.companion.ui.kit.DropdownMenu
+import io.github.jarvis.companion.ui.kit.FloatingActionButton
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.TextField
+import io.github.jarvis.companion.ui.kit.FullScreenDialog
 
-private val PR_ORANGE = androidx.compose.ui.graphics.Color(0xFFF0A030)
+private val PR_ORANGE get() = Jarvis.On
 
 /** "8", "45 s", "400 m" for the amount cell of a row. */
 internal fun amountText(d: Draft?): String = when {
@@ -136,10 +134,10 @@ fun ActiveWorkoutDialog(training: TrainingController, onClose: () -> Unit) {
     val groups = RunLogic.groups(ui.order, ui.plan)
     val (doneRows, allRows) = RunLogic.progress(rows.values)
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    FullScreenDialog(onClose) {
         Column(Modifier.fillMaxSize().background(Jarvis.BgBottom)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(R.string.ui_wo_minimize)) }
+                IconButton(onClick = onClose) { Icon(LineIcons.Close, stringResource(R.string.ui_wo_minimize)) }
                 Column(Modifier.weight(1f)) {
                     Text(w.title.ifBlank { stringResource(R.string.ui_wo_untitled) }, style = MaterialTheme.typography.titleMedium)
                     val sets = pluralStringResource(R.plurals.ui_wo_sets, w.sets, w.sets)
@@ -148,8 +146,8 @@ fun ActiveWorkoutDialog(training: TrainingController, onClose: () -> Unit) {
                 }
                 Button(onClick = { if (w.sets == 0) confirmEmpty = true else { training.finish(); onClose() } }) { Text(stringResource(R.string.ui_wo_finish)) }
                 Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.ui_wo_more)) }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Jarvis.Panel) {
+                    IconButton(onClick = { menu = true }) { Icon(LineIcons.More, stringResource(R.string.ui_wo_more)) }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.ui_wo_discard)) }, onClick = { menu = false; confirmDiscard = true })
                     }
                 }
@@ -171,7 +169,7 @@ fun ActiveWorkoutDialog(training: TrainingController, onClose: () -> Unit) {
                     val nm = ui.exercises.firstOrNull { it.id == id }?.name(de) ?: "#$id"
                     val n = rows[id]?.count { it.done != null } ?: 0
                     val total = rows[id]?.size ?: 0
-                    Pill(if (total > 0) "$nm · $n/$total" else nm, strong = id == current) { scope.launch { listState.animateScrollToItem(i) } }
+                    Pill(if (total > 0) "$nm · $n/$total" else nm, selected = id == current) { scope.launch { listState.animateScrollToItem(i) } }
                 }
                 Pill("+ " + stringResource(R.string.ui_wo_add_exercise)) { picker = true }
             }
@@ -200,7 +198,7 @@ fun ActiveWorkoutDialog(training: TrainingController, onClose: () -> Unit) {
                 }
                 current?.let { exId ->
                     FloatingActionButton(onClick = { mic(exId) }, Modifier.align(Alignment.BottomEnd).padding(16.dp), containerColor = if (listening != null) Jarvis.Accent else Jarvis.SurfaceStrong) {
-                        Icon(painterResource(R.drawable.ic_mic), stringResource(R.string.ui_wo_mic), tint = if (listening != null) Jarvis.OnAccent else Jarvis.Text)
+                        Icon(LineIcons.Mic, stringResource(R.string.ui_wo_mic), tint = if (listening != null) Jarvis.OnAccent else Jarvis.Text)
                     }
                 }
             }
@@ -208,7 +206,7 @@ fun ActiveWorkoutDialog(training: TrainingController, onClose: () -> Unit) {
                 Row(Modifier.fillMaxWidth().background(Jarvis.Panel).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(s.message, Modifier.weight(1f), color = if (s.message.contains('◆')) PR_ORANGE else Jarvis.Text)
                     if (s.undoSetIds.isNotEmpty()) TextButton(onClick = { training.undo(s.undoSetIds) }) { Text(stringResource(R.string.ui_wo_cancel)) }
-                    IconButton(onClick = training::dismissSnack) { Icon(Icons.Default.Close, null, Modifier.size(16.dp)) }
+                    IconButton(onClick = training::dismissSnack) { Icon(LineIcons.Close, null, Modifier.size(16.dp)) }
                 }
                 LaunchedEffect(s.nonce) { delay(6000); training.dismissSnack() }
             }
@@ -259,7 +257,7 @@ private fun ExerciseTable(
     var menu by remember { mutableStateOf(false) }
     LaunchedEffect(noteText) { if (noteText != note) { delay(600); training.setNote(exId, noteText) } }
     val showKg = kind == "weight"
-    GlassCard(Modifier.fillMaxWidth(), padding = 10.dp, border = if (isCurrent) Jarvis.Accent.copy(alpha = 0.5f) else Jarvis.BorderSoft) {
+    GlassCard(Modifier.fillMaxWidth(), padding = 10.dp, tone = if (isCurrent) Jarvis.Accent.copy(alpha = 0.5f) else Color.Unspecified) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 if (superset) MonoLabel(stringResource(R.string.ui_tr_superset), color = Jarvis.Accent)
@@ -268,15 +266,15 @@ private fun ExerciseTable(
             if (ruleChip != null) RuleChip(ruleChip, ruleTone(ruleKind))
             IconButton(onClick = { training.openHistory(exId) }) { Icon(painterResource(R.drawable.ic_wo_chart), stringResource(R.string.ui_wo_chart), tint = Jarvis.TextMuted) }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.ui_wo_more), tint = Jarvis.TextMuted) }
-                DropdownMenu(menu, { menu = false }, containerColor = Jarvis.Panel) {
+                IconButton(onClick = { menu = true }) { Icon(LineIcons.More, stringResource(R.string.ui_wo_more), tint = Jarvis.TextMuted) }
+                DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text(stringResource(R.string.ui_tr_note)) }, { menu = false; showNote = true })
                     if (doneEmpty) DropdownMenuItem({ Text(stringResource(R.string.ui_tr_remove_exercise)) }, { menu = false; training.removePlanned(exId) })
                 }
             }
         }
         if (planNote.isNotBlank()) Text(planNote, color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
-        if (showNote) OutlinedTextField(noteText, { noteText = it }, Modifier.fillMaxWidth().padding(vertical = 4.dp), label = { Text(stringResource(R.string.ui_tr_note)) }, minLines = 1, maxLines = 3)
+        if (showNote) TextField(noteText, { noteText = it }, Modifier.fillMaxWidth().padding(vertical = 4.dp), label = { Text(stringResource(R.string.ui_tr_note)) }, minLines = 1, maxLines = 3)
         Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 2.dp)) {
             val h = MaterialTheme.typography.labelSmall
             Text("#", Modifier.width(30.dp), color = Jarvis.TextMuted, style = h)

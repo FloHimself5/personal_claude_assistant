@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -53,6 +52,7 @@ import io.github.jarvis.companion.ui.Pill
 import io.github.jarvis.companion.voice.SpeechInput
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import io.github.jarvis.companion.ui.kit.TextField
 
 /**
  * The one quick-capture sheet: text or voice, filed by the server's local rules ("→ shopping ✓ · Undo").
@@ -201,7 +201,7 @@ private fun CaptureSheet(shared: String, startVoice: Boolean, onClose: () -> Uni
                     }
                 }
             } else {
-                OutlinedTextField(
+                TextField(
                     value = if (listening && partial.isNotEmpty()) partial else text,
                     onValueChange = { text = it.take(CaptureLogic.MAX_CHARS); kept = false },
                     modifier = Modifier.fillMaxWidth(),

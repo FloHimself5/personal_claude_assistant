@@ -7,29 +7,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.materialIcon
-import androidx.compose.material.icons.materialPath
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Done
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,6 +21,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.jarvis.companion.R
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.Switch
 
 /** A full-screen section that can live in the bottom bar or inside More. [id] doubles as the More sub-page id. */
 data class Section(val id: String, val title: String, val detail: String, val icon: ImageVector?)
@@ -62,27 +44,27 @@ object Sections {
 
     val ALL = listOf(
         Section(JARVIS, "Jarvis", "Chat with Jarvis", null),
-        Section(TODAY, "My day", "Smart cards for your day", Icons.Default.DateRange),
-        Section(HOME, "Home", "Lights", Icons.Default.Home),
-        Section(MONEY, "Money", "Shared expenses, balance, analysis", WalletIcon),
-        Section(INBOX, "Inbox", "Decisions waiting for you", Icons.Default.Notifications),
-        Section(POST, "Post", "Mail sorted: reply, info, bulk", Icons.Default.Email),
-        Section(MorePage.KITCHEN, "Kitchen", "Shopping list, stock, recipes, scan", Icons.Default.ShoppingCart),
-        Section(MorePage.LEARN, "Learn", "Practice sessions", Icons.Default.Star),
-        Section(MorePage.NOTES, "Notes", "Quick notes and journal", Icons.Default.Edit),
-        Section(MorePage.PAPERWORK, "Paperwork", "Scan letters, deadlines, archive", Icons.Default.Email),
-        Section(MorePage.DID, "Jarvis did", "What Jarvis did on its own, undo, levels", Icons.Default.Done),
-        Section(MorePage.LISTS, "Lists", "Packing lists, films to watch, gift ideas", Icons.Default.Check),
-        Section(MorePage.FILES, "Files", "Letters, receipts, contracts, photos, search", FolderIcon),
-        Section(MorePage.INTERESTS, "Interests", "What you follow, For you, spoiler guard", Icons.Default.Star),
-        Section(MorePage.US, "Us", "Bucket list and date night", Icons.Default.Favorite),
-        Section(MorePage.HEALTH, "Health", "Health Connect sync and trends", Icons.Default.Favorite),
-        Section(TRAINING, "Training", "Workout plan, running workout, history", DumbbellIcon),
-        Section(MorePage.LOCATION, "Location", "Tracking, zones, pause", Icons.Default.LocationOn),
-        Section(MorePage.CAR, "Car", "Bluetooth car, parking spot", Icons.Default.Place),
-        Section(MorePage.DASHBOARD, "Dashboard", "Usage, jobs, errors, panels", Icons.Default.Info),
+        Section(TODAY, "My day", "Smart cards for your day", LineIcons.Today),
+        Section(HOME, "Home", "Lights", LineIcons.Home),
+        Section(MONEY, "Money", "Shared expenses, balance, analysis", LineIcons.Wallet),
+        Section(INBOX, "Inbox", "Decisions waiting for you", LineIcons.Inbox),
+        Section(POST, "Post", "Mail sorted: reply, info, bulk", LineIcons.Mail),
+        Section(MorePage.KITCHEN, "Kitchen", "Shopping list, stock, recipes, scan", LineIcons.Pot),
+        Section(MorePage.LEARN, "Learn", "Practice sessions", LineIcons.Learn),
+        Section(MorePage.NOTES, "Notes", "Quick notes and journal", LineIcons.Note),
+        Section(MorePage.PAPERWORK, "Paperwork", "Scan letters, deadlines, archive", LineIcons.Scan),
+        Section(MorePage.DID, "Jarvis did", "What Jarvis did on its own, undo, levels", LineIcons.Done),
+        Section(MorePage.LISTS, "Lists", "Packing lists, films to watch, gift ideas", LineIcons.Lists),
+        Section(MorePage.FILES, "Files", "Letters, receipts, contracts, photos, search", LineIcons.Folder),
+        Section(MorePage.INTERESTS, "Interests", "What you follow, For you, spoiler guard", LineIcons.Star),
+        Section(MorePage.US, "Us", "Bucket list and date night", LineIcons.Heart),
+        Section(MorePage.HEALTH, "Health", "Health Connect sync and trends", LineIcons.Pulse),
+        Section(TRAINING, "Training", "Workout plan, running workout, history", LineIcons.Dumbbell),
+        Section(MorePage.LOCATION, "Location", "Tracking, zones, pause", LineIcons.Location),
+        Section(MorePage.CAR, "Car", "Bluetooth car, parking spot", LineIcons.Car),
+        Section(MorePage.DASHBOARD, "Dashboard", "Usage, jobs, errors, panels", LineIcons.Chart),
         // admin only, available but not pinned by default (Roles, R17)
-        Section(MorePage.SERVER, "Server", "Instances, status, restart", Icons.Default.Settings),
+        Section(MorePage.SERVER, "Server", "Instances, status, restart", LineIcons.Server),
     )
     val DEFAULT_PINNED = listOf(JARVIS, TODAY, HOME, MONEY)
 
@@ -226,12 +208,12 @@ fun CustomizeTabsScreen(store: SectionStore, avail: (String) -> Boolean) {
         msg?.let { Text(it, color = Jarvis.Warn, style = MaterialTheme.typography.bodySmall) }
         pinned.forEachIndexed { i, id ->
             val s = Sections.byId(id) ?: return@forEachIndexed
-            GlassCard(Modifier.fillMaxWidth(), padding = 8.dp, border = Jarvis.Border) {
+            GlassCard(Modifier.fillMaxWidth(), padding = 8.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SectionIcon(s)
                     Text(Sections.titleRes(s.id)?.let { stringResource(it) } ?: s.title, Modifier.weight(1f).padding(start = 10.dp), color = Jarvis.Text)
-                    IconButton(onClick = { store.move(id, -1, avail) }, enabled = i > 0) { Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.cust_up), tint = Jarvis.Accent) }
-                    IconButton(onClick = { store.move(id, 1, avail) }, enabled = i < pinned.lastIndex) { Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.cust_down), tint = Jarvis.Accent) }
+                    IconButton(onClick = { store.move(id, -1, avail) }, enabled = i > 0) { Icon(LineIcons.Up, stringResource(R.string.cust_up), tint = Jarvis.Accent) }
+                    IconButton(onClick = { store.move(id, 1, avail) }, enabled = i < pinned.lastIndex) { Icon(LineIcons.Down, stringResource(R.string.cust_down), tint = Jarvis.Accent) }
                     Switch(true, { store.toggle(id, avail); msg = null })
                 }
             }
@@ -251,52 +233,7 @@ fun CustomizeTabsScreen(store: SectionStore, avail: (String) -> Boolean) {
 }
 
 @Composable
-fun SectionIcon(s: Section, tint: androidx.compose.ui.graphics.Color = Jarvis.Accent) {
-    if (s.icon != null) Icon(s.icon, null, tint = tint) else GlowDot(Modifier.padding(5.dp).size(14.dp), color = tint)
+fun SectionIcon(s: Section, tint: androidx.compose.ui.graphics.Color = Jarvis.TextMuted) {
+    if (s.icon != null) Icon(s.icon, null, tint = tint) else GlowDot(Modifier.padding(5.dp).size(14.dp)) // Jarvis himself: always his colour
 }
 
-
-/** Wallet glyph (not in the core icon set). */
-val WalletIcon: ImageVector by lazy {
-    materialIcon("Wallet") {
-        materialPath {
-            moveTo(21f, 18f); verticalLineToRelative(1f)
-            curveToRelative(0f, 1.1f, -0.9f, 2f, -2f, 2f); horizontalLineTo(5f)
-            curveToRelative(-1.11f, 0f, -2f, -0.9f, -2f, -2f); verticalLineTo(5f)
-            curveToRelative(0f, -1.1f, 0.89f, -2f, 2f, -2f); horizontalLineToRelative(14f)
-            curveToRelative(1.1f, 0f, 2f, 0.9f, 2f, 2f); verticalLineToRelative(1f); horizontalLineToRelative(-9f)
-            curveToRelative(-1.11f, 0f, -2f, 0.9f, -2f, 2f); verticalLineToRelative(8f)
-            curveToRelative(0f, 1.1f, 0.89f, 2f, 2f, 2f); horizontalLineToRelative(9f); close()
-            moveTo(12f, 16f); horizontalLineToRelative(10f); verticalLineTo(8f); horizontalLineTo(12f); verticalLineToRelative(8f); close()
-            moveTo(16f, 13.5f)
-            curveToRelative(-0.83f, 0f, -1.5f, -0.67f, -1.5f, -1.5f); reflectiveCurveToRelative(0.67f, -1.5f, 1.5f, -1.5f)
-            reflectiveCurveToRelative(1.5f, 0.67f, 1.5f, 1.5f); reflectiveCurveToRelative(-0.67f, 1.5f, -1.5f, 1.5f); close()
-        }
-    }
-}
-
-/** Folder glyph (not in the core icon set). */
-val FolderIcon: ImageVector by lazy {
-    materialIcon("Folder") {
-        materialPath {
-            moveTo(10f, 4f); horizontalLineTo(4f)
-            curveToRelative(-1.1f, 0f, -1.99f, 0.9f, -1.99f, 2f); lineTo(2f, 18f)
-            curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f); horizontalLineToRelative(16f)
-            curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2f); verticalLineTo(8f)
-            curveToRelative(0f, -1.1f, -0.9f, -2f, -2f, -2f); horizontalLineToRelative(-8f); close()
-        }
-    }
-}
-
-/** Dumbbell glyph (not in the core icon set). */
-val DumbbellIcon: ImageVector by lazy {
-    materialIcon("Dumbbell") {
-        materialPath {
-            moveTo(20.57f, 14.86f); lineTo(22f, 13.43f); lineTo(20.57f, 12f); lineTo(17f, 15.57f); lineTo(8.43f, 7f); lineTo(12f, 3.43f)
-            lineTo(10.57f, 2f); lineTo(9.14f, 3.43f); lineTo(7.71f, 2f); lineTo(5.57f, 4.14f); lineTo(4.14f, 2.71f); lineTo(2.71f, 4.14f)
-            lineTo(4.14f, 5.57f); lineTo(2f, 7.71f); lineTo(3.43f, 9.14f); lineTo(2f, 10.57f); lineTo(3.43f, 12f); lineTo(7f, 8.43f)
-            lineTo(15.57f, 17f); lineTo(12f, 20.57f); lineTo(13.43f, 22f); lineTo(14.86f, 20.57f); lineTo(16.29f, 22f); lineTo(18.43f, 19.86f)
-            lineTo(19.86f, 21.29f); lineTo(21.29f, 19.86f); lineTo(19.86f, 18.43f); lineTo(22f, 16.29f); close()
-        }
-    }
-}

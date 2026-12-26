@@ -9,14 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Card
+import io.github.jarvis.companion.ui.kit.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,8 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
@@ -40,6 +32,11 @@ import androidx.compose.ui.unit.dp
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.PresenceInfo
 import io.github.jarvis.companion.data.UsParse
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.Button
+import io.github.jarvis.companion.ui.kit.Switch
+import io.github.jarvis.companion.ui.kit.TextField
+import io.github.jarvis.companion.ui.kit.TonalButton
 
 /** Us: private swipe deck (drag right = yes, left = no, or tap), matches, done items and date-night proposals. */
 @Composable
@@ -56,7 +53,7 @@ fun UsScreen(us: UsController, household: Boolean = false) {
         AlertDialog(
             onDismissRequest = { doneFor = null },
             title = { Text(title) },
-            text = { OutlinedTextField(note, { note = it }, singleLine = true, label = { Text(stringResource(R.string.us_done_note)) }) },
+            text = { TextField(note, { note = it }, singleLine = true, label = { Text(stringResource(R.string.us_done_note)) }) },
             confirmButton = { TextButton({ us.done(id, note.trim()); doneFor = null }) { Text(stringResource(R.string.us_done)) } },
             dismissButton = { TextButton({ doneFor = null }) { Text(stringResource(R.string.cancel)) } },
         )
@@ -72,7 +69,7 @@ fun UsScreen(us: UsController, household: Boolean = false) {
         if (household) item(key = "who-sees") { TextButton({ whoSees = true }) { Text(stringResource(R.string.wsw_title)) } }
         item {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                OutlinedTextField(draft, { draft = it }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.us_add_hint)) })
+                TextField(draft, { draft = it }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.us_add_hint)) })
                 TextButton(onClick = { if (draft.isNotBlank()) { us.add(draft, "try"); draft = "" } }) { Text(stringResource(R.string.us_add)) }
             }
         }
@@ -84,9 +81,9 @@ fun UsScreen(us: UsController, household: Boolean = false) {
             item(key = "deck-${top.id}") {
                 var dx by remember { mutableFloatStateOf(0f) }
                 val progress = UsParse.dragProgress(dx / LocalDensity.current.density)
-                val tint = if (progress > 0f) Color(0xFF2E9E5B).copy(alpha = 0.35f * progress) else Color(0xFFD14B4B).copy(alpha = 0.35f * -progress)
+                val tint = if (progress > 0f) Jarvis.Ok.copy(alpha = 0.35f * progress) else Jarvis.Error.copy(alpha = 0.35f * -progress)
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = tint.compositeOver(MaterialTheme.colorScheme.surfaceVariant)),
+                    tint = tint,
                     modifier = Modifier.fillMaxWidth().graphicsLayer { translationX = dx; rotationZ = progress * 6f }.pointerInput(top.id) {
                         detectHorizontalDragGestures(
                             onDragEnd = { UsParse.swipeVote(dx / density)?.let { us.swipe(top.id, it) }; dx = 0f },
@@ -100,8 +97,8 @@ fun UsScreen(us: UsController, household: Boolean = false) {
                         if (progress != 0f) Text(stringResource(if (progress > 0f) R.string.us_yes else R.string.us_no), style = MaterialTheme.typography.titleMedium)
                         Text(stringResource(R.string.us_private_note), style = MaterialTheme.typography.bodySmall)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton({ us.swipe(top.id, "no") }) { Text(stringResource(R.string.us_no)) }
-                            OutlinedButton({ us.swipe(top.id, "maybe") }) { Text(stringResource(R.string.us_maybe)) }
+                            TonalButton({ us.swipe(top.id, "no") }) { Text(stringResource(R.string.us_no)) }
+                            TonalButton({ us.swipe(top.id, "maybe") }) { Text(stringResource(R.string.us_maybe)) }
                             Button({ us.swipe(top.id, "yes") }) { Text(stringResource(R.string.us_yes)) }
                         }
                     }
@@ -127,7 +124,7 @@ fun UsScreen(us: UsController, household: Boolean = false) {
                     if (p.hints.isNotEmpty()) Text(p.hints.joinToString("; "), style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button({ us.ask(i + 1, false) }) { Text(stringResource(R.string.us_ask_partner)) }
-                        OutlinedButton({ us.ask(i + 1, true) }) { Text(stringResource(R.string.us_surprise)) }
+                        TonalButton({ us.ask(i + 1, true) }) { Text(stringResource(R.string.us_surprise)) }
                     }
                 }
             }

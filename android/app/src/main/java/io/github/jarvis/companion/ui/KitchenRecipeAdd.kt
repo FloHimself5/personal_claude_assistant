@@ -16,16 +16,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -61,6 +56,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
+import io.github.jarvis.companion.ui.kit.TextField
 
 enum class AddStep { Closed, Choose, Link, Photo, Text, Manual, Working, Review }
 
@@ -231,7 +230,7 @@ fun RecipeAddSheet(c: RecipeAddController) {
     LaunchedEffect(ui.toast) { ui.toast?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show(); c.toastShown() } }
     if (ui.step == AddStep.Closed) return
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = c::close, sheetState = sheet, containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = c::close, sheetState = sheet) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             MonoLabel(stringResource(if (ui.step == AddStep.Review) R.string.ui_recipe_review else R.string.ui_recipe_add))
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -254,7 +253,6 @@ fun RecipeAddSheet(c: RecipeAddController) {
     if (ui.askDuplicate && d?.duplicate != null) {
         AlertDialog(
             onDismissRequest = c::dismissDuplicate,
-            containerColor = Jarvis.Panel,
             text = { Text(stringResource(R.string.ui_recipe_dup_ask, d.duplicate.title)) },
             confirmButton = { TextButton(onClick = { c.dismissDuplicate(); c.save(update = true) }) { Text(stringResource(R.string.ui_recipe_update)) } },
             dismissButton = {
@@ -287,7 +285,7 @@ private fun ChoosePage(c: RecipeAddController) {
 @Composable
 private fun LinkPage(ui: RecipeAddUi, c: RecipeAddController) {
     var url by rememberSaveable { mutableStateOf(ui.link) }
-    OutlinedTextField(
+    TextField(
         url, { url = it }, Modifier.fillMaxWidth(),
         label = { Text(stringResource(R.string.ui_recipe_url)) },
         singleLine = true,
@@ -304,7 +302,7 @@ private fun LinkPage(ui: RecipeAddUi, c: RecipeAddController) {
 @Composable
 private fun TextPage(c: RecipeAddController) {
     var text by rememberSaveable { mutableStateOf("") }
-    OutlinedTextField(
+    TextField(
         text, { text = it }, Modifier.fillMaxWidth().heightIn(max = 320.dp),
         label = { Text(stringResource(R.string.ui_recipe_text_hint)) },
         minLines = 5,
@@ -376,20 +374,20 @@ private fun ManualPage(c: RecipeAddController) {
         preview = if (lines.isEmpty()) emptyList() else c.parseLines(lines)
     }
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item { OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_recipe_title)) }, singleLine = true) }
+        item { TextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_recipe_title)) }, singleLine = true) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(servings, { servings = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_recipe_servings)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                OutlinedTextField(time, { time = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_recipe_time)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                TextField(servings, { servings = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_recipe_servings)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                TextField(time, { time = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_recipe_time)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
             }
         }
-        item { OutlinedTextField(tags, { tags = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_recipe_tags)) }, singleLine = true) }
-        item { OutlinedTextField(ings, { ings = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_recipe_ingredients_hint)) }, minLines = 4) }
+        item { TextField(tags, { tags = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_recipe_tags)) }, singleLine = true) }
+        item { TextField(ings, { ings = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_recipe_ingredients_hint)) }, minLines = 4) }
         if (preview.isNotEmpty()) {
             item { MonoLabel(stringResource(R.string.ui_recipe_preview)) }
             items(preview) { l -> LinePreview(l) }
         }
-        item { OutlinedTextField(steps, { steps = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_recipe_steps_hint)) }, minLines = 3) }
+        item { TextField(steps, { steps = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_recipe_steps_hint)) }, minLines = 3) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 16.dp)) {
                 Pill(stringResource(R.string.ui_recipe_next), strong = true, enabled = title.isNotBlank() && ings.isNotBlank()) {
@@ -418,15 +416,15 @@ private fun ReviewPage(ui: RecipeAddUi, d: RecipeDraft, c: RecipeAddController) 
         d.duplicate?.let { dup ->
             item { Text(stringResource(R.string.ui_recipe_dup, dup.title), color = Jarvis.Warn, style = MaterialTheme.typography.bodySmall) }
         }
-        item { OutlinedTextField(d.title, { v -> c.edit { it.copy(title = v) } }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_recipe_title)) }, singleLine = true) }
+        item { TextField(d.title, { v -> c.edit { it.copy(title = v) } }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_recipe_title)) }, singleLine = true) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(d.servings.toString(), { v -> v.filter(Char::isDigit).take(2).toIntOrNull()?.let { n -> c.edit { it.copy(servings = n.coerceIn(1, 99)) } } }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_recipe_servings)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                OutlinedTextField(d.timeMin?.toString().orEmpty(), { v -> c.edit { it.copy(timeMin = v.filter(Char::isDigit).take(4).toIntOrNull()) } }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_recipe_time)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                TextField(d.servings.toString(), { v -> v.filter(Char::isDigit).take(2).toIntOrNull()?.let { n -> c.edit { it.copy(servings = n.coerceIn(1, 99)) } } }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_recipe_servings)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                TextField(d.timeMin?.toString().orEmpty(), { v -> c.edit { it.copy(timeMin = v.filter(Char::isDigit).take(4).toIntOrNull()) } }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_recipe_time)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
             }
         }
         item {
-            OutlinedTextField(
+            TextField(
                 d.tags.joinToString(", "),
                 { v -> c.edit { it.copy(tags = v.split(',').map(String::trim).filter(String::isNotEmpty)) } },
                 Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_recipe_tags)) }, singleLine = true,
@@ -442,7 +440,7 @@ private fun ReviewPage(ui: RecipeAddUi, d: RecipeDraft, c: RecipeAddController) 
         itemsIndexed(d.lines) { i, l -> LineRow(i, l, c) }
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(newLine, { newLine = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_recipe_add_line)) }, singleLine = true)
+                TextField(newLine, { newLine = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_recipe_add_line)) }, singleLine = true)
                 Pill("+", enabled = newLine.isNotBlank()) {
                     val l = RecipeDraftLogic.retyped(DraftLine("", "", null, "", null, false, null, false), newLine)
                     c.edit { it.copy(lines = it.lines + l) }
@@ -454,8 +452,8 @@ private fun ReviewPage(ui: RecipeAddUi, d: RecipeDraft, c: RecipeAddController) 
         item { MonoLabel(stringResource(R.string.ui_steps), Modifier.padding(top = 6.dp)) }
         itemsIndexed(d.steps) { i, s ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(s, { v -> c.edit { it.copy(steps = it.steps.mapIndexed { j, x -> if (j == i) v else x }) } }, Modifier.weight(1f), label = { Text("${i + 1}") })
-                IconButton(onClick = { c.edit { it.copy(steps = it.steps.filterIndexed { j, _ -> j != i }) } }) { Icon(Icons.Default.Close, stringResource(R.string.ui_remove), tint = Jarvis.TextMuted) }
+                TextField(s, { v -> c.edit { it.copy(steps = it.steps.mapIndexed { j, x -> if (j == i) v else x }) } }, Modifier.weight(1f), label = { Text("${i + 1}") })
+                IconButton(onClick = { c.edit { it.copy(steps = it.steps.filterIndexed { j, _ -> j != i }) } }) { Icon(LineIcons.Close, stringResource(R.string.ui_remove), tint = Jarvis.TextMuted) }
             }
         }
         item { TextButton(onClick = { c.edit { it.copy(steps = it.steps + "") } }) { Text(stringResource(R.string.ui_recipe_add_step)) } }
@@ -492,7 +490,7 @@ private fun LineRow(i: Int, l: DraftLine, c: RecipeAddController) {
             }
             TextButton(onClick = { c.pickFor(i) }) { Text(stringResource(R.string.ui_recipe_change)) }
             IconButton(onClick = { c.edit { it.copy(lines = it.lines.filterIndexed { j, _ -> j != i }) } }) {
-                Icon(Icons.Default.Close, stringResource(R.string.ui_remove), tint = Jarvis.TextMuted)
+                Icon(LineIcons.Close, stringResource(R.string.ui_remove), tint = Jarvis.TextMuted)
             }
         }
     }
@@ -506,16 +504,15 @@ private fun ProductPicker(ui: RecipeAddUi, i: Int, c: RecipeAddController) {
     LaunchedEffect(q) { delay(300); c.search(q) }
     AlertDialog(
         onDismissRequest = { c.pickFor(null) },
-        containerColor = Jarvis.Panel,
         title = { Text(stringResource(R.string.ui_recipe_pick)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 // Retype the whole line ("200g Mehl"): the server splits and re-matches it.
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(text, { text = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_recipe_line)) }, singleLine = true)
+                    TextField(text, { text = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_recipe_line)) }, singleLine = true)
                     TextButton(onClick = { c.editLine(i) { RecipeDraftLogic.retyped(it, text) }; c.pickFor(null); c.sync() }, enabled = text.isNotBlank()) { Text(stringResource(R.string.ui_recipe_apply)) }
                 }
-                OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_recipe_search)) }, singleLine = true)
+                TextField(q, { q = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_recipe_search)) }, singleLine = true)
                 LazyColumn(Modifier.heightIn(max = 260.dp)) {
                     items(ui.products, key = { it.id }) { p ->
                         TextButton(onClick = { c.pick(i, p) }, modifier = Modifier.fillMaxWidth()) {

@@ -12,21 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -49,6 +38,13 @@ import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.ListItem
 import io.github.jarvis.companion.data.ListSummary
 import io.github.jarvis.companion.data.ListsLogic
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.Checkbox
+import io.github.jarvis.companion.ui.kit.FloatingActionButton
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.SnackbarHost
+import io.github.jarvis.companion.ui.kit.Switch
+import io.github.jarvis.companion.ui.kit.TextField
 
 /** Lists page (More): all lists with counts, and one list with tick-off, up/down order, swipe delete, add, archive, share. */
 @Composable
@@ -84,7 +80,7 @@ private fun Overview(ui: ListsUi, lists: ListsController) {
         onClick = { creating = true },
         Modifier.align(Alignment.BottomEnd).padding(16.dp).padding(bottom = io.github.jarvis.companion.ui.front.LocalOrbSpace.current),
         containerColor = Jarvis.Accent,
-    ) { Icon(Icons.Default.Add, stringResource(R.string.lists_new)) }
+    ) { Icon(LineIcons.Add, stringResource(R.string.lists_new)) }
     }
     if (creating) NewListDialog({ creating = false }) { lists.create(it) }
 }
@@ -97,7 +93,7 @@ private fun NewListDialog(onClose: () -> Unit, onCreate: (String) -> Unit) {
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.lists_new)) },
         text = {
-            OutlinedTextField(
+            TextField(
                 text, { text = it.take(60) }, Modifier.fillMaxWidth(), singleLine = true,
                 placeholder = { Text(stringResource(R.string.lists_new_hint), color = Jarvis.TextMuted) },
             )
@@ -148,12 +144,12 @@ private fun Detail(ui: ListsUi, lists: ListsController) {
         ui.error?.let { e -> item { Text(e, color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall) } }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
+                TextField(
                     draft, { draft = it }, Modifier.weight(1f), singleLine = true,
                     placeholder = { Text(stringResource(R.string.lists_add_hint), color = Jarvis.TextMuted) },
                 )
                 IconButton(onClick = { lists.add(draft); draft = "" }, enabled = draft.isNotBlank()) {
-                    Icon(Icons.Default.Add, stringResource(R.string.lists_add), tint = Jarvis.Accent)
+                    Icon(LineIcons.Add, stringResource(R.string.lists_add), tint = Jarvis.Accent)
                 }
             }
         }
@@ -204,7 +200,7 @@ private fun ItemRow(item: ListItem, shared: Boolean, lists: ListsController, onR
     })
     SwipeToDismissBox(state, backgroundContent = {
         Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterEnd) {
-            Icon(Icons.Default.Delete, stringResource(R.string.lists_delete), tint = Jarvis.TextMuted)
+            Icon(LineIcons.Delete, stringResource(R.string.lists_delete), tint = Jarvis.TextMuted)
         }
     }) {
         GlassCard(Modifier.fillMaxWidth(), padding = 2.dp) {
@@ -221,10 +217,10 @@ private fun ItemRow(item: ListItem, shared: Boolean, lists: ListsController, onR
                     }
                 }
                 IconButton(onClick = { lists.move(item.id, -1) }) {
-                    Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.lists_move_up), tint = Jarvis.TextMuted)
+                    Icon(LineIcons.Up, stringResource(R.string.lists_move_up), tint = Jarvis.TextMuted)
                 }
                 IconButton(onClick = { lists.move(item.id, 1) }) {
-                    Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.lists_move_down), tint = Jarvis.TextMuted)
+                    Icon(LineIcons.Down, stringResource(R.string.lists_move_down), tint = Jarvis.TextMuted)
                 }
             }
         }
@@ -238,7 +234,7 @@ private fun TextDialog(title: Int, initial: String, onClose: () -> Unit, onSave:
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(stringResource(title)) },
-        text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true) },
+        text = { TextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true) },
         confirmButton = {
             TextButton(onClick = { onSave(text); onClose() }, enabled = text.isNotBlank() && text.trim() != initial) {
                 Text(stringResource(R.string.journal_save))

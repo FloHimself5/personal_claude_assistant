@@ -13,12 +13,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,6 +31,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.location.LocationController
 import io.github.jarvis.companion.location.LocationSettings
 import io.github.jarvis.companion.location.TrackMode
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.FilterChip
+import io.github.jarvis.companion.ui.kit.Switch
+import io.github.jarvis.companion.ui.kit.TonalButton
 
 private const val HOME_MAX_AGE_MS = 15 * 60_000L
 private const val HOME_MAX_ACC = 100f
@@ -162,8 +162,8 @@ fun LocationSection(vm: AppViewModel, onModeChanged: (TrackMode) -> Unit = {}) {
         },
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(enabled = fg && !loc.paused, onClick = { LocationController.sendNow(ctx) }) { Text(stringResource(R.string.ui_send_now)) }
-        OutlinedButton(enabled = loc.lastFixMs != null, onClick = { explain = Explain.HOME }) { Text(stringResource(R.string.ui_set_this_place_as_home)) }
+        TonalButton(enabled = fg && !loc.paused, onClick = { LocationController.sendNow(ctx) }) { Text(stringResource(R.string.ui_send_now)) }
+        TonalButton(enabled = loc.lastFixMs != null, onClick = { explain = Explain.HOME }) { Text(stringResource(R.string.ui_set_this_place_as_home)) }
     }
 
     when (explain) {
@@ -239,6 +239,6 @@ private fun PermissionRow(title: String, why: String, button: String, onClick: (
     ClearListItem(
         headlineContent = { Text(title) },
         supportingContent = { Text(why) },
-        trailingContent = { OutlinedButton(onClick = onClick) { Text(button) } },
+        trailingContent = { TonalButton(onClick = onClick) { Text(button) } },
     )
 }

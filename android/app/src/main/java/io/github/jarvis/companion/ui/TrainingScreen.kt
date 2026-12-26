@@ -1,12 +1,8 @@
 package io.github.jarvis.companion.ui
 
-import android.Manifest
-import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,41 +16,20 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,32 +37,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.ChartMetric
-import io.github.jarvis.companion.data.Draft
-import io.github.jarvis.companion.data.SetLine
 import io.github.jarvis.companion.data.WoBlock
 import io.github.jarvis.companion.data.WoHistory
 import io.github.jarvis.companion.data.WoSummary
 import io.github.jarvis.companion.data.WorkoutLogic
-import io.github.jarvis.companion.voice.SpeechInput
-import kotlinx.coroutines.delay
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
+import io.github.jarvis.companion.ui.kit.Switch
+import io.github.jarvis.companion.ui.kit.TextField
+import io.github.jarvis.companion.ui.kit.TonalButton
+import io.github.jarvis.companion.ui.kit.FullScreenDialog
 
-private val PR_COLOR = Color(0xFFF0A030)
+private val PR_COLOR get() = Jarvis.On
 
 @Composable
 internal fun isDe(): Boolean = AppLocale.current(LocalContext.current).startsWith("de")
@@ -158,7 +130,7 @@ fun TrainingSettingsRows(training: TrainingController) {
     val ui by training.state.collectAsStateWithLifecycle()
     Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Text(stringResource(R.string.ui_wo_unit)) }
-        listOf("kg", "lb").forEach { u -> Pill(u, Modifier.padding(start = 6.dp), strong = ui.unit == u) { training.setPrefs(unit = u) } }
+        listOf("kg", "lb").forEach { u -> Pill(u, Modifier.padding(start = 6.dp), selected = ui.unit == u) { training.setPrefs(unit = u) } }
     }
     Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -200,7 +172,7 @@ fun HcWriteRow() {
 internal fun RangePills(selected: String, onPick: (String) -> Unit) {
     val ranges = listOf("4w" to R.string.ui_wo_range_4w, "3m" to R.string.ui_wo_range_3m, "1y" to R.string.ui_wo_range_1y, "all" to R.string.ui_wo_range_all)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        ranges.forEach { (k, res) -> Pill(stringResource(res), strong = selected == k) { onPick(k) } }
+        ranges.forEach { (k, res) -> Pill(stringResource(res), selected = selected == k) { onPick(k) } }
     }
 }
 
@@ -245,7 +217,7 @@ internal fun ExercisePicker(
         .sortedBy { it.name(de) }
     Dialog(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().height(520.dp).clip(Jarvis.Card).background(Jarvis.Panel).padding(12.dp)) {
-            OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(stringResource(R.string.ui_wo_search)) })
+            TextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(stringResource(R.string.ui_wo_search)) })
             LazyColumn(Modifier.weight(1f)) {
                 items(hits, key = { it.id }) { e ->
                     ClearListItem(modifier = Modifier.clickable { onPick(e.id) }, headlineContent = { Text(e.name(de)) }, supportingContent = { Text(exerciseSubtitle(e, de), color = Jarvis.TextMuted) })
@@ -253,15 +225,15 @@ internal fun ExercisePicker(
                 if (q.isNotBlank() && hits.none { it.name(de).equals(q.trim(), ignoreCase = true) }) {
                     item {
                         ChipRow {
-                            WO_KINDS.forEach { (k, r) -> Pill(stringResource(r), strong = kind == k) { kind = k } }
+                            WO_KINDS.forEach { (k, r) -> Pill(stringResource(r), selected = kind == k) { kind = k } }
                         }
                         Text(stringResource(R.string.ui_wo_muscle), color = Jarvis.TextMuted, modifier = Modifier.padding(top = 6.dp))
                         ChipRow {
-                            WO_MUSCLES.forEach { (k, r) -> Pill(stringResource(r), strong = muscle == k) { muscle = if (muscle == k) "" else k } }
+                            WO_MUSCLES.forEach { (k, r) -> Pill(stringResource(r), selected = muscle == k) { muscle = if (muscle == k) "" else k } }
                         }
                         Text(stringResource(R.string.ui_wo_equipment), color = Jarvis.TextMuted, modifier = Modifier.padding(top = 6.dp))
                         ChipRow {
-                            WO_EQUIPMENT.forEach { (k, r) -> Pill(stringResource(r), strong = equipment == k) { equipment = if (equipment == k) "" else k } }
+                            WO_EQUIPMENT.forEach { (k, r) -> Pill(stringResource(r), selected = equipment == k) { equipment = if (equipment == k) "" else k } }
                         }
                         TextButton(onClick = { onCustom(q.trim(), kind, muscle, equipment) }) { Text(stringResource(R.string.ui_wo_custom_add, q.trim())) }
                     }
@@ -298,10 +270,10 @@ private fun exerciseSubtitle(e: io.github.jarvis.companion.data.WoExercise, de: 
 internal fun WorkoutDetailDialog(w: WoSummary, unit: String, training: TrainingController) {
     val de = isDe()
     var name by remember(w.id) { mutableStateOf(w.title) }
-    Dialog(onDismissRequest = training::closeWorkout, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    FullScreenDialog(training::closeWorkout) {
         Column(Modifier.fillMaxSize().background(Jarvis.BgBottom).padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = training::closeWorkout) { Icon(Icons.Default.Close, stringResource(R.string.ui_wo_cancel)) }
+                IconButton(onClick = training::closeWorkout) { Icon(LineIcons.Close, stringResource(R.string.ui_wo_cancel)) }
                 Column(Modifier.weight(1f)) {
                     Text(w.title.ifBlank { stringResource(R.string.ui_wo_untitled) } + " · " + w.startedAt.take(10), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.ui_wo_summary, w.minutes, androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, w.sets, w.sets), WorkoutLogic.fmtVolume(w.volume, unit)), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
@@ -310,10 +282,10 @@ internal fun WorkoutDetailDialog(w: WoSummary, unit: String, training: TrainingC
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(w.blocks, key = { it.exerciseId }) { b -> BlockCard(b, de, unit) { training.openHistory(b.exerciseId) } }
                 item {
-                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true, label = { Text(stringResource(R.string.ui_wo_template_name)) })
+                    TextField(name, { name = it }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true, label = { Text(stringResource(R.string.ui_wo_template_name)) })
                     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(onClick = { training.saveTemplate(w.id, name) }) { Text(stringResource(R.string.ui_wo_save_template)) }
-                        OutlinedButton(onClick = { training.deleteWorkout(w.id) }) { Text(stringResource(R.string.ui_wo_delete_workout)) }
+                        TonalButton(onClick = { training.saveTemplate(w.id, name) }) { Text(stringResource(R.string.ui_wo_save_template)) }
+                        TonalButton(onClick = { training.deleteWorkout(w.id) }) { Text(stringResource(R.string.ui_wo_delete_workout)) }
                     }
                 }
             }
@@ -343,15 +315,15 @@ private fun BlockCard(b: WoBlock, de: Boolean, unit: String, onChart: () -> Unit
 @Composable
 internal fun ExerciseHistoryDialog(h: WoHistory, range: String, metric: ChartMetric, unit: String, training: TrainingController) {
     val de = isDe()
-    ModalBottomSheet(onDismissRequest = training::closeHistory, containerColor = Jarvis.BgBottom) {
+    ModalBottomSheet(onDismissRequest = training::closeHistory) {
         Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).padding(horizontal = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = training::closeHistory) { Icon(Icons.Default.Close, stringResource(R.string.ui_wo_cancel)) }
+                IconButton(onClick = training::closeHistory) { Icon(LineIcons.Close, stringResource(R.string.ui_wo_cancel)) }
                 Text(h.exercise.name(de), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(ChartMetric.WEIGHT to R.string.ui_wo_metric_weight, ChartMetric.E1RM to R.string.ui_wo_metric_e1rm, ChartMetric.VOLUME to R.string.ui_wo_metric_volume, ChartMetric.REPS to R.string.ui_wo_metric_reps)
-                    .forEach { (m, r) -> Pill(stringResource(r), strong = metric == m) { training.setMetric(m) } }
+                    .forEach { (m, r) -> Pill(stringResource(r), selected = metric == m) { training.setMetric(m) } }
             }
             RangePills(range) { training.openHistory(h.exercise.id, it) }
             val data = WorkoutLogic.chart(h.points, metric, unit)

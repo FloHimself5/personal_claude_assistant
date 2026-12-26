@@ -39,14 +39,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,6 +58,10 @@ import io.github.jarvis.companion.data.KitchenFormat
 import io.github.jarvis.companion.data.RecipeDetail
 import io.github.jarvis.companion.data.RecipeSearch
 import io.github.jarvis.companion.data.RecipeSummary
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.FilterChip
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.TextField
 
 fun LazyListScope.recipesTab(ui: KitchenUi, kitchen: KitchenController, filter: RecipeFilterState) {
     item(key = "add") {
@@ -73,7 +72,7 @@ fun LazyListScope.recipesTab(ui: KitchenUi, kitchen: KitchenController, filter: 
     if (ui.drafts.isNotEmpty()) {
         item(key = "drafts") { MonoLabel(stringResource(R.string.ui_recipe_drafts)) }
         items(ui.drafts, key = { "d${it.id}" }) { d ->
-            GlassCard(Modifier.fillMaxWidth(), padding = 12.dp, border = Jarvis.Border, onClick = { kitchen.recipeAdd.openDraft(d.id) }) {
+            GlassCard(Modifier.fillMaxWidth(), padding = 12.dp, onClick = { kitchen.recipeAdd.openDraft(d.id) }) {
                 Text(d.title, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(stringResource(R.string.ui_recipe_draft_meta, d.ingredients, stringResource(originLabel(d.origin))), style = MaterialTheme.typography.bodySmall, color = Jarvis.Warn)
             }
@@ -122,10 +121,10 @@ class RecipeFilterState(query: String = "", byCookable: Boolean = false) {
 private fun RecipeSearchBar(filter: RecipeFilterState, shownCount: Int, total: Int) {
     var query by filter::query
     Column(Modifier.fillMaxWidth()) {
-        OutlinedTextField(
+        TextField(
             query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text(stringResource(R.string.ui_recipe_list_search)) },
-            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, null, tint = Jarvis.TextMuted) } },
+            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(LineIcons.Close, null, tint = Jarvis.TextMuted) } },
         )
         Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             FilterChip(!filter.byCookable, { filter.byCookable = false }, { Text(stringResource(R.string.ui_recipe_sort_az)) })
@@ -284,7 +283,7 @@ private fun ShareChip(share: Double) {
 private fun Badge(text: String, ok: Boolean) {
     val color = if (ok) Jarvis.Ok else Jarvis.TextMuted
     Text(
-        text.uppercase(),
+        text,
         Modifier.clip(Jarvis.Pill).background(color.copy(alpha = 0.15f)).padding(horizontal = 10.dp, vertical = 4.dp),
         style = Jarvis.Label,
         color = color,
@@ -296,7 +295,6 @@ fun RecipeDetailDialog(d: RecipeDetail, kitchen: KitchenController) {
     val id = d.summary.id
     AlertDialog(
         onDismissRequest = kitchen::closeRecipe,
-        containerColor = Jarvis.Panel,
         title = { Text(d.summary.title) },
         text = {
             Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {

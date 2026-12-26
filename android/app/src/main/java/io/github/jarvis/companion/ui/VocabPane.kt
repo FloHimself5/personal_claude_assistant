@@ -5,15 +5,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -27,8 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +41,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.jarvis.companion.data.VocabCard
 import io.github.jarvis.companion.data.VocabLogic
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
+import io.github.jarvis.companion.ui.kit.TextField
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import io.github.jarvis.companion.ui.kit.LineIcons
 
 private fun statusColor(status: String): Color = when (status) {
     "due" -> Jarvis.Accent
@@ -55,16 +55,7 @@ private fun statusColor(status: String): Color = when (status) {
 }
 
 @Composable
-private fun VocabChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    Box(Modifier.heightIn(min = 48.dp).clickable(onClick = onClick), Alignment.Center) {
-        Box(
-            Modifier.clip(Jarvis.Pill).background(if (selected) Jarvis.Accent.copy(alpha = 0.22f) else Color.Transparent, Jarvis.Pill)
-                .border(1.dp, if (selected) Jarvis.Accent else Jarvis.BorderSoft, Jarvis.Pill).padding(horizontal = 14.dp, vertical = 8.dp),
-        ) {
-            Text(text, color = if (selected) Jarvis.Text else Jarvis.TextMuted, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-        }
-    }
-}
+private fun VocabChip(text: String, selected: Boolean, onClick: () -> Unit) = Pill(text, selected = selected, onClick = onClick)
 
 /** The Vokabeln tab: search, status and source chips, a calm lazy list, a detail sheet and a select mode. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -87,14 +78,14 @@ fun VocabPane(ui: LearnUi, learn: LearnController, speak: (String) -> Unit, modi
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         MonoLabel("FR +")
                         VocabLogic.LANGS.forEach { (code, label) ->
-                            Pill(label, strong = base == code, enabled = ui.settings != null) {
+                            Pill(label, selected = base == code, enabled = ui.settings != null) {
                                 ui.settings?.let { learn.saveSettings(it.copy(baseLanguage = code)) }
                             }
                         }
                     }
                 }
             }
-            OutlinedTextField(
+            TextField(
                 ui.query, learn::setQuery, Modifier.fillMaxWidth(), placeholder = { Text(stringResource(R.string.ui_search)) }, singleLine = true,
                 keyboardOptions = KeyboardOptions.Default,
             )
@@ -155,7 +146,7 @@ private fun VocabRow(c: VocabCard, base: String, selected: Boolean, selecting: B
             }
         }
         if (selecting) {
-            Text(if (selected) "✓" else "○", color = if (selected) Jarvis.Accent else Jarvis.TextMuted, modifier = Modifier.padding(start = 8.dp))
+            Text(if (selected) "✓" else "○", color = if (selected) Jarvis.Text else Jarvis.TextMuted, modifier = Modifier.padding(start = 8.dp))
         } else {
             Box(Modifier.padding(start = 8.dp).size(9.dp).background(statusColor(c.status), CircleShape))
         }
@@ -166,11 +157,11 @@ private fun VocabRow(c: VocabCard, base: String, selected: Boolean, selecting: B
 @Composable
 private fun VocabSheet(c: VocabCard, base: String, speak: (String) -> Unit, close: () -> Unit, practice: () -> Unit) {
     val strs = LocalContext.current.appStrings()
-    ModalBottomSheet(onDismissRequest = close, containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = close) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(c.front, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Jarvis.Text)
-                Pill("🔊") { speak(c.front) }
+                IconButton({ speak(c.front) }) { Icon(LineIcons.Sound, stringResource(R.string.jt_speak_listen), tint = Jarvis.TextMuted) }
             }
             val order = if (base == "en") listOf("EN" to c.en, "DE" to c.de) else listOf("DE" to c.de, "EN" to c.en)
             order.forEach { (label, text) ->
@@ -182,7 +173,7 @@ private fun VocabSheet(c: VocabCard, base: String, speak: (String) -> Unit, clos
             if (c.example.isNotEmpty()) {
                 Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(c.example, Modifier.weight(1f), color = Jarvis.Text)
-                    Pill("🔊") { speak(c.example) }
+                    IconButton({ speak(c.example) }) { Icon(LineIcons.Sound, stringResource(R.string.jt_speak_listen), tint = Jarvis.TextMuted) }
                 }
             }
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

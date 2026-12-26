@@ -83,6 +83,33 @@ object OrbLogic {
         }
     }
 
+    /** Hue and saturation of the second light inside the shader's sphere ([OrbUniforms]); equals `hues` in orbgl.js. */
+    fun inner(s: OrbState, accentHue: Float): Pair<Float, Float> {
+        fun a(d: Float) = ((accentHue + d) % 360f + 360f) % 360f
+        return when (s) {
+            OrbState.IDLE -> a(16f) to .85f
+            OrbState.LISTENING -> a(-14f) to .9f
+            OrbState.RECORDING -> 322f to .8f
+            OrbState.THINKING -> a(65f) to .85f
+            OrbState.SPEAKING -> a(14f) to .9f
+            OrbState.TOOLS -> a(40f) to .85f
+            OrbState.NEEDS_YOU -> 20f to .95f
+            OrbState.OFFLINE, OrbState.CANCEL -> 204f to .14f
+        }
+    }
+
+    /** How fast the light inside the shader's sphere moves; equals `flow` in orbgl.js. */
+    fun flow(s: OrbState): Float = when (s) {
+        OrbState.IDLE, OrbState.CANCEL -> .55f
+        OrbState.LISTENING -> 1.5f
+        OrbState.RECORDING -> 1.8f
+        OrbState.THINKING -> 2.6f
+        OrbState.SPEAKING -> 1.7f
+        OrbState.TOOLS -> 1f
+        OrbState.NEEDS_YOU -> .9f
+        OrbState.OFFLINE -> .08f
+    }
+
     /** Breathing period in seconds and glow amplitude ("medium" intensity, "normal" speed). */
     fun period(s: OrbState): Float = when (s) {
         OrbState.IDLE -> 4.2f

@@ -21,8 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -52,6 +50,12 @@ import io.github.jarvis.companion.data.LearnToday
 import io.github.jarvis.companion.data.Rating
 import io.github.jarvis.companion.data.SessionPhase
 import java.util.Locale
+import io.github.jarvis.companion.ui.kit.Switch
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import io.github.jarvis.companion.ui.kit.LineIcons
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.unit.sp
 
 private val TABS = listOf(R.string.ui_tab_today, R.string.ui_tab_vocab, R.string.ui_tab_progress, R.string.ui_tab_settings)
 
@@ -90,8 +94,8 @@ fun LearnScreen(learn: LearnController, onChat: (String) -> Unit, onStartPlaceme
             ui.off -> Note(stringResource(R.string.lrn_off))
             session != null -> SessionView(session, learn, speak, onChat)
             else -> {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TABS.forEachIndexed { i, t -> Pill(stringResource(t), strong = tab == i) { tab = i } }
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TABS.forEachIndexed { i, t -> Pill(stringResource(t), selected = tab == i) { tab = i } }
                 }
                 ui.error?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
                 AsOfMarker(ui.asOf, ui.stale)
@@ -129,7 +133,7 @@ private fun GoalRing(pct: Int, label: String, modifier: Modifier = Modifier) {
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(stringResource(R.string.ui_percent, pct), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
-            Text(label, style = Jarvis.Label, color = Jarvis.TextMuted)
+            Text(label, style = Jarvis.Label.copy(fontSize = 11.sp), color = Jarvis.TextMuted)
         }
     }
 }
@@ -140,7 +144,14 @@ private fun TodayPane(t: LearnToday, learn: LearnController, onChat: (String) ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 MonoLabel(stringResource(R.string.ui_streak))
-                Text(LearnLogic.streakLine(t.streak), style = MaterialTheme.typography.headlineMedium, color = Jarvis.Text)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(LineIcons.Flame, null, Modifier.size(26.dp), tint = Jarvis.On)
+                    Text("${t.streak.current}", style = MaterialTheme.typography.headlineMedium, color = Jarvis.Text)
+                    if (t.streak.freezes > 0) {
+                        Icon(LineIcons.Snow, null, Modifier.padding(start = 6.dp).size(24.dp), tint = Jarvis.TextMuted)
+                        Text("${t.streak.freezes}", style = MaterialTheme.typography.headlineMedium, color = Jarvis.Text)
+                    }
+                }
                 Text(stringResource(R.string.ui_learn_best, t.streak.best, t.level), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
                 if (LearnLogic.streakAtRisk(t)) {
                     Pill(stringResource(R.string.learn_five_min), Modifier.padding(top = 6.dp), enabled = LearnLogic.canStart(t)) { learn.startShortSession() }
@@ -181,7 +192,7 @@ private fun SessionView(s: LearnSession, learn: LearnController, speak: (String)
                     Text(n.back, style = MaterialTheme.typography.titleMedium, color = Jarvis.TextMuted)
                     if (n.example.isNotEmpty()) Text(n.example, Modifier.padding(top = 12.dp), color = Jarvis.Text)
                     Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("🔊") { speak(n.front) }
+                        IconButton({ speak(n.front) }) { Icon(LineIcons.Sound, stringResource(R.string.jt_speak_listen), tint = Jarvis.TextMuted) }
                         // The API sends no word glosses: ask Jarvis about the word instead.
                         Pill(stringResource(R.string.shortcut_ask)) { learn.endSession(); onChat(LearnLogic.askAboutWord(n.front)) }
                     }
@@ -206,7 +217,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.ReviewCard(c: LearnCa
                     MonoLabel(stringResource(R.string.ui_tap_to_flip), Modifier.padding(top = 16.dp))
                 }
             }
-            Pill("🔊", Modifier.align(Alignment.TopEnd)) { speak(c.front) }
+            IconButton({ speak(c.front) }, Modifier.align(Alignment.TopEnd)) { Icon(LineIcons.Sound, stringResource(R.string.jt_speak_listen), tint = Jarvis.TextMuted) }
         }
     }
     if (flipped) {
@@ -299,7 +310,6 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
         Text(label, Modifier.weight(1f), color = Jarvis.Text)
         Switch(
             checked, onChange,
-            colors = SwitchDefaults.colors(checkedTrackColor = Jarvis.Accent, uncheckedTrackColor = Jarvis.SurfaceStrong),
         )
     }
 }
@@ -317,7 +327,7 @@ private fun SettingsPane(s: LearnSettings, learn: LearnController) {
         MonoLabel(stringResource(R.string.ui_french_days))
         FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             LearnLogic.DAYS.forEach { d ->
-                Pill(LearnLogic.weekday(java.time.LocalDate.of(2024, 1, LearnLogic.DAYS.indexOf(d) + 1).toString(), java.util.Locale.getDefault()), strong = d in s.frenchDays) { learn.saveSettings(s.copy(frenchDays = LearnLogic.toggle(s.frenchDays, d))) }
+                Pill(LearnLogic.weekday(java.time.LocalDate.of(2024, 1, LearnLogic.DAYS.indexOf(d) + 1).toString(), java.util.Locale.getDefault()), selected = d in s.frenchDays) { learn.saveSettings(s.copy(frenchDays = LearnLogic.toggle(s.frenchDays, d))) }
             }
         }
     }
@@ -325,7 +335,7 @@ private fun SettingsPane(s: LearnSettings, learn: LearnController) {
         SwitchRow(stringResource(R.string.lrn_streak_rescue), s.rescueSwitch) { learn.saveSettings(s.copy(rescueSwitch = it)) }
         MonoLabel(stringResource(R.string.ui_daily_goal_minutes), Modifier.padding(top = 8.dp))
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LearnLogic.GOALS.forEach { g -> Pill("$g", strong = s.dailyGoalMin == g) { learn.saveSettings(s.copy(dailyGoalMin = g)) } }
+            LearnLogic.GOALS.forEach { g -> Pill("$g", selected = s.dailyGoalMin == g) { learn.saveSettings(s.copy(dailyGoalMin = g)) } }
         }
         Text(stringResource(R.string.ui_rescue_hour_and_quizzes_pe),
             Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted,

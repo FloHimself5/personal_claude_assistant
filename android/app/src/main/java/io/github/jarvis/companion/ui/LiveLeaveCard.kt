@@ -26,6 +26,7 @@ import io.github.jarvis.companion.data.LiveRules
 import io.github.jarvis.companion.data.LiveStore
 import io.github.jarvis.companion.notify.LiveNotifier
 import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.Color
 
 /** The live leave-by shown at the top of Today, from the same data as the notification; null when none. */
 @Composable
@@ -61,7 +62,7 @@ fun LiveLeaveCard(live: LiveLeave, onRoute: () -> Unit, modifier: Modifier = Mod
     }
     val arrive = live.arriveAt?.let { stringResource(R.string.live_arrive, LiveRules.clock(it)) }.orEmpty()
     val warn = LiveRules.onTime(live) == false
-    GlassCard(modifier.fillMaxWidth(), border = if (warn) Jarvis.Warn else Jarvis.Border) {
+    GlassCard(modifier.fillMaxWidth(), tone = if (warn) Jarvis.Warn else Color.Unspecified) {
         MonoLabel(stringResource(R.string.live_in, LiveRules.minutesLeft(live, now)), color = if (warn) Jarvis.Warn else Jarvis.Accent)
         Text(headline, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
         val sub = listOf(status, arrive).filter { it.isNotEmpty() }.joinToString(" · ")

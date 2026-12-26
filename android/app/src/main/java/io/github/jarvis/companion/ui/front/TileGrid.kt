@@ -6,16 +6,13 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -25,11 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,8 +42,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -56,7 +49,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -69,15 +61,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.ui.ClearListItem
 import io.github.jarvis.companion.ui.Jarvis
 import io.github.jarvis.companion.ui.LocalReducedMotion
-import io.github.jarvis.companion.ui.MorePage
 import io.github.jarvis.companion.ui.Sections
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.LineIcons
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
 
 /** The tiles on screen and their arranging mode. [bounds]: where each tile lies (a section grows out of its tile). */
 @Stable
@@ -115,7 +109,7 @@ internal fun TileGrid(board: TileBoard, plan: FrontPlan, onOpen: (String) -> Uni
             }
             key(Sections.JARVIS) {
                 TileBox(Sections.JARVIS, board, plan, TileTap { onOpen(Sections.JARVIS) }, tileTitle(Sections.JARVIS) + ", " + stringResource(R.string.front_chat_sub)) {
-                    TileLabel(tileTitle(Sections.JARVIS), plan)
+                    TileLabel(tileTitle(Sections.JARVIS), plan, LineIcons.Chat)
                     val style = frontText(if (plan.step == FrontStep.TINY) 15f else 16.5f).copy(color = Front.Text)
                     BasicText(stringResource(R.string.front_chat_sub), style = style, maxLines = if (plan.scroll) 2 else 1, overflow = TextOverflow.Ellipsis, autoSize = shrink(style, plan))
                 }
@@ -125,7 +119,7 @@ internal fun TileGrid(board: TileBoard, plan: FrontPlan, onOpen: (String) -> Uni
                 TileBox(Sections.MORE, board, plan, TileTap { if (canAdd) change = "" else onOpen(Sections.MORE) }, label) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(label, Modifier.weight(1f), style = frontText(if (plan.step == FrontStep.TINY) 15f else 16.5f), color = Front.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (!canAdd) NineDots()
+                        if (!canAdd) Icon(LineIcons.Apps, null, tint = Front.Muted)
                     }
                 }
             }
@@ -199,12 +193,11 @@ private fun DataTile(id: String, board: TileBoard, plan: FrontPlan, wide: Boolea
         }
     }
     TileBox(id, board, plan, tap, spoken, dragging, lit = face.lit, actions = actions, lifted = drag?.minus(grab)) {
-        TileLabel(title, plan)
+        TileLabel(title, plan, Sections.byId(id)?.icon, face.lit)
         if (wide && face.lines.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(if (tiny) 0.dp else 3.dp)) { Figure(face, plan) }
-            val edge = Front.Edge
             Column(
-                Modifier.weight(1.35f).drawBehind { drawRect(edge, size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height)) }.padding(start = 18.dp),
+                Modifier.weight(1.35f),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 face.lines.forEach { Text(it, style = frontText(if (tiny) 15f else 16.5f), color = Front.Text, maxLines = if (plan.scroll) 2 else 1, overflow = TextOverflow.Ellipsis) }
@@ -230,16 +223,18 @@ private fun Figure(face: TileFace, plan: FrontPlan) {
     )
 }
 
+/** Icon and name; the icon is amber while something in the tile is on. */
 @Composable
-private fun TileLabel(text: String, plan: FrontPlan) = Text(
-    text.uppercase(LocalConfiguration.current.locales[0]), style = frontText(if (plan.step == FrontStep.TINY) 12f else 13f, FontWeight.SemiBold).copy(letterSpacing = .07.em),
-    color = Front.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-)
+private fun TileLabel(text: String, plan: FrontPlan, icon: ImageVector? = null, lit: Boolean = false) =
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        if (icon != null) Icon(icon, null, Modifier.size(if (plan.step == FrontStep.TINY) 15.dp else 17.dp), tint = if (lit) Jarvis.On else Front.Muted)
+        Text(text, style = frontText(if (plan.step == FrontStep.TINY) 13f else 14f), color = Front.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 
 /** Tap and long press of a tile; the press itself is drawn by [TileBox] (the tile sinks a little, no ripple). */
 private class TileTap(val label: String? = null, val onLong: (() -> Unit)? = null, val onClick: () -> Unit)
 
-/** The tile's body: rounded, softly shaded, an accent edge when something is on; one stop for TalkBack. */
+/** The tile's body: one quiet rounded surface like the kiosk's; one stop for TalkBack. */
 @Composable
 private fun TileBox(
     id: String,
@@ -261,8 +256,7 @@ private fun TileBox(
     val wiggle = if (arranging && !reduced && lifted == null) rememberInfiniteTransition(label = "wiggle").animateFloat(
         -.5f, .5f, infiniteRepeatable(tween(360), RepeatMode.Reverse), label = "wiggle",
     ).value * (if (board.tiles.indexOf(id) % 2 == 0) 1 else -1) else 0f
-    val shape = RoundedCornerShape(24.dp)
-    val edge = if (lit || lifted != null) Jarvis.Accent.copy(alpha = .75f) else Front.Edge
+    val shape = Jarvis.Card
     val dash = Jarvis.Accent.copy(alpha = .6f)
     Column(
         Modifier
@@ -275,8 +269,7 @@ private fun TileBox(
                 if (lifted != null) board.bounds[id]?.let { translationX = lifted.x - it.left; translationY = lifted.y - it.top }
             }
             .clip(shape)
-            .background(Brush.linearGradient(listOf(Front.High, Front.Low)), shape)
-            .border(2.dp, edge, shape)
+            .background(if (lifted != null) Front.High else Front.Low, shape)
             .then(if (arranging && lifted == null) Modifier.drawBehind {
                 val inset = 7.dp.toPx()
                 drawRoundRect(
@@ -296,22 +289,12 @@ private fun TileBox(
     ) { Column(Modifier.clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(if (plan.step == FrontStep.TINY) 0.dp else 3.dp)) { content() } }
 }
 
-@Composable
-private fun NineDots() {
-    val c = Jarvis.Accent
-    Canvas(Modifier.size(28.dp)) {
-        val r = size.width * 2.6f / 24
-        for (x in 0..2) for (y in 0..2) drawCircle(c, r, Offset(size.width * (5 + 7 * x) / 24, size.width * (5 + 7 * y) / 24))
-    }
-}
-
 /** What a tile shows and where it stands: move it, swap its section, remove it; [id] null adds a new tile. */
 @Composable
 private fun TileDialog(id: String?, board: TileBoard, onClose: () -> Unit) {
     fun apply(next: List<String>) { board.save(next); onClose() }
     AlertDialog(
         onDismissRequest = onClose,
-        containerColor = Jarvis.Panel,
         title = { Text(if (id == null) stringResource(R.string.front_edit_add) else tileTitle(id)) },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {

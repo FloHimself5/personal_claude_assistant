@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,6 +26,8 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import io.github.jarvis.companion.data.KitchenFormat
 import io.github.jarvis.companion.data.PurchaseItem
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
+import io.github.jarvis.companion.ui.kit.TextField
 
 /**
  * Google's Play-services code scanner (own UI, no camera permission). Returns a launcher; each hit goes to
@@ -55,7 +55,7 @@ private fun startScan(ctx: Context, onCode: (String) -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScanConfirmSheet(c: ScanCandidate, kitchen: KitchenController, scanNext: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = kitchen::skipCandidate, containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = kitchen::skipCandidate) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MonoLabel(stringResource(R.string.ui_barcode, c.barcode))
             if (c.looking) {
@@ -79,11 +79,11 @@ fun ScanConfirmSheet(c: ScanCandidate, kitchen: KitchenController, scanNext: () 
                 else -> stringResource(R.string.kt_lookup_failed)
             }
             Text(info, style = MaterialTheme.typography.bodySmall, color = if (hit?.found == true) Jarvis.TextMuted else Jarvis.Warn)
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_name)) }, singleLine = true)
+            TextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_name)) }, singleLine = true)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val qtyHint = if (hit?.packQty != null) stringResource(R.string.kt_packs) else stringResource(R.string.ui_qty)
-                OutlinedTextField(qty, { qty = it }, Modifier.weight(1f), label = { Text(qtyHint) }, singleLine = true)
-                OutlinedTextField(unit, { unit = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_unit_optional)) }, singleLine = true)
+                TextField(qty, { qty = it }, Modifier.weight(1f), label = { Text(qtyHint) }, singleLine = true)
+                TextField(unit, { unit = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_unit_optional)) }, singleLine = true)
             }
             val item = { PurchaseItem(name.trim(), c.barcode, KitchenFormat.parseQty(qty), unit.ifBlank { null }) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 16.dp)) {
