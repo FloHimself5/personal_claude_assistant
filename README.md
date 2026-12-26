@@ -60,7 +60,8 @@ plain code. The model is called when language is actually needed, and every call
   local fact store with a `recall` tool, topic files and a short profile.
 - **Money and learning.** Shared expenses with receipt photos (confirm card first), a monthly report and stats
   page; French learning with a vocabulary list and widget.
-- **Maps, appearance, driving mode.** Route cards with a map preview, map styles, accent colours and theme mode;
+- **Maps, appearance, driving mode.** Route cards with a map preview, map styles, an always dark look like the kiosk's
+  (or like the phone), accent colours;
   a Drive screen and short answers while the car Bluetooth is connected.
 - **Lidl Plus sync (unofficial, off by default).** Receipts become stock items and expense cards; it can break and
   may conflict with Lidl's terms ([docs/lidl.md](docs/lidl.md)).
@@ -388,7 +389,7 @@ See also [PRIVACY.md](PRIVACY.md).
 | Sensors | Location sharing with geofences, car Bluetooth events for parking, Health Connect sync |
 | Connections | Calendar, contacts, music, home, Hue, mail and health linked from the phone; disconnect deletes the data |
 | Apps and Inbox | Six spaces (Household, Papers, Us, Me, On the go, Jarvis), search, one Settings page, one Inbox of everything waiting for you |
-| Maps and look | Route-card map preview, map styles, accent colours, theme mode, English and German |
+| Maps and look | Route-card map preview, map styles, always dark or like the phone, accent colours, English and German |
 | Driving mode | Drive screen on car Bluetooth, short answers, held notices, live leave-by notification |
 
 **Home and environment**

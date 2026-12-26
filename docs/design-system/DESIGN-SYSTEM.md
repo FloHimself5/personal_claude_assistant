@@ -1,6 +1,6 @@
 # Jarvis design system
 
-Status: **confirmed** for the kiosk (approved 2026-12-25); the phone app follows section by section. Values live in
+Status: **confirmed** for the kiosk (approved 2026-12-25); the phone app has its basics, icons and orb, sections follow. Values live in
 `tokens.json`; `tokens.css` is generated (`uv run python scripts/design_tokens.py write`, `check` verifies sync, `contrast`
 prints every pair). The kiosk's `style.css` repeats the colours; a test keeps them equal. Live samples: `styleguide.html`.
 Android/admin mapping: `MAPPING.md`.
@@ -54,8 +54,9 @@ Android/admin mapping: `MAPPING.md`.
 
 Names equal the Android `OrbState`: idle, listening, recording, cancel, thinking, speaking, tools, needs_you, offline.
 Hues: accent at rest, violet joins while thinking, red while recording, amber for needs_you, grey offline. One dot orbits at
-rest, three while thinking, one per running helper. The kiosk draws it with WebGL (`orbgl.js`), with the app's canvas orb
-(`orb.js`, a port of `ui/Orb*.kt`) as fallback.
+rest, three while thinking, one per running helper. The kiosk draws it with WebGL (`orbgl.js`), the app with the same shader in
+AGSL (`ui/OrbShader.kt`); fallback on both is the canvas orb
+(`ui/Orb.kt`, ported to `orb.js`).
 
 ## Motion rules
 

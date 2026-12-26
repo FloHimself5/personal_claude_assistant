@@ -171,7 +171,7 @@ level), `ui/OrbMorph.kt` (OKLab colours, per-state pose, the critically damped s
 breathing/moon/spin clocks, level follower 60 ms attack / 250 ms release) and `ui/Orb.kt` (`OrbPainter`,
 `drawOrb`, `orbits`: same gradient stops, radii, the `unit()` rule with S150, dashes, trails, `FROZEN_LEVEL`
 under reduced motion). Same constants; the parameters live in `Float32Array`s. **A change in any `Orb*.kt`
-must be mirrored in `orb.js`**, and the app's `OrbMorphTest`/`OrbLogicTest` are ported in
+must be mirrored in `orb.js`** (`ui/OrbShader.kt`, `OrbLogic.inner` and `OrbLogic.flow` are the twins of `orbgl.js`), and the app's `OrbMorphTest`/`OrbLogicTest` are ported in
 `tests/js/orb_test.js` (run by `tests/test_kiosk_orb.py` when `node` is installed).
 
 API: `JarvisOrb.create(canvas, {diameter, dark: true, hue: 197, reducedMotion})` returns
