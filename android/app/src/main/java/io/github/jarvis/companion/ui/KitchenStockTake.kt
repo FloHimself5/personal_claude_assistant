@@ -13,13 +13,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,6 +45,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import io.github.jarvis.companion.ui.kit.Checkbox
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
+import io.github.jarvis.companion.ui.kit.Switch
+import io.github.jarvis.companion.ui.kit.TextField
 
 enum class StockStep { Closed, Setup, Analyzing, Review, Applying, Done }
 
@@ -126,7 +126,7 @@ fun StockTakeSheet(c: StockTakeController) {
     val ctx = LocalContext.current
     LaunchedEffect(ui.toast) { ui.toast?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show(); c.toastShown() } }
     if (ui.step == StockStep.Closed) return
-    ModalBottomSheet(onDismissRequest = c::close, containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = c::close) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             MonoLabel(stringResource(R.string.ui_stocktake_title))
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -176,7 +176,7 @@ private fun SetupPage(ui: StockTakeUi, c: StockTakeController) {
     Text(stringResource(R.string.ui_stocktake_where), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         StockTakeLogic.LOCATIONS.forEach { l ->
-            Pill(stringResource(locationLabel(l)), strong = ui.location == l) { c.pick(l) }
+            Pill(stringResource(locationLabel(l)), selected = ui.location == l) { c.pick(l) }
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -189,7 +189,7 @@ private fun SetupPage(ui: StockTakeUi, c: StockTakeController) {
         }
         if (photos.isNotEmpty()) Text(stringResource(R.string.ui_stocktake_photos, photos.size), color = Jarvis.TextMuted)
     }
-    OutlinedTextField(
+    TextField(
         text, { text = it }, Modifier.fillMaxWidth(),
         label = { Text(stringResource(R.string.ui_stocktake_text_hint)) },
         minLines = 2,

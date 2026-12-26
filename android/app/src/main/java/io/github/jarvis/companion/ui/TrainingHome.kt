@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +28,8 @@ import io.github.jarvis.companion.data.TrainingHomeLogic
 import io.github.jarvis.companion.data.WoTemplate
 import io.github.jarvis.companion.data.WorkoutLogic
 import kotlinx.coroutines.delay
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.Button
 
 /** The Training section: Today | Plan | History. Its own pinnable section; Health keeps a shortcut. */
 @Composable
@@ -38,7 +38,7 @@ fun TrainingScreen(training: TrainingController) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var showActive by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { training.refresh() }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) { // the page brings the side margins
         SegmentedControl(listOf(stringResource(R.string.ui_tr_tab_today), stringResource(R.string.ui_tr_tab_plan), stringResource(R.string.ui_tr_tab_history)), tab) { tab = it }
         AsOfMarker(ui.asOf, ui.stale, Modifier.padding(horizontal = 0.dp))
         when (tab) {
@@ -95,7 +95,7 @@ private fun TrainingToday(training: TrainingController, onStarted: () -> Unit, o
             else stringResource(R.string.ui_wo_week, pluralStringResource(R.plurals.ui_wo_sessions, w.sessions, w.sessions), pluralStringResource(R.plurals.ui_wo_sets, w.sets, w.sets), WorkoutLogic.fmtVolume(w.volume, unit)),
             Modifier.padding(top = 12.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall,
         )
-        w?.prs.orEmpty().forEach { Text("◆ $it", Modifier.padding(top = 2.dp), color = androidx.compose.ui.graphics.Color(0xFFF0A030), style = MaterialTheme.typography.bodySmall) }
+        w?.prs.orEmpty().forEach { Text("◆ $it", Modifier.padding(top = 2.dp), color = Jarvis.On, style = MaterialTheme.typography.bodySmall) }
     }
     ui.snack?.let { s ->
         Text(s.message, color = Jarvis.Accent, style = MaterialTheme.typography.bodySmall)

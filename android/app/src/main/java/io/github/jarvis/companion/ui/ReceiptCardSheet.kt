@@ -10,7 +10,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -20,12 +19,13 @@ import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.MoneyFormat
 import io.github.jarvis.companion.data.ReceiptCardData
 import io.github.jarvis.companion.data.ReceiptCardLogic
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
 
 /** A synced shop receipt as a card: store and date, item rows (qty, price), divider, total. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReceiptCardSheet(r: ReceiptCardData, close: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = close, containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = close) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp)) {
             GlassCard(Modifier.fillMaxWidth().padding(bottom = 32.dp)) {
                 Text(r.store, style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)

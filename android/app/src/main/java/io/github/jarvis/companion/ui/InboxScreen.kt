@@ -8,12 +8,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
@@ -40,6 +38,9 @@ import io.github.jarvis.companion.data.AnswerProblem
 import io.github.jarvis.companion.data.InboxChoice
 import io.github.jarvis.companion.data.InboxItem
 import io.github.jarvis.companion.data.InboxLogic
+import androidx.compose.ui.graphics.Color
+import io.github.jarvis.companion.ui.kit.DropdownMenu
+import io.github.jarvis.companion.ui.kit.SnackbarHost
 
 /**
  * The action inbox: every open decision with its own buttons; "Nothing waiting" when it is empty.
@@ -171,7 +172,7 @@ internal fun InboxCard(item: InboxItem, inbox: InboxController, onOpen: (String)
         }
     }) {
         Box {
-            GlassCard(Modifier.fillMaxWidth(), padding = 14.dp, onClick = target?.let { t -> { onOpen(t) } }, onLongClick = { menu = true }, border = if (focused) Jarvis.Accent else Jarvis.BorderSoft) {
+            GlassCard(Modifier.fillMaxWidth(), padding = 14.dp, onClick = target?.let { t -> { onOpen(t) } }, onLongClick = { menu = true }, tone = if (focused) Jarvis.Accent else Color.Unspecified) {
                 MonoLabel(stringResource(InboxLogic.kindRes(item.kind)))
                 Text(item.title, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
                 if (item.body.isNotBlank()) Text(item.body, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, maxLines = InboxLogic.bodyLines(item))
@@ -213,7 +214,7 @@ private fun AnswerRow(item: InboxItem, inbox: InboxController, busy: Boolean) {
         "text" -> {
             var text by rememberSaveable(item.id) { mutableStateOf("") }
             androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                androidx.compose.material3.OutlinedTextField(
+                io.github.jarvis.companion.ui.kit.TextField(
                     text, { text = it }, Modifier.weight(1f), singleLine = true, enabled = !busy,
                     placeholder = { Text(stringResource(R.string.inbox_answer_hint)) },
                 )

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.ServerRow
+import androidx.compose.ui.graphics.Color
+import io.github.jarvis.companion.ui.kit.AlertDialog
 
 /** The admin's Server tab: every instance with a status dot, version, issues and a Restart button (R17). */
 @Composable
@@ -41,7 +42,7 @@ fun ServerScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         val rows = ui.overview?.rows.orEmpty()
         if (rows.isEmpty() && !ui.loading) Text(stringResource(R.string.inst_none), color = Jarvis.TextMuted)
         rows.forEach { r ->
-            GlassCard(Modifier.fillMaxWidth(), border = if (r.issues > 0) Jarvis.Warn else Jarvis.BorderSoft) {
+            GlassCard(Modifier.fillMaxWidth(), tone = if (r.issues > 0) Jarvis.Warn else Color.Unspecified) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     GlowDot(Modifier.size(10.dp), color = if (r.up) Jarvis.Ok else if (r.enabled) Jarvis.Error else Jarvis.TextMuted)
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {

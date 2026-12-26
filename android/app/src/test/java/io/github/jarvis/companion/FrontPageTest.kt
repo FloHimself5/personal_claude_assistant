@@ -334,7 +334,7 @@ class FrontPageTest {
     @Test fun textReadsOnEveryAccentInBothThemes() {
         for (a in Accent.entries) for (dark in listOf(true, false)) {
             val base = Palettes.resolve(a, dark)
-            val p = FrontPalette.of(base, a.hue)
+            val p = FrontPalette.of(base)
             for (bg in listOf(p.page, p.low, p.high, p.bubble)) {
                 assertTrue("$a dark=$dark text", Palettes.contrast(p.text, bg) >= 7)
                 assertTrue("$a dark=$dark muted ${Palettes.contrast(p.muted, bg)}", Palettes.contrast(p.muted, bg) >= Palettes.AA)

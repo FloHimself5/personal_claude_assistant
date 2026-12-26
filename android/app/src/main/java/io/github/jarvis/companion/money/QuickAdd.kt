@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +50,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.time.LocalDate
 import java.util.UUID
+import io.github.jarvis.companion.ui.kit.TextField
 
 /** Pure rules of the quick-add dialog (unit-tested). */
 object QuickAddLogic {
@@ -136,12 +136,12 @@ private fun QuickAddSheet(onClose: () -> Unit) {
             if (done) {
                 Text(stringResource(if (later) R.string.cap_later else R.string.qa_saved), color = if (later) Jarvis.Accent else Jarvis.Ok)
             } else {
-                OutlinedTextField(
+                TextField(
                     amount, { amount = it.take(12) }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text(stringResource(R.string.qa_amount)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                 )
-                OutlinedTextField(
+                TextField(
                     what, { what = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text(stringResource(R.string.qa_what)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),

@@ -24,11 +24,7 @@ class VaultLookTest {
     }
 
     @Test
-    fun glyphsSizesDates() {
-        assertEquals("🖼", VaultLook.glyph("image/jpeg"))
-        assertEquals("📝", VaultLook.glyph("text/plain"))
-        assertEquals("📄", VaultLook.glyph("application/pdf"))
-        assertEquals("📦", VaultLook.glyph("application/octet-stream"))
+    fun sizesDates() {
         assertEquals("512 B", VaultLook.size(512))
         assertEquals("2 KB", VaultLook.size(2048))
         assertEquals("1.5 MB", VaultLook.size(1572864))

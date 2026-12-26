@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -32,6 +30,8 @@ import io.github.jarvis.companion.ui.CompanionTheme
 import io.github.jarvis.companion.ui.Jarvis
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import io.github.jarvis.companion.ui.kit.Button
+import io.github.jarvis.companion.ui.kit.Checkbox
 
 /** Configuration screen of the Home scenes widget: pick up to four scenes (default: the first three). */
 class SceneConfigActivity : ComponentActivity() {

@@ -11,13 +11,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.jarvis.companion.ui.CompanionTheme
+import io.github.jarvis.companion.ui.kit.Button
 
 /** Shown by Health Connect when the user asks why the app wants health data (privacy policy / rationale). */
 class RationaleActivity : ComponentActivity() {

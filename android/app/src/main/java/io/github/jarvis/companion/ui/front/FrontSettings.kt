@@ -8,14 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,6 +29,9 @@ import io.github.jarvis.companion.ui.MonoLabel
 import io.github.jarvis.companion.ui.Pill
 import io.github.jarvis.companion.ui.SectionIcon
 import io.github.jarvis.companion.ui.Sections
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.RadioButton
+import io.github.jarvis.companion.ui.kit.Switch
 
 /** Settings > Start screen: which sections are tiles and in which order (for everyone who cannot press and hold). */
 @Composable
@@ -50,10 +48,10 @@ fun FrontSettingsPage(avail: (String) -> Boolean) {
             TileRow(id, on = true, canChange = shown.size > 1, onChange = { full = false; FrontStore.save(shown, TileChoice.remove(shown, id)) }) {
                 val name = tileTitle(id)
                 IconButton(onClick = { FrontStore.save(shown, TileChoice.moveBy(shown, id, -1)) }, enabled = i > 0) {
-                    Icon(Icons.Default.KeyboardArrowUp, name + ": " + stringResource(R.string.cust_up), tint = if (i > 0) Jarvis.Accent else Jarvis.TextMuted)
+                    Icon(LineIcons.Up, name + ": " + stringResource(R.string.cust_up), tint = if (i > 0) Jarvis.Accent else Jarvis.TextMuted)
                 }
                 IconButton(onClick = { FrontStore.save(shown, TileChoice.moveBy(shown, id, 1)) }, enabled = i < shown.lastIndex) {
-                    Icon(Icons.Default.KeyboardArrowDown, name + ": " + stringResource(R.string.cust_down), tint = if (i < shown.lastIndex) Jarvis.Accent else Jarvis.TextMuted)
+                    Icon(LineIcons.Down, name + ": " + stringResource(R.string.cust_down), tint = if (i < shown.lastIndex) Jarvis.Accent else Jarvis.TextMuted)
                 }
             }
         }
@@ -96,7 +94,7 @@ private fun LayoutChoice() {
 
 @Composable
 private fun TileRow(id: String, on: Boolean, canChange: Boolean, onChange: () -> Unit, buttons: @Composable () -> Unit) {
-    GlassCard(Modifier.fillMaxWidth(), padding = 8.dp, border = if (on) Jarvis.Border else Jarvis.BorderSoft) {
+    GlassCard(Modifier.fillMaxWidth(), padding = 8.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.weight(1f).toggleable(on, enabled = canChange, role = Role.Switch) { onChange() }.padding(vertical = 4.dp),

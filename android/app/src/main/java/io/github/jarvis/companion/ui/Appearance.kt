@@ -11,17 +11,20 @@ import androidx.compose.runtime.setValue
 object Appearance {
     private var prefs: android.content.SharedPreferences? = null
     var choice by mutableStateOf(AccentChoice.INSTANCE); private set
-    var mode by mutableStateOf(ThemeMode.SYSTEM); private set
+    var mode by mutableStateOf(ThemeMode.DARK); private set
     var instanceColor by mutableStateOf(""); private set
     var mapStyle by mutableStateOf(MapStyle.AUTO); private set
     var systemDark by mutableStateOf(true)
+
+    /** The kiosk's calmer night values are on ([LookSetting.calm]). */
+    var calm by mutableStateOf(false); private set
 
     /** Called after the accent or the light/dark choice changed (home-screen widgets redraw). */
     var onChange: () -> Unit = {}
 
     val accent: Accent by derivedStateOf { AccentChoice.resolve(choice, instanceColor) }
     val dark: Boolean by derivedStateOf { mode.isDark(systemDark) }
-    val palette: Palette by derivedStateOf { Palettes.resolve(accent, dark) }
+    val palette: Palette by derivedStateOf { Palettes.resolve(accent, dark, calm) }
 
     @Synchronized
     fun init(context: Context) {
@@ -30,9 +33,14 @@ object Appearance {
         val p = context.applicationContext.getSharedPreferences("appearance", Context.MODE_PRIVATE)
         prefs = p
         choice = AccentChoice.parse(p.getString("accent", null))
-        mode = ThemeMode.entries.firstOrNull { it.id == p.getString("mode", null) } ?: ThemeMode.SYSTEM
+        mode = LookSetting.resolve(p.getString(LookSetting.KEY, null), p.getString(LookSetting.OLD_KEY, null))
         instanceColor = p.getString("instance_color", "") ?: ""
         mapStyle = MapTiles.parse(p.getString("map_style", null))
+    }
+
+    /** Day or night values; called whenever a screen comes to the front. */
+    fun tick(hour: Int = java.time.LocalTime.now().hour) {
+        calm = LookSetting.calm(hour)
     }
 
     fun chooseAccent(v: String) {
@@ -43,7 +51,7 @@ object Appearance {
 
     fun chooseMode(m: ThemeMode) {
         mode = m
-        prefs?.edit()?.putString("mode", m.id)?.apply()
+        prefs?.edit()?.putString(LookSetting.KEY, m.id)?.apply()
         onChange()
     }
 

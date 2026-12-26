@@ -16,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -32,6 +31,8 @@ import io.github.jarvis.companion.data.MealOption
 import io.github.jarvis.companion.data.MealPlan
 import io.github.jarvis.companion.data.MealPlanLogic
 import java.time.LocalDate
+import androidx.compose.ui.graphics.Color
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
 
 private fun weekdayRes(wd: String) = when (wd) {
     "mon" -> R.string.ui_week_mon
@@ -86,7 +87,7 @@ fun LazyListScope.weekTab(ui: MealPlanUi, week: MealPlanController, today: Local
         }
     }
     ui.notice?.let { n ->
-        item(key = "w-notice") { GlassCard(Modifier.fillMaxWidth(), padding = 10.dp, border = Jarvis.Border, onClick = week::dismissNotice) { Text(n, color = Jarvis.Text, style = MaterialTheme.typography.bodySmall) } }
+        item(key = "w-notice") { GlassCard(Modifier.fillMaxWidth(), padding = 10.dp, onClick = week::dismissNotice) { Text(n, color = Jarvis.Text, style = MaterialTheme.typography.bodySmall) } }
     }
     items(plan.days, key = { "w${it.date}" }) { d -> DayRow(d, plan, today) { week.openDay(d.date) } }
     plan.hint?.let { h -> item(key = "w-hint") { Text(h, color = Jarvis.Warn, style = MaterialTheme.typography.bodySmall) } }
@@ -113,9 +114,9 @@ private fun budgetLine(plan: MealPlan): String? {
 private fun DayRow(d: MealDay, plan: MealPlan, today: LocalDate, onClick: () -> Unit) {
     val isToday = MealPlanLogic.isToday(d, today)
     val past = MealPlanLogic.isPast(d, today)
-    GlassCard(Modifier.fillMaxWidth(), padding = 12.dp, border = if (isToday) Jarvis.Accent else Jarvis.BorderSoft, onClick = onClick) {
+    GlassCard(Modifier.fillMaxWidth(), padding = 12.dp, tone = if (isToday) Jarvis.Accent else Color.Unspecified, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(weekdayRes(d.weekday)).uppercase(), Modifier.width(40.dp), style = Jarvis.Label, color = if (isToday) Jarvis.Accent else Jarvis.TextMuted)
+            Text(stringResource(weekdayRes(d.weekday)), Modifier.width(40.dp), style = Jarvis.Label, color = if (isToday) Jarvis.Accent else Jarvis.TextMuted)
             Column(Modifier.weight(1f)) {
                 Text(
                     dayTitle(d),
@@ -166,7 +167,7 @@ fun MealDaySheet(ui: MealPlanUi, week: MealPlanController, openRecipe: (Int) -> 
     val plan = ui.plan ?: return
     val d = plan.days.firstOrNull { it.date == ui.open } ?: return
     val editable = MealPlanLogic.editable(d, today)
-    ModalBottomSheet(onDismissRequest = week::closeDay, containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = week::closeDay) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).heightIn(max = 640.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MonoLabel(stringResource(weekdayRes(d.weekday)) + " · " + d.date)
             Text(dayTitle(d), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
@@ -195,7 +196,7 @@ fun MealDaySheet(ui: MealPlanUi, week: MealPlanController, openRecipe: (Int) -> 
                 MonoLabel(stringResource(R.string.ui_week_who_cooks))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     MealPlanLogic.cookOptions(plan.partner != null).forEach { c ->
-                        Pill(cookLabel(c, d, plan.partner), strong = d.cook == c, enabled = !ui.busy) { week.setCook(d.date, c) }
+                        Pill(cookLabel(c, d, plan.partner), selected = d.cook == c, enabled = !ui.busy) { week.setCook(d.date, c) }
                     }
                 }
                 MonoLabel(stringResource(R.string.ui_week_swap_title))
@@ -240,7 +241,7 @@ fun MealAcceptSheet(ui: MealPlanUi, week: MealPlanController) {
     val plan = ui.plan ?: return
     if (!ui.accepting) return
     val add = MealPlanLogic.toAdd(plan)
-    ModalBottomSheet(onDismissRequest = { week.showAccept(false) }, containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = { week.showAccept(false) }) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(R.string.ui_week_accept_title), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
             Text(

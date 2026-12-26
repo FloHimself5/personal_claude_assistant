@@ -10,7 +10,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import io.github.jarvis.companion.car.CarFilter
 import io.github.jarvis.companion.car.CarSettings
+import io.github.jarvis.companion.ui.kit.TonalButton
 
 private fun hasBtPermission(ctx: Context) =
     Build.VERSION.SDK_INT < 31 ||
@@ -50,21 +50,21 @@ fun CarSection() {
     )
     if (!granted) {
         Text(stringResource(R.string.ui_android_needs_the_nearby_d))
-        OutlinedButton(onClick = { launcher.launch(Manifest.permission.BLUETOOTH_CONNECT) }) { Text(stringResource(R.string.loc_allow)) }
+        TonalButton(onClick = { launcher.launch(Manifest.permission.BLUETOOTH_CONNECT) }) { Text(stringResource(R.string.loc_allow)) }
         return
     }
     Text(if (chosen != null) stringResource(R.string.ui_car_chosen, chosen) else stringResource(R.string.ui_car_none))
-    if (chosen != null) OutlinedButton(onClick = { settings.clear(); tick++ }) { Text(stringResource(R.string.ui_forget_car)) }
+    if (chosen != null) TonalButton(onClick = { settings.clear(); tick++ }) { Text(stringResource(R.string.ui_forget_car)) }
     val devices = remember(tick, granted) { bonded(ctx) }
     if (devices.isEmpty()) Text(stringResource(R.string.ui_no_paired_bluetooth_device))
     val suggested = CarFilter.suggested(devices)
     val single = suggested.singleOrNull()
     if (single != null && settings.address == null) {
         Text(stringResource(R.string.ui_car_found, single.first))
-        OutlinedButton(onClick = { settings.choose(single.second, single.first); tick++ }) { Text(stringResource(R.string.ui_use_this_car)) }
+        TonalButton(onClick = { settings.choose(single.second, single.first); tick++ }) { Text(stringResource(R.string.ui_use_this_car)) }
     }
     CarFilter.ordered(devices).forEach { (name, addr) ->
-        OutlinedButton(onClick = { settings.choose(addr, name); tick++ }) {
+        TonalButton(onClick = { settings.choose(addr, name); tick++ }) {
             Text(if (addr == settings.address) "$name (selected)" else if (name in suggested.map { it.first }) "$name (suggested)" else name)
         }
     }

@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Dark only ("Jarvis Core"); the window background avoids a white flash before Compose draws. -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Always dark, whatever the phone says: start picture, window and bars have the app's page colour before Compose draws. -->
     <style name="Theme.Companion" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/jarvis_bg</item>
         <item name="android:colorAccent">@color/jarvis_accent</item>
+        <item name="android:colorBackground">@color/jarvis_bg</item>
+        <item name="android:navigationBarColor">@color/jarvis_bg</item>
+        <item name="android:statusBarColor">@color/jarvis_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/jarvis_bg</item>
     </style>
     <!-- bottom-sheet style activities (quick capture) -->
     <style name="Theme.Companion.Sheet" parent="Theme.Companion">
@@ -13,6 +20,6 @@
         <item name="android:backgroundDimEnabled">false</item>
     </style>
     <color name="ic_background">#3F51B5</color>
-    <color name="jarvis_bg">#07090D</color>
-    <color name="jarvis_accent">#4CC9F0</color>
+    <color name="jarvis_bg">#0C1115</color>
+    <color name="jarvis_accent">#4BB9EA</color>
 </resources>

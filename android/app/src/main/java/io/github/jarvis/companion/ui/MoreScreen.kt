@@ -14,24 +14,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,6 +50,10 @@ import io.github.jarvis.companion.connections.PhoneCalendar
 import io.github.jarvis.companion.data.HelpRequest
 import io.github.jarvis.companion.data.Roles
 import io.github.jarvis.companion.notify.Notifier
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
+import io.github.jarvis.companion.ui.kit.TextField
 
 /** Sub-pages of the More tab. */
 object MorePage {
@@ -169,7 +163,7 @@ internal fun MoreRow(title: String, sub: String, badge: RowBadge?, icon: ImageVe
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, null, Modifier.size(22.dp), tint = Jarvis.Accent)
+            Icon(icon, null, Modifier.size(22.dp), tint = Jarvis.TextMuted)
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -180,7 +174,7 @@ internal fun MoreRow(title: String, sub: String, badge: RowBadge?, icon: ImageVe
             BadgeChip(badge)
             Spacer(Modifier.width(8.dp))
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Jarvis.TextMuted)
+        Icon(LineIcons.Right, null, tint = Jarvis.TextMuted)
     }
 }
 
@@ -189,7 +183,7 @@ internal fun MoreRow(title: String, sub: String, badge: RowBadge?, icon: ImageVe
 internal fun MoreGroup(title: String, trailing: (@Composable () -> Unit)? = null, rows: @Composable () -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            MonoLabel(title.uppercase(), Modifier.weight(1f))
+            MonoLabel(title, Modifier.weight(1f))
             trailing?.invoke()
         }
         Column(Modifier.fillMaxWidth().glass()) { rows() }
@@ -197,7 +191,7 @@ internal fun MoreGroup(title: String, trailing: (@Composable () -> Unit)? = null
 }
 
 @Composable
-internal fun Divide() = HorizontalDivider(Modifier.padding(start = 14.dp), color = Jarvis.BorderSoft)
+internal fun Divide() = HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = Jarvis.Surface)
 
 /** X15: instance, connection, server and app version in one tappable line; amber when the server cannot be reached. */
 @Composable
@@ -229,11 +223,11 @@ internal fun StatusHeader(state: UiState, onClick: () -> Unit) {
     var orbGallery by remember { mutableStateOf(false) }
     if (orbGallery) androidx.compose.ui.window.Dialog(onDismissRequest = { orbGallery = false }) { OrbGallery() }
     Box(Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp)) {
-        GlassCard(Modifier.fillMaxWidth(), onClick = onClick, onLongClick = { orbGallery = true }, border = if (broken) Jarvis.Warn else Jarvis.BorderSoft, padding = 12.dp) {
+        GlassCard(Modifier.fillMaxWidth(), onClick = onClick, onLongClick = { orbGallery = true }, tone = if (broken) Jarvis.Warn else Color.Unspecified, padding = 12.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlowDot(Modifier.size(10.dp), color = dot)
                 Text(line, Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.bodyMedium, color = if (broken) Jarvis.Warn else Jarvis.Text)
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = if (broken) Jarvis.Warn else Jarvis.TextMuted)
+                Icon(LineIcons.Right, null, tint = if (broken) Jarvis.Warn else Jarvis.TextMuted)
             }
         }
     }
@@ -251,14 +245,14 @@ internal fun SetupCard(done: Set<SetupStep>, onStep: (SetupStep) -> Unit, onDism
         SetupStep.MUSIC to R.string.setup_music,
     )
     Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-        GlassCard(Modifier.fillMaxWidth(), padding = 0.dp, border = Jarvis.Border) {
+        GlassCard(Modifier.fillMaxWidth(), padding = 0.dp) {
             Column {
                 Row(Modifier.padding(start = 14.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.setup_title), style = MaterialTheme.typography.titleSmall, color = Jarvis.Text)
                         Text(stringResource(R.string.setup_progress, d, total), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
                     }
-                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(R.string.cd_setup_dismiss), tint = Jarvis.TextMuted) }
+                    IconButton(onClick = onDismiss) { Icon(LineIcons.Close, stringResource(R.string.cd_setup_dismiss), tint = Jarvis.TextMuted) }
                 }
                 SetupStep.entries.forEach { step ->
                     val ok = step in done
@@ -266,7 +260,7 @@ internal fun SetupCard(done: Set<SetupStep>, onStep: (SetupStep) -> Unit, onDism
                         Modifier.fillMaxWidth().clickable { onStep(step) }.padding(horizontal = 14.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (ok) Icon(Icons.Default.Check, null, Modifier.size(18.dp), tint = Jarvis.Ok)
+                        if (ok) Icon(LineIcons.Check, null, Modifier.size(18.dp), tint = Jarvis.Ok)
                         else Box(Modifier.size(18.dp).padding(4.dp).background(Jarvis.TextMuted.copy(alpha = 0.5f), androidx.compose.foundation.shape.CircleShape))
                         Text(
                             stringResource(labels.getValue(step)),
@@ -274,7 +268,7 @@ internal fun SetupCard(done: Set<SetupStep>, onStep: (SetupStep) -> Unit, onDism
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (ok) Jarvis.TextMuted else Jarvis.Text,
                         )
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Jarvis.TextMuted)
+                        Icon(LineIcons.Right, null, tint = Jarvis.TextMuted)
                     }
                 }
             }
@@ -293,15 +287,15 @@ internal fun HelpSheet(onSend: (String, String) -> Unit, onClose: () -> Unit) {
         "Learning" to R.string.help_topic_learning, "Lidl" to R.string.help_topic_lidl, "Calendar" to R.string.help_topic_calendar,
         "Other" to R.string.help_topic_other,
     )
-    ModalBottomSheet(onDismissRequest = onClose, containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = onClose) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(
+            TextField(
                 text, { if (it.length <= HelpRequest.MAX_TEXT) text = it }, Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.help_whats_wrong)) }, minLines = 3, maxLines = 6,
             )
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HelpRequest.TOPICS.forEach { t ->
-                    androidx.compose.material3.FilterChip(
+                    io.github.jarvis.companion.ui.kit.FilterChip(
                         selected = topic == t, onClick = { topic = t },
                         label = { Text(stringResource(labels.getValue(t))) },
                     )
@@ -309,7 +303,7 @@ internal fun HelpSheet(onSend: (String, String) -> Unit, onClose: () -> Unit) {
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 androidx.compose.material3.TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) }
-                androidx.compose.material3.Button(onClick = { onSend(topic, text) }, enabled = HelpRequest.canSend(text, topic)) {
+                io.github.jarvis.companion.ui.kit.Button(onClick = { onSend(topic, text) }, enabled = HelpRequest.canSend(text, topic)) {
                     Text(stringResource(R.string.ui_send))
                 }
             }
@@ -394,10 +388,10 @@ fun SettingsPage(
     val tUpdate = stringResource(R.string.page_update)
     var whoSees by remember { mutableStateOf(false) }
     if (whoSees) WhoSeesWhat(vm.us::privacyPage) { whoSees = false }
-    OutlinedTextField(
+    TextField(
         query, { query = it }, Modifier.fillMaxWidth(),
         placeholder = { Text(stringResource(R.string.search_hint), color = Jarvis.TextMuted) },
-        leadingIcon = { Icon(Icons.Default.Search, null, tint = Jarvis.Accent) },
+        leadingIcon = { Icon(LineIcons.Search, null, tint = Jarvis.TextMuted) },
         singleLine = true, keyboardOptions = KeyboardOptions.Default,
     )
     if (query.isNotBlank()) {
@@ -454,7 +448,7 @@ fun SettingsPage(
         )
     }
     if (state.status != null && systemEntries.isNotEmpty()) {
-        MonoLabel(stringResource(R.string.group_system).uppercase(), Modifier.padding(top = 10.dp, start = 4.dp))
+        MonoLabel(stringResource(R.string.group_system), Modifier.padding(top = 10.dp, start = 4.dp))
         Column(Modifier.fillMaxWidth().glass()) {
             systemEntries.forEachIndexed { i, e ->
                 if (i > 0) Divide()
@@ -535,7 +529,7 @@ fun MoreSubPage(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modif
             }
         }
         if (!inPanel) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Jarvis.Accent) }
+            if (onBack != null) IconButton(onClick = onBack) { Icon(LineIcons.Back, stringResource(R.string.back), tint = Jarvis.Text) }
             Text(title, Modifier.padding(start = if (onBack == null) 12.dp else 0.dp), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
         }
         if (scroll) {
@@ -553,5 +547,6 @@ fun MoreSubPage(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modif
 
 @Composable
 fun TabIconDot(selected: Boolean) {
-    GlowDot(Modifier.size(if (selected) 14.dp else 10.dp), color = if (selected) Jarvis.Accent else Jarvis.TextMuted)
+    // as large as the line icons beside it, so all labels stand on one line
+    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { GlowDot(Modifier.size(if (selected) 14.dp else 12.dp), color = if (selected) Jarvis.Accent else Jarvis.TextMuted) }
 }

@@ -6,12 +6,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -27,11 +24,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.R
@@ -44,6 +39,11 @@ import io.github.jarvis.companion.widget.LatestMessage
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.LocalTime
+import io.github.jarvis.companion.ui.kit.LineIcons
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
 
 /** Wall clock (epoch ms) refreshed every 30 s: enough for leave-by windows and the morning briefing. */
 @Composable
@@ -110,20 +110,20 @@ fun NowStripRow(state: UiState, vm: AppViewModel, visible: Boolean, onNeedsYou: 
                     is NowChip.NeedsYou -> NowPill(
                         if (chip.count == 1) stringResource(R.string.jt_now_needs_you, chip.first.agent)
                         else stringResource(R.string.jt_now_needs_you_many, chip.count),
-                        Jarvis.Warn,
+                        LineIcons.Agents, Jarvis.Warn,
                     ) { onNeedsYou(chip.first) }
-                    is NowChip.LeaveBy -> NowPill(stringResource(R.string.jt_now_leave, LiveRules.clock(chip.departAt)), Jarvis.Warn) {
+                    is NowChip.LeaveBy -> NowPill(stringResource(R.string.jt_now_leave, LiveRules.clock(chip.departAt)), LineIcons.Train, Jarvis.Warn) {
                         vm.send(ctx.getString(R.string.jt_qa_leave_prompt))
                     }
-                    is NowChip.Message -> NowPill(stringResource(R.string.jt_now_message, chip.person), Jarvis.Accent) {
+                    is NowChip.Message -> NowPill(stringResource(R.string.jt_now_message, chip.person), LineIcons.Mail, Jarvis.Accent) {
                         unread?.let { dismissed = dismissed + "msg:${it.person}|${it.text}" }
                         vm.send(ctx.getString(R.string.jt_now_message_prompt, chip.person))
                     }
-                    NowChip.Briefing -> NowPill(stringResource(R.string.jt_now_briefing), null) {
+                    NowChip.Briefing -> NowPill(stringResource(R.string.jt_now_briefing), LineIcons.Sun, null) {
                         dismissed = dismissed + "brief:$day"
                         vm.send("/routine run briefing")
                     }
-                    is NowChip.Todos -> NowPill(stringResource(R.string.jt_now_todos, chip.open), null) {
+                    is NowChip.Todos -> NowPill(stringResource(R.string.jt_now_todos, chip.open), LineIcons.Todo, null) {
                         dismissed = dismissed + "todos:$day"
                         vm.send("/todos")
                     }
@@ -133,24 +133,14 @@ fun NowStripRow(state: UiState, vm: AppViewModel, visible: Boolean, onNeedsYou: 
     }
 }
 
-/** A chip of the strip; [tint] colours the border and text (warn for things waiting on you), null = the plain pill. */
+/** A chip of the strip; [tint] colours it (warn for things waiting on you), null = the plain one. */
 @Composable
-private fun NowPill(text: String, tint: Color?, onClick: () -> Unit) {
-    val color = tint ?: Jarvis.Border
-    Box(
-        Modifier
-            .clip(Jarvis.Pill)
-            .background(tint?.copy(alpha = 0.08f) ?: Color.Transparent, Jarvis.Pill)
-            .border(1.dp, if (tint != null) color.copy(alpha = 0.6f) else color, Jarvis.Pill)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center,
+private fun NowPill(text: String, icon: ImageVector, tint: Color?, onClick: () -> Unit) {
+    Row(
+        Modifier.heightIn(min = 40.dp).glass(Jarvis.Chip, tone = tint ?: Color.Unspecified).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-            color = tint ?: Jarvis.Text,
-            maxLines = 1,
-        )
+        Icon(icon, null, Modifier.size(18.dp), tint = tint ?: Jarvis.TextMuted)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = Jarvis.Text, maxLines = 1)
     }
 }

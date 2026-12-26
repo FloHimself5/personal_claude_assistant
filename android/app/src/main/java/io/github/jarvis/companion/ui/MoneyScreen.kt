@@ -5,7 +5,6 @@ import androidx.compose.ui.res.stringResource
 import io.github.jarvis.companion.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,23 +24,14 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
@@ -64,10 +54,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.data.MONEY_CATEGORIES
 import io.github.jarvis.companion.data.MoneyFormat
@@ -85,6 +73,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.math.BigDecimal
 import java.time.LocalDate
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.DropdownMenu
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
+import io.github.jarvis.companion.ui.kit.SnackbarHost
+import io.github.jarvis.companion.ui.kit.TextField
+import io.github.jarvis.companion.ui.kit.Button
+import io.github.jarvis.companion.ui.kit.TonalButton
+import androidx.compose.ui.graphics.vector.ImageVector
 
 private val OnAccent get() = Jarvis.OnAccent
 
@@ -132,7 +129,7 @@ fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, contracts
                 item { TopBar(ui, money) }
                 ui.error?.let { m ->
                     item {
-                        GlassCard(Modifier.fillMaxWidth(), padding = 12.dp, border = Jarvis.Border, onClick = money::dismissNotice) {
+                        GlassCard(Modifier.fillMaxWidth(), padding = 12.dp, onClick = money::dismissNotice) {
                             Text(m, color = Jarvis.Error, style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -147,9 +144,7 @@ fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, contracts
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp + io.github.jarvis.companion.ui.front.LocalOrbSpace.current)) { d ->
-            androidx.compose.material3.Snackbar(d, containerColor = Jarvis.Panel, contentColor = Jarvis.Text, actionColor = Jarvis.Accent, shape = Jarvis.Card)
-        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp + io.github.jarvis.companion.ui.front.LocalOrbSpace.current))
     }
     if (adding) EntrySheet(ui, money, null, null) { adding = false }
     if (editing) ui.detail?.let { d -> EntrySheet(ui, money, d, ui.detailSplit) { editing = false } } ?: run { editing = false }
@@ -174,14 +169,14 @@ private fun TopBar(ui: MoneyUi, money: MoneyController) {
     LaunchedEffect(text) { if (text != ui.query) { delay(350); money.setQuery(text) } }
     LaunchedEffect(searching) { if (searching) runCatching { focus.requestFocus() } }
     if (searching) {
-        OutlinedTextField(
+        TextField(
             text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), placeholder = { Text(stringResource(R.string.ui_search_description)) }, singleLine = true,
-            trailingIcon = { IconButton({ text = ""; money.setQuery(""); searching = false }) { Icon(Icons.Default.Close, stringResource(R.string.ui_close_search), tint = Jarvis.TextMuted) } },
+            trailingIcon = { IconButton({ text = ""; money.setQuery(""); searching = false }) { Icon(LineIcons.Close, stringResource(R.string.ui_close_search), tint = Jarvis.TextMuted) } },
         )
     } else {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (io.github.jarvis.companion.ui.front.LocalInPanel.current) "" else stringResource(R.string.sec_money_title), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, color = Jarvis.Text)
-            IconButton({ searching = true }, Modifier.size(48.dp)) { Icon(Icons.Default.Search, stringResource(R.string.ui_search_cd), tint = if (ui.query.isNotBlank()) Jarvis.Accent else Jarvis.TextMuted) }
+            IconButton({ searching = true }, Modifier.size(48.dp)) { Icon(LineIcons.Search, stringResource(R.string.ui_search_cd), tint = if (ui.query.isNotBlank()) Jarvis.Accent else Jarvis.TextMuted) }
         }
     }
 }
@@ -212,16 +207,9 @@ private fun HeaderCard(s: MoneySummary?, loaded: Boolean, pending: Int, settle: 
 
 @Composable
 internal fun ActionButton(text: String, modifier: Modifier = Modifier, filled: Boolean, enabled: Boolean = true, danger: Boolean = false, onClick: () -> Unit) {
-    val tint = if (danger) Jarvis.Error else Jarvis.Accent
-    Box(
-        modifier.heightIn(min = 48.dp).clip(Jarvis.Pill)
-            .background(if (filled) tint.copy(alpha = if (enabled) 1f else 0.25f) else Color.Transparent, Jarvis.Pill)
-            .border(1.dp, if (filled) tint else if (enabled) tint.copy(alpha = 0.6f) else Jarvis.BorderSoft, Jarvis.Pill)
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = if (filled) OnAccent else if (enabled) tint else Jarvis.TextMuted, maxLines = 1)
-    }
+    val label = @Composable { Text(text, color = if (danger && !filled && enabled) Jarvis.Error else Color.Unspecified, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    val pad = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+    if (filled) Button(onClick, modifier, enabled, danger, pad) { label() } else TonalButton(onClick, modifier, enabled, pad) { label() }
 }
 
 /** Two or more equal segments in one soft capsule. */
@@ -238,9 +226,9 @@ private fun ControlRow(ui: MoneyUi, money: MoneyController, showFilter: Boolean,
         Box {
             Row(Modifier.heightIn(min = 48.dp).clip(Jarvis.Pill).clickable { menu = true }.padding(start = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(label, color = Jarvis.Text, style = MaterialTheme.typography.titleMedium)
-                Icon(Icons.Default.ArrowDropDown, null, tint = Jarvis.TextMuted)
+                Icon(LineIcons.Down, null, tint = Jarvis.TextMuted)
             }
-            DropdownMenu(menu, { menu = false }, containerColor = Jarvis.Panel) {
+            DropdownMenu(menu, { menu = false }) {
                 MoneyPeriod.entries.forEach { p ->
                     DropdownMenuItem({ Text(stringResource(p.labelRes()), color = if (ui.month == null && ui.period == p) Jarvis.Accent else Jarvis.Text) }, { menu = false; money.setPeriod(p) }, Modifier.heightIn(min = 48.dp))
                 }
@@ -313,7 +301,7 @@ private fun LazyListScope.entriesSection(ui: MoneyUi, rows: List<MoneyRow>, tota
 private fun EntryRow(r: MoneyRow, meKey: String, showDate: Boolean, showCategory: Boolean, onClick: () -> Unit) {
     Column {
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(Jarvis.Surface), Alignment.Center) { Text(MoneyLook.emoji(r.category), fontSize = 18.sp) }
+            Box(Modifier.size(40.dp).clip(CircleShape).background(Jarvis.Surface), Alignment.Center) { Icon(LineIcons.category(r.category), null, Modifier.size(20.dp), tint = Jarvis.TextMuted) }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(r.description.ifBlank { stringResource(R.string.mny_no_description) }, Modifier.weight(1f, fill = false), color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
@@ -387,7 +375,7 @@ private fun LazyListScope.analysisSection(ui: MoneyUi, money: MoneyController, c
             if (ui.top.isEmpty()) Text(stringResource(R.string.ui_nothing_yet), color = Jarvis.TextMuted)
             (if (all) ui.top else ui.top.take(5)).forEachIndexed { i, r ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(MoneyLook.emoji(r.category), Modifier.padding(end = 12.dp), fontSize = 18.sp)
+                    Icon(LineIcons.category(r.category), null, Modifier.padding(end = 12.dp).size(20.dp), tint = Jarvis.TextMuted)
                     Column(Modifier.weight(1f)) {
                         Text(r.description, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                         Text(MoneyLook.dayHeader(r.date), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
@@ -419,22 +407,13 @@ private fun LazyListScope.analysisSection(ui: MoneyUi, money: MoneyController, c
 // ---- sheets ---------------------------------------------------------------------------------------
 
 @Composable
-internal fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
-    Box(Modifier.heightIn(min = 48.dp).clickable(onClick = onClick), Alignment.Center) {
-        Box(
-            Modifier.clip(Jarvis.Pill).background(if (selected) Jarvis.Accent.copy(alpha = 0.22f) else Color.Transparent, Jarvis.Pill)
-                .border(1.dp, if (selected) Jarvis.Accent else Jarvis.BorderSoft, Jarvis.Pill).padding(horizontal = 14.dp, vertical = 8.dp),
-        ) {
-            Text(text, color = if (selected) Jarvis.Text else Jarvis.TextMuted, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-        }
-    }
-}
+internal fun Chip(text: String, selected: Boolean, icon: ImageVector? = null, onClick: () -> Unit) = Pill(text, selected = selected, icon = icon, onClick = onClick)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun FilterSheet(ui: MoneyUi, money: MoneyController, close: () -> Unit) {
     val members = ui.summary?.members.orEmpty()
-    ModalBottomSheet(onDismissRequest = close, containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = close) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(R.string.ui_sort_filter), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text, modifier = Modifier.padding(bottom = 8.dp))
             Text(stringResource(R.string.ui_sort_by), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
@@ -442,7 +421,7 @@ private fun FilterSheet(ui: MoneyUi, money: MoneyController, close: () -> Unit) 
             Text(stringResource(R.string.ui_category), Modifier.padding(top = 8.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip(stringResource(R.string.ui_all), ui.category == null) { money.setCategory(null) }
-                ui.categories.forEach { c -> Chip(MoneyLook.emoji(c.key) + " " + MoneyFormat.category(c.key), ui.category == c.key) { money.setCategory(c.key) } }
+                ui.categories.forEach { c -> Chip(MoneyFormat.category(c.key), ui.category == c.key, LineIcons.category(c.key)) { money.setCategory(c.key) } }
             }
             if (members.size > 1) {
                 Text(stringResource(R.string.ui_paid_by), Modifier.padding(top = 8.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
@@ -464,12 +443,12 @@ private fun FilterSheet(ui: MoneyUi, money: MoneyController, close: () -> Unit) 
 private fun DetailSheet(r: MoneyRow, split: Map<String, Long>?, receipts: MoneyReceipts, receiptBusy: Boolean, onOpenReceipt: (String, MoneyReceipt) -> Unit, onAddReceipt: (String, ByteArray, String?) -> Unit, s: MoneySummary?, currency: String, onEdit: () -> Unit, onDelete: () -> Unit, close: () -> Unit) {
     val names = s?.members.orEmpty().associate { it.key to it.name }
     var confirm by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = close, containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = close) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(MoneyLook.dayHeader(r.date) + " · " + MoneyFormat.date(r.date), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
             Text(r.description, style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
             Text(MoneyFormat.cents(r.cents, r.currency), style = Tnum.merge(MaterialTheme.typography.headlineMedium), color = Jarvis.Accent)
-            Text(stringResource(R.string.ui_money_detail, MoneyLook.emoji(r.category), MoneyFormat.category(r.category), r.payerName), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.ui_money_detail, MoneyFormat.category(r.category), r.payerName), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
             if (r.pending) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CloudIcon(Jarvis.TextMuted); Text(stringResource(R.string.ui_waiting_to_sync), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
             }
@@ -494,7 +473,7 @@ private fun DetailSheet(r: MoneyRow, split: Map<String, Long>?, receipts: MoneyR
         }
     }
     if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false }, containerColor = Jarvis.Panel,
+        onDismissRequest = { confirm = false },
         title = { Text(stringResource(R.string.ui_delete_this_entry), color = Jarvis.Text) },
         text = { Text(stringResource(R.string.ui_delete_text, r.description), color = Jarvis.TextMuted) },
         confirmButton = { TextButton({ confirm = false; onDelete() }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_delete), color = Jarvis.Error) } },
@@ -506,7 +485,7 @@ private fun DetailSheet(r: MoneyRow, split: Map<String, Long>?, receipts: MoneyR
 @Composable
 private fun SettleSheet(ui: MoneyUi, money: MoneyController, close: () -> Unit) {
     val s = ui.summary ?: return close()
-    ModalBottomSheet(onDismissRequest = close, containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = close) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.ui_settle_up), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
             Text(MoneyFormat.balance(s.youCents, s.partner?.name ?: stringResource(R.string.mny_partner), s.currency), color = Jarvis.Text, style = MaterialTheme.typography.bodyLarge)
@@ -537,17 +516,17 @@ private fun EntrySheet(ui: MoneyUi, money: MoneyController, edit: MoneyRow?, ori
     var pickDate by remember { mutableStateOf(false) }
     val cents = amount.replace(',', '.').toBigDecimalOrNull()?.movePointRight(2)?.toLong()
     val dateOk = runCatching { LocalDate.parse(date) }.isSuccess
-    ModalBottomSheet(onDismissRequest = close, containerColor = Jarvis.Panel, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismissRequest = close, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(if (edit == null) R.string.ui_add_expense else R.string.mny_edit_expense), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
-            OutlinedTextField(amount, { amount = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_amount)) }, singleLine = true)
-            OutlinedTextField(desc, { desc = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_description)) }, singleLine = true)
+            TextField(amount, { amount = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_amount)) }, singleLine = true)
+            TextField(desc, { desc = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_description)) }, singleLine = true)
             Text(stringResource(R.string.ui_category), Modifier.padding(top = 4.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
             Box {
-                Chip(category?.let { MoneyLook.emoji(it) + " " + MoneyFormat.category(it) } ?: stringResource(R.string.ui_auto_from_description), category != null) { menu = true }
-                DropdownMenu(menu, { menu = false }, containerColor = Jarvis.Panel) {
+                Chip(category?.let { MoneyFormat.category(it) } ?: stringResource(R.string.ui_auto_from_description), category != null, category?.let(LineIcons::category)) { menu = true }
+                DropdownMenu(menu, { menu = false }) {
                     if (edit == null) DropdownMenuItem({ Text(stringResource(R.string.ui_auto_from_description), color = Jarvis.Text) }, { menu = false; category = null }, Modifier.heightIn(min = 48.dp))
-                    MONEY_CATEGORIES.forEach { c -> DropdownMenuItem({ Text(MoneyLook.emoji(c) + " " + MoneyFormat.category(c), color = Jarvis.Text) }, { menu = false; category = c }, Modifier.heightIn(min = 48.dp)) }
+                    MONEY_CATEGORIES.forEach { c -> DropdownMenuItem({ Text(MoneyFormat.category(c), color = Jarvis.Text) }, { menu = false; category = c }, Modifier.heightIn(min = 48.dp), leadingIcon = { Icon(LineIcons.category(c), null, tint = Jarvis.TextMuted) }) }
                 }
             }
             Text(stringResource(R.string.ui_paid_by), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)

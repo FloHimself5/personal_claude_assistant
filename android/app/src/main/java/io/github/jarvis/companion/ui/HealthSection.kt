@@ -10,12 +10,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.TextButton
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +32,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.health.HcAvailability
 import io.github.jarvis.companion.health.HealthAccess
 import io.github.jarvis.companion.health.HealthSync
+import io.github.jarvis.companion.ui.kit.Button
+import io.github.jarvis.companion.ui.kit.TonalButton
 
 /** Which blocks the Health page shows; pure so it can be unit-tested. */
 object HealthPageLogic {
@@ -137,7 +136,7 @@ fun HealthSection(
                 val update = availability == HcAvailability.NEEDS_UPDATE
                 Text(stringResource(if (update) R.string.ui_hc_needs_update else R.string.ui_hc_unavailable), Modifier.padding(top = 8.dp), color = Jarvis.Text)
                 Text(stringResource(R.string.ui_built_into_android_14_on_o), style = muted, color = Jarvis.TextMuted)
-                OutlinedButton(
+                TonalButton(
                     onClick = { runCatching { ctx.startActivity(HealthAccess.installOrOpenIntent(ctx, availability)) } },
                     modifier = Modifier.padding(top = 8.dp),
                 ) { Text(stringResource(if (update) R.string.ui_hc_update else R.string.ui_hc_install)) }
@@ -175,8 +174,8 @@ fun HealthSection(
                 )
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (missing.isNotEmpty()) Button(onClick = { launcher.launch(requested) }) { Text(stringResource(R.string.ui_grant_access)) }
-                    if (data > 0) FilledTonalButton(onClick = { vm.healthSyncNow() }) { Text(stringResource(R.string.cs_sync_now)) }
-                    OutlinedButton(onClick = {
+                    if (data > 0) TonalButton(onClick = { vm.healthSyncNow() }) { Text(stringResource(R.string.cs_sync_now)) }
+                    TonalButton(onClick = {
                         runCatching { ctx.startActivity(HealthAccess.installOrOpenIntent(ctx, availability)) }
                     }) { Text(stringResource(R.string.ui_health_connect)) }
                 }

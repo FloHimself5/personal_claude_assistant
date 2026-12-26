@@ -26,10 +26,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,6 +56,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import io.github.jarvis.companion.ui.kit.DropdownMenu
+import io.github.jarvis.companion.ui.kit.LineIcons
 
 private const val MAX_TEXT = 1024 * 1024
 private const val MAX_IMAGE_PX = 2048
@@ -72,12 +70,12 @@ fun FileViewer(v: ViewerState, vm: AppViewModel) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.closeViewer() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close") }
+                IconButton(onClick = { vm.closeViewer() }) { Icon(LineIcons.Back, "Close") }
                 Text(v.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                 val f = v.file
                 if (f != null) {
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                        IconButton(onClick = { menu = true }) { Icon(LineIcons.More, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.ui_open_with)) }, onClick = { menu = false; FileCache.openExternally(ctx, f, v.name, v.mime) })
                             DropdownMenuItem(text = { Text(stringResource(R.string.ui_share)) }, onClick = { menu = false; FileCache.share(ctx, f, v.name, v.mime) })

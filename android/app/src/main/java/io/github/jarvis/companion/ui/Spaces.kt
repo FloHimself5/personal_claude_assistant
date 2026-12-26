@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import io.github.jarvis.companion.ui.kit.LineIcons
 import io.github.jarvis.companion.ui.tools.Tool
 import io.github.jarvis.companion.ui.tools.ToolAction
 import io.github.jarvis.companion.ui.tools.ToolRegistry
@@ -8,7 +10,7 @@ import io.github.jarvis.companion.ui.tools.ToolRegistry
  * One space of the Apps tab: a themed bundle of [areas] (full pages, [Sections] ids) and [tools] ([ToolRegistry] ids).
  * Pure Kotlin, no Android types (unit tested in SpacesTest).
  */
-data class SpaceDef(val id: String, val icon: String, val areas: List<String>, val tools: List<String>)
+data class SpaceDef(val id: String, val icon: ImageVector, val areas: List<String>, val tools: List<String>)
 
 object Spaces {
     const val HOUSEHOLD = "household"
@@ -25,12 +27,12 @@ object Spaces {
     val ADMIN_AREAS = setOf(MorePage.SERVER)
 
     val ALL = listOf(
-        SpaceDef(HOUSEHOLD, "🏠", listOf(MorePage.KITCHEN, MorePage.LISTS, Sections.MONEY, Sections.HOME), listOf("shopping", "stock", "recipes", "scan", "cook", "home", "lights_off", "todos")),
-        SpaceDef(PAPERS, "🗂", listOf(Sections.POST, MorePage.PAPERWORK, MorePage.FILES), listOf("library", "vault", "contracts", "paperwork", "photo")),
-        SpaceDef(PEOPLE, "💞", listOf(MorePage.US), listOf("messages")),
-        SpaceDef(ME, "🌱", listOf(MorePage.HEALTH, Sections.TRAINING, MorePage.LEARN, MorePage.INTERESTS, MorePage.NOTES), listOf("today", "ask_today", "health", "learn", "voice_memo")),
-        SpaceDef(ON_THE_GO, "🚗", listOf(MorePage.CAR, MorePage.LOCATION), listOf("commute", "car", "drive", "location")),
-        SpaceDef(JARVIS, "🤖", listOf(MorePage.DID, Sections.INBOX, MorePage.SERVER), listOf("agents", "dashboard", "status")),
+        SpaceDef(HOUSEHOLD, LineIcons.Home, listOf(MorePage.KITCHEN, MorePage.LISTS, Sections.MONEY, Sections.HOME), listOf("shopping", "stock", "recipes", "scan", "cook", "home", "lights_off", "todos")),
+        SpaceDef(PAPERS, LineIcons.Papers, listOf(Sections.POST, MorePage.PAPERWORK, MorePage.FILES), listOf("library", "vault", "contracts", "paperwork", "photo")),
+        SpaceDef(PEOPLE, LineIcons.Heart, listOf(MorePage.US), listOf("messages")),
+        SpaceDef(ME, LineIcons.Leaf, listOf(MorePage.HEALTH, Sections.TRAINING, MorePage.LEARN, MorePage.INTERESTS, MorePage.NOTES), listOf("today", "ask_today", "health", "learn", "voice_memo")),
+        SpaceDef(ON_THE_GO, LineIcons.Car, listOf(MorePage.CAR, MorePage.LOCATION), listOf("commute", "car", "drive", "location")),
+        SpaceDef(JARVIS, LineIcons.Agents, listOf(MorePage.DID, Sections.INBOX, MorePage.SERVER), listOf("agents", "dashboard", "status")),
     )
 
     fun byId(id: String) = ALL.firstOrNull { it.id == id }

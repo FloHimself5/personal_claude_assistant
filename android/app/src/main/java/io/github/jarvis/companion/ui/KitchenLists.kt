@@ -2,7 +2,6 @@ package io.github.jarvis.companion.ui
 
 import io.github.jarvis.companion.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,16 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,12 +38,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.key
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.Checkbox
+import io.github.jarvis.companion.ui.kit.FilterChip
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.TextField
+import androidx.compose.foundation.background
 
 // ---- Shopping tab ----
 
@@ -68,7 +65,6 @@ private fun ShopRow(e: ShopEntry, me: String, kitchen: KitchenController) {
             Checkbox(
                 checked = false,
                 onCheckedChange = { kitchen.check(e.id) },
-                colors = CheckboxDefaults.colors(uncheckedColor = Jarvis.Accent),
             )
             Column(Modifier.weight(1f)) {
                 NameWithBy(e.text, KitchenFormat.byOther(e.addedByInstance, me))
@@ -78,7 +74,7 @@ private fun ShopRow(e: ShopEntry, me: String, kitchen: KitchenController) {
                     Text(listOf(q, by).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
                 }
             }
-            IconButton(onClick = { kitchen.removeShopping(e.id) }) { Icon(Icons.Default.Delete, stringResource(R.string.kt_delete), tint = Jarvis.TextMuted) }
+            IconButton(onClick = { kitchen.removeShopping(e.id) }) { Icon(LineIcons.Delete, stringResource(R.string.kt_delete), tint = Jarvis.TextMuted) }
         }
     }
 }
@@ -97,7 +93,7 @@ private fun NameWithBy(name: String, by: String?, query: String = "") {
             Box(
                 Modifier
                     .padding(start = 6.dp)
-                    .border(1.dp, Jarvis.BorderSoft, Jarvis.Pill)
+                    .background(Jarvis.SurfaceStrong, Jarvis.Pill)
                     .padding(horizontal = 7.dp, vertical = 1.dp),
             ) { Text(by, style = Jarvis.Label, color = Jarvis.TextMuted, maxLines = 1) }
         }
@@ -140,7 +136,7 @@ class StockFilterState(query: String = "", loc: String? = null) {
 private fun UseItUpSection(u: UseItUp, kitchen: KitchenController) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         MonoLabel(stringResource(R.string.ui_useup_title))
-        GlassCard(Modifier.fillMaxWidth(), padding = 8.dp, border = Jarvis.Warn) {
+        GlassCard(Modifier.fillMaxWidth(), padding = 8.dp, tone = Jarvis.Warn) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 u.items.take(8).forEach { e ->
                     val whenText = when {
@@ -193,7 +189,7 @@ private fun DuplicatesSection(rows: List<DuplicateRow>, kitchen: KitchenControll
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         MonoLabel(stringResource(R.string.ui_dups_title))
         rows.forEach { d ->
-            GlassCard(Modifier.fillMaxWidth(), padding = 8.dp, border = Jarvis.Warn) {
+            GlassCard(Modifier.fillMaxWidth(), padding = 8.dp, tone = Jarvis.Warn) {
                 Column {
                     Text(d.name, color = Jarvis.Text)
                     val labels = d.places.map { "${KitchenFormat.qty(it.qty, it.unit)} ${stockLocLabel(it.location)}" }
@@ -230,10 +226,10 @@ private fun StockSearchBar(ui: KitchenUi, kitchen: KitchenController, filter: St
     var loc by filter::loc
     val counts = StockSearch.counts(ui.stock, query)
     Column(Modifier.fillMaxWidth()) {
-        OutlinedTextField(
+        TextField(
             query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text(stringResource(R.string.ui_stock_search)) },
-            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, null, tint = Jarvis.TextMuted) } },
+            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(LineIcons.Close, null, tint = Jarvis.TextMuted) } },
         )
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(loc == null, { loc = null }, { Text("${stringResource(R.string.ui_stock_all)} ${counts[null] ?: 0}") })
@@ -254,7 +250,7 @@ private fun StockSearchBar(ui: KitchenUi, kitchen: KitchenController, filter: St
 private fun StockCard(row: StockRow, expiring: Boolean, me: String, kitchen: KitchenController, query: String, locations: List<String>) {
     var editing by rememberSaveable(row.id) { mutableStateOf(false) }
     val step = KitchenFormat.step(row.unit)
-    GlassCard(Modifier.fillMaxWidth(), padding = 8.dp, border = if (expiring) Jarvis.Warn else Jarvis.BorderSoft, onClick = { editing = true }) {
+    GlassCard(Modifier.fillMaxWidth(), padding = 8.dp, tone = if (expiring) Jarvis.Warn else Color.Unspecified, onClick = { editing = true }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 NameWithBy(row.name, KitchenFormat.byOther(row.addedByInstance, me), query)
@@ -268,7 +264,7 @@ private fun StockCard(row: StockRow, expiring: Boolean, me: String, kitchen: Kit
                 )
             }
             IconButton(onClick = { kitchen.bump(row, -step) }) { Text("−", color = Jarvis.Accent, style = MaterialTheme.typography.titleLarge) }
-            IconButton(onClick = { kitchen.bump(row, step) }) { Icon(Icons.Default.Add, stringResource(R.string.kt_more), tint = Jarvis.Accent) }
+            IconButton(onClick = { kitchen.bump(row, step) }) { Icon(LineIcons.Add, stringResource(R.string.kt_more), tint = Jarvis.Accent) }
         }
     }
     if (editing) EditQtyDialog(row, kitchen, locations) { editing = false }
@@ -282,11 +278,10 @@ private fun EditQtyDialog(row: StockRow, kitchen: KitchenController, locations: 
     LaunchedEffect(row.name) { prices = kitchen.prices(row.name) }
     AlertDialog(
         onDismissRequest = close,
-        containerColor = Jarvis.Panel,
         title = { Text(row.name) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(text, { text = it }, label = { Text(stringResource(R.string.ui_amount_at, row.unit, stockLocLabel(row.location))) }, singleLine = true)
+                TextField(text, { text = it }, label = { Text(stringResource(R.string.ui_amount_at, row.unit, stockLocLabel(row.location))) }, singleLine = true)
                 prices?.let { PriceSparkline(it) }
                 Text(stringResource(R.string.ui_stock_move_to), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

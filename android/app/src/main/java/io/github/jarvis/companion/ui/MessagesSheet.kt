@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.MessageLine
 import io.github.jarvis.companion.data.MessagesLogic
+import io.github.jarvis.companion.ui.kit.TextField
 
 /** Write to the other Jarvis: the last message each way, a text field and Send (`/messages/latest`, `/messages/send`). */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -44,10 +44,10 @@ fun MessagesSheet(c: ToolSheetsController, onDismiss: () -> Unit) {
         } else if (to != null) {
             if (recipients.size > 1) {
                 FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    recipients.forEach { p -> Pill(p, strong = p == to) { picked = p } }
+                    recipients.forEach { p -> Pill(p, selected = p == to) { picked = p } }
                 }
             }
-            OutlinedTextField(
+            TextField(
                 text, { text = it }, Modifier.fillMaxWidth().padding(top = 10.dp),
                 placeholder = { Text(stringResource(R.string.ts_msg_hint, to), color = Jarvis.TextMuted) },
                 minLines = 2,

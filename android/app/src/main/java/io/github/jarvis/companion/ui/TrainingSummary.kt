@@ -7,11 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,6 +25,10 @@ import io.github.jarvis.companion.data.PlanLogic
 import io.github.jarvis.companion.data.WoProposal
 import io.github.jarvis.companion.data.WoSummary
 import io.github.jarvis.companion.data.WorkoutLogic
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.Button
+import io.github.jarvis.companion.ui.kit.Checkbox
+import io.github.jarvis.companion.ui.kit.TextField
 
 /**
  * Finish summary: duration, sets, volume, PRs and the server's weight proposals for next time as a pre-ticked list.
@@ -49,7 +49,7 @@ internal fun FinishedDialog(s: WoSummary, unit: String, training: TrainingContro
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.ui_wo_summary, s.minutes, pluralStringResource(R.plurals.ui_wo_sets, s.sets, s.sets), WorkoutLogic.fmtVolume(s.volume, unit)))
-                if (s.prs > 0) Text("◆ " + stringResource(R.string.ui_wo_prs, s.prs), color = androidx.compose.ui.graphics.Color(0xFFF0A030))
+                if (s.prs > 0) Text("◆ " + stringResource(R.string.ui_wo_prs, s.prs), color = Jarvis.On)
                 if (s.templateId != null && s.id < 0) Text(stringResource(R.string.ui_tr_waiting_proposals), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
                 if (s.proposals.isNotEmpty()) {
                     MonoLabel(stringResource(R.string.ui_tr_next_time), Modifier.padding(top = 4.dp))
@@ -57,7 +57,7 @@ internal fun FinishedDialog(s: WoSummary, unit: String, training: TrainingContro
                         ProposalRow(p, unit, de, warm, body, checked = p.exerciseId in sel && !p.applied, enabled = !p.applied) { sel = PlanLogic.toggle(sel, p.exerciseId) }
                     }
                 }
-                if (s.templateId == null) OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.ui_wo_template_name)) })
+                if (s.templateId == null) TextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.ui_wo_template_name)) })
             }
         },
         confirmButton = {

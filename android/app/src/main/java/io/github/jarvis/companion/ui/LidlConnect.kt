@@ -15,10 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,12 +33,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.connections.ConnStatus
 import io.github.jarvis.companion.connections.LidlLogic
 import kotlinx.coroutines.launch
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.FullScreenDialog
 
 /** Connections → Accounts → Lidl Plus: status, in-app login, disconnect (which deletes the receipts). */
 @Composable
@@ -147,12 +145,12 @@ private fun LidlLoginDialog(authUrl: String, onCallback: (String) -> Unit, onClo
             clearWebData()
         }
     }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    FullScreenDialog(onClose) {
         Box(Modifier.fillMaxSize().background(Jarvis.BgBottom)) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.conn_lidl_title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
-                    IconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(R.string.ui_close_map), tint = Jarvis.Text) }
+                    IconButton(onClick = onClose) { Icon(LineIcons.Close, stringResource(R.string.ui_close_map), tint = Jarvis.Text) }
                 }
                 Box(Modifier.weight(1f).fillMaxSize()) {
                     AndroidView(factory = { web }, modifier = Modifier.fillMaxSize())

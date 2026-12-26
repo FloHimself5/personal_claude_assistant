@@ -26,8 +26,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import io.github.jarvis.companion.ui.kit.Card
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -51,6 +50,7 @@ import io.github.jarvis.companion.data.AuthGuard
 import io.github.jarvis.companion.data.DashboardLinks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import io.github.jarvis.companion.ui.kit.Button
 
 private const val COOKIE = "dashboard_token="
 /** User-Agent marker the server looks for (dashboard/app.py `APP_UA`) to hide its web nav. */

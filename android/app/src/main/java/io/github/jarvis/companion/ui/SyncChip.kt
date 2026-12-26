@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -34,6 +32,8 @@ import io.github.jarvis.companion.data.OutboxItem
 import io.github.jarvis.companion.data.OutboxLogic
 import io.github.jarvis.companion.data.QueueTrouble
 import kotlinx.coroutines.delay
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
 
 /** Which string a queued write's kind shows ("Message", "Shopping", ...). */
 private fun kindRes(kind: String): Int = when {
@@ -79,7 +79,7 @@ fun SyncChip(vm: AppViewModel, modifier: Modifier = Modifier) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SyncSheet(items: List<OutboxItem>, onRetry: (OutboxItem) -> Unit, onDiscard: (OutboxItem) -> Unit, onRetryAll: () -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(stringResource(R.string.sync_title), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)

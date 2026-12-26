@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.update.ApkInstaller
 import io.github.jarvis.companion.update.UpdateController
 import io.github.jarvis.companion.update.UpdatePhase
+import io.github.jarvis.companion.ui.kit.Switch
 
 /** Calm one-line banner on Today: "Update 0.x.y bereit · Installieren / Später". */
 @Composable
@@ -31,7 +31,7 @@ fun UpdateBanner(update: UpdateController, modifier: Modifier = Modifier) {
     val ui by update.state.collectAsStateWithLifecycle()
     val info = ui.info
     if (info == null || (ui.snoozed && ui.phase == UpdatePhase.IDLE)) return
-    GlassCard(modifier.fillMaxWidth(), border = Jarvis.Accent) {
+    GlassCard(modifier.fillMaxWidth(), tone = Jarvis.Accent) {
         UpdateBody(update, showLater = true)
     }
 }

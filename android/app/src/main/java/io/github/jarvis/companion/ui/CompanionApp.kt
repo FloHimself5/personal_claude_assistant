@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -23,7 +21,6 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,7 +38,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.data.Roles
@@ -53,7 +49,6 @@ import io.github.jarvis.companion.ui.front.MoreList
 import io.github.jarvis.companion.ui.front.SIDE_ORB_SPACE
 import io.github.jarvis.companion.ui.front.StartScreen
 import io.github.jarvis.companion.ui.front.TalkEffects
-import io.github.jarvis.companion.ui.front.frontBackground
 import io.github.jarvis.companion.ui.front.rememberJarvisTalk
 import io.github.jarvis.companion.ui.tools.Tool
 import io.github.jarvis.companion.ui.tools.LauncherPins
@@ -69,6 +64,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.rememberUpdatedState
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.SnackbarHost
+import androidx.compose.ui.unit.sp
 @Composable
 fun CompanionApp(vm: AppViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -313,7 +311,7 @@ fun CompanionApp(vm: AppViewModel) {
 
     CompositionLocalProvider(LocalUriHandler provides remember(appCtx) { LinkOpener.uriHandler(appCtx) }, LocalSettingsFocus provides focus, LocalTabRetap provides retap) {
     if (state.paired && io.github.jarvis.companion.car.DriveMode.screen) DriveScreen(vm)
-    Box(if (newLayout) Modifier.fillMaxSize().frontBackground() else Modifier.fillMaxSize().jarvisBackground()) {
+    Box(Modifier.fillMaxSize().jarvisBackground()) {
         Scaffold(
             containerColor = Color.Transparent,
             contentColor = Jarvis.Text,
@@ -443,11 +441,11 @@ private fun MorePane(
 @Composable
 private fun BottomBar(tabs: List<String>, tab: String, badges: Map<String, RowBadge>, inboxCount: Int, onCustomize: () -> Unit, select: (String) -> Unit) {
     val colors = NavigationBarItemDefaults.colors(
-        selectedIconColor = Jarvis.Accent,
-        selectedTextColor = Jarvis.Accent,
+        selectedIconColor = Jarvis.Text,
+        selectedTextColor = Jarvis.Text,
         unselectedIconColor = Jarvis.TextMuted,
         unselectedTextColor = Jarvis.TextMuted,
-        indicatorColor = Jarvis.SurfaceStrong,
+        indicatorColor = Jarvis.Surface,
     )
     // A long press opens "Customize tabs"; the release is consumed so the item underneath does not also get a tap.
     NavigationBar(
@@ -464,7 +462,7 @@ private fun BottomBar(tabs: List<String>, tab: String, badges: Map<String, RowBa
                 }
             }
         },
-        containerColor = Jarvis.BgBottom.copy(alpha = 0.8f), contentColor = Jarvis.Text, tonalElevation = 0.dp,
+        containerColor = Jarvis.BgBottom, contentColor = Jarvis.Text, tonalElevation = 0.dp,
     ) {
         tabs.forEach { id ->
             val sec = Sections.byId(id)
@@ -480,7 +478,7 @@ private fun BottomBar(tabs: List<String>, tab: String, badges: Map<String, RowBa
                             else if (BadgeLogic.anyBadge(badges)) {
                                 Badge(containerColor = if (badges.containsValue(RowBadge.NEEDS_YOU)) Jarvis.Warn else Jarvis.Accent)
                             }
-                        }) { Icon(Icons.Default.Menu, null) }
+                        }) { Icon(LineIcons.Apps, null) }
                         (id == Sections.TODAY || id == Sections.INBOX) && InboxLogic.badge(inboxCount) != null -> BadgedBox(badge = {
                             Badge(containerColor = Jarvis.Warn) { Text(InboxLogic.badge(inboxCount).orEmpty()) }
                         }) { if (sec?.icon == null) TabIconDot(sel) else Icon(sec.icon, null) }
@@ -496,7 +494,7 @@ private fun BottomBar(tabs: List<String>, tab: String, badges: Map<String, RowBa
 }
 
 @Composable
-private fun TabLabel(text: String) = Text(text.uppercase(), style = Jarvis.Label.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize), maxLines = 1)
+private fun TabLabel(text: String) = Text(text, style = Jarvis.Label.copy(fontSize = 12.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 
 /** The "tabs" of the new layout: the front page, and More as the parent of every section. */
 private val FRONT_TABS = listOf(Sections.FRONT, Sections.MORE)

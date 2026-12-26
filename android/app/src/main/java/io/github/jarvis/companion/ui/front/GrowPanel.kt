@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,9 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -55,6 +51,9 @@ import io.github.jarvis.companion.R
 import io.github.jarvis.companion.ui.Jarvis
 import io.github.jarvis.companion.ui.LocalReducedMotion
 import kotlinx.coroutines.withContext
+import io.github.jarvis.companion.ui.kit.LineIcons
+import androidx.compose.runtime.CompositionLocalProvider
+import io.github.jarvis.companion.ui.LocalStep
 
 /** True inside a section opened from the front page: the panel already shows the title, pages leave out theirs. */
 val LocalInPanel = staticCompositionLocalOf { false }
@@ -107,7 +106,7 @@ fun GrowPanel(
 ) {
     val reduced = LocalReducedMotion.current
     var own by remember { mutableStateOf<Rect?>(null) }
-    val shape = RoundedCornerShape(30.dp)
+    val shape = Jarvis.PanelShape
     Column(
         modifier.fillMaxSize().onGloballyPositioned { own = it.boundsInRoot() }.graphicsLayer {
             val p = motion.progress
@@ -124,19 +123,19 @@ fun GrowPanel(
             }
             alpha = if (reduced) p else (p / .3f).coerceIn(0f, 1f)
         }
-            .clip(shape).background(Front.Low, shape).border(2.dp, Jarvis.Accent.copy(alpha = .7f), shape)
+            .clip(shape).background(Front.Low, shape)
             .semantics { paneTitle = title }
             .padding(2.dp),
     ) {
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = if (onBack != null) 6.dp else 18.dp, end = 10.dp, top = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Jarvis.Accent) }
+            if (onBack != null) IconButton(onClick = onBack) { Icon(LineIcons.Back, stringResource(R.string.back), tint = Jarvis.Text) }
             Text(
                 title, Modifier.weight(1f).semantics { heading() }, style = frontText(26f, FontWeight.SemiBold, 1.15f), color = Front.Text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             FrontPill(stringResource(R.string.front_close), onClick = onClose)
         }
-        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) { content() }
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) { CompositionLocalProvider(LocalStep provides 1) { content() } }
     }
 }
 

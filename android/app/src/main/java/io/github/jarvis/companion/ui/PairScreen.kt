@@ -10,11 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,6 +23,9 @@ import androidx.compose.ui.unit.dp
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import io.github.jarvis.companion.data.PairLink
+import io.github.jarvis.companion.ui.kit.Button
+import io.github.jarvis.companion.ui.kit.TextField
+import io.github.jarvis.companion.ui.kit.TonalButton
 
 @Composable
 fun PairScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) {
@@ -58,21 +58,21 @@ fun PairScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) 
 
         HorizontalDivider()
         Text(stringResource(R.string.ui_or_enter_manually), style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(
+        TextField(
             value = url,
             onValueChange = { url = it },
             label = { Text(stringResource(R.string.ui_server_url_or_jarvis_link)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
+        TextField(
             value = code,
             onValueChange = { code = it },
             label = { Text(stringResource(R.string.ui_pairing_code)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedButton(
+        TonalButton(
             onClick = { PairLink.parse(url)?.let(vm::pair) ?: vm.pair(url, code) },
             enabled = !state.busy && (PairLink.parse(url) != null || (url.isNotBlank() && code.isNotBlank())),
             modifier = Modifier.fillMaxWidth(),

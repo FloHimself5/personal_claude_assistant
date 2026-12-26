@@ -12,16 +12,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.jarvis.companion.data.QuietLogic
 import io.github.jarvis.companion.data.QuietPrefs
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,6 +37,9 @@ import io.github.jarvis.companion.notify.Notifier
 import io.github.jarvis.companion.notify.NotifyRules
 import io.github.jarvis.companion.notify.NotifySettings
 import io.github.jarvis.companion.voice.SpokenSettings
+import io.github.jarvis.companion.ui.kit.Switch
+import io.github.jarvis.companion.ui.kit.TextField
+import io.github.jarvis.companion.ui.kit.TonalButton
 
 @Composable
 fun NotificationsSection(vm: AppViewModel) {
@@ -139,7 +138,7 @@ fun NotificationsSection(vm: AppViewModel) {
             },
             trailingContent = {
                 Row {
-                    OutlinedButton(onClick = { Notifier.ensureChannels(ctx); Notifier.test(ctx, id) }, enabled = canPost) { Text(stringResource(R.string.nt_test)) }
+                    TonalButton(onClick = { Notifier.ensureChannels(ctx); Notifier.test(ctx, id) }, enabled = canPost) { Text(stringResource(R.string.nt_test)) }
                     TextButton(onClick = {
                         runCatching {
                             Notifier.ensureChannels(ctx)
@@ -154,7 +153,7 @@ fun NotificationsSection(vm: AppViewModel) {
         )
     }
     if (!canPost) {
-        OutlinedButton(onClick = {
+        TonalButton(onClick = {
             if (Build.VERSION.SDK_INT >= 33) permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             else runCatching {
                 ctx.startActivity(
@@ -195,10 +194,10 @@ private fun QuietHoursCard(vm: AppViewModel) {
     }
     if (loaded == null) return
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(start, { start = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.nt_quiet_from)) }, placeholder = { Text("22:00") }, singleLine = true)
-        OutlinedTextField(end, { end = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.nt_quiet_to)) }, placeholder = { Text("07:00") }, singleLine = true)
+        TextField(start, { start = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.nt_quiet_from)) }, placeholder = { Text("22:00") }, singleLine = true)
+        TextField(end, { end = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.nt_quiet_to)) }, placeholder = { Text("07:00") }, singleLine = true)
     }
-    OutlinedTextField(
+    TextField(
         digests, { digests = it }, Modifier.fillMaxWidth(),
         label = { Text(stringResource(R.string.nt_digest_times)) }, placeholder = { Text("12:30, 18:30") }, singleLine = true,
     )

@@ -2,7 +2,6 @@ package io.github.jarvis.companion.widget
 
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -29,13 +28,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,6 +79,8 @@ import io.github.jarvis.companion.ui.markdownToAnnotated
 import io.github.jarvis.companion.voice.SpeechPlayer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.TextField
 
 private val TOUCH = 48.dp
 private const val MAX_TEXT = 4_000
@@ -142,7 +139,7 @@ internal fun TalkSheet(
     val conf = LocalConfiguration.current
     // little room (keyboard up, landscape, very large text): the orb moves next to the text field
     val compact = WindowInsets.isImeVisible || conf.screenHeightDp < 520 || conf.fontScale > 1.6f
-    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         // a tap on the home screen behind the sheet closes it (TalkBack uses the close button)
@@ -165,7 +162,7 @@ internal fun TalkSheet(
                 )
                 TalkButton(stringResource(R.string.talk_open_app), onClick = onOpenApp)
                 IconButton(onClick = onClose, Modifier.size(TOUCH)) {
-                    Icon(Icons.Filled.Close, stringResource(R.string.talk_close), tint = Jarvis.TextMuted)
+                    Icon(LineIcons.Close, stringResource(R.string.talk_close), tint = Jarvis.TextMuted)
                 }
             }
 
@@ -207,18 +204,17 @@ internal fun TalkSheet(
 
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (compact) TalkOrb(v, level, 56.dp, onOrb, Modifier.padding(end = 8.dp))
-                OutlinedTextField(
+                TextField(
                     value = draft,
                     onValueChange = { draft = it.take(MAX_TEXT) },
                     modifier = Modifier.weight(1f).heightIn(min = 56.dp).focusRequester(field),
                     placeholder = { Text(stringResource(R.string.talk_type_hint)) },
                     maxLines = 4,
-                    shape = RoundedCornerShape(28.dp),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { send() }),
                 )
                 IconButton(onClick = { send() }, Modifier.size(TOUCH), enabled = sendable) {
-                    Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.ui_send), tint = if (sendable) Jarvis.Accent else Jarvis.TextMuted)
+                    Icon(LineIcons.Send, stringResource(R.string.ui_send), tint = if (sendable) Jarvis.Accent else Jarvis.TextMuted)
                 }
             }
         }
@@ -261,10 +257,10 @@ private fun Answer(text: String, modifier: Modifier = Modifier, muted: Boolean =
 /** Like the app's pill, but at least 48 dp high and with a label that may wrap (approval texts, large fonts). */
 @Composable
 private fun TalkButton(text: String, modifier: Modifier = Modifier, strong: Boolean = false, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(24.dp)
+    val shape = Jarvis.Control
     Box(
         modifier.heightIn(min = TOUCH).widthIn(min = TOUCH).clip(shape)
-            .background(if (strong) Jarvis.SurfaceStrong else Color.Transparent, shape).border(1.dp, Jarvis.Border, shape)
+            .background(if (strong) Jarvis.AccentDim else Jarvis.Surface, shape)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, style = MaterialTheme.typography.labelLarge, color = Jarvis.Text) }

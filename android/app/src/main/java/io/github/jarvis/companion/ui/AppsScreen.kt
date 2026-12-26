@@ -15,16 +15,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,6 +43,9 @@ import io.github.jarvis.companion.ui.tools.ToolPins
 import io.github.jarvis.companion.ui.tools.ToolRegistry
 import io.github.jarvis.companion.ui.tools.localDescription
 import io.github.jarvis.companion.ui.tools.localName
+import io.github.jarvis.companion.ui.kit.DropdownMenu
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.TextField
 
 /** Everything the Apps tab needs to open and pin items; built once in [CompanionApp]. */
 class AppsHost(
@@ -113,7 +110,7 @@ private fun ItemLabel(key: String): String {
 @Composable
 private fun ItemIcon(key: String) {
     val id = AppItem.id(key)
-    if (AppItem.isTool(key)) Text(ToolRegistry.find(id)?.icon.orEmpty(), style = MaterialTheme.typography.titleLarge)
+    if (AppItem.isTool(key)) ToolRegistry.find(id)?.let { Icon(it.icon, null, tint = Jarvis.TextMuted) }
     else Sections.byId(id)?.let { SectionIcon(it) }
 }
 
@@ -186,7 +183,7 @@ private fun ToolTile(tool: Tool, host: AppsHost, modifier: Modifier) {
     val key = AppItem.tool(tool.id)
     ItemMenuBox(key, host, modifier) { long ->
         AppTile(tool.localName(ctx), tool.localDescription(ctx), null, Modifier, long, { host.openKey(key) }) {
-            Text(tool.icon, style = MaterialTheme.typography.titleLarge)
+            Icon(tool.icon, null, tint = Jarvis.TextMuted)
         }
     }
 }
@@ -195,7 +192,7 @@ private fun ToolTile(tool: Tool, host: AppsHost, modifier: Modifier) {
 @Composable
 private fun KeyChips(label: String, keys: List<String>, host: AppsHost) {
     if (keys.isEmpty()) return
-    MonoLabel(label.uppercase(), Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp))
+    MonoLabel(label, Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp))
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         keys.forEach { key ->
             ItemMenuBox(key, host) { long ->
@@ -212,10 +209,10 @@ private fun KeyChips(label: String, keys: List<String>, host: AppsHost) {
 @Composable
 private fun MigrationCard(onDismiss: () -> Unit) {
     Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-        GlassCard(Modifier.fillMaxWidth(), padding = 0.dp, border = Jarvis.Border) {
+        GlassCard(Modifier.fillMaxWidth(), padding = 0.dp) {
             Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.apps_migration), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Jarvis.Text)
-                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(R.string.cd_apps_migration_dismiss), tint = Jarvis.TextMuted) }
+                IconButton(onClick = onDismiss) { Icon(LineIcons.Close, stringResource(R.string.cd_apps_migration_dismiss), tint = Jarvis.TextMuted) }
             }
         }
     }
@@ -280,10 +277,10 @@ fun AppsScreen(
                 }
             })
         }
-        OutlinedTextField(
+        TextField(
             query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             placeholder = { Text(stringResource(R.string.apps_search_hint), color = Jarvis.TextMuted) },
-            leadingIcon = { Icon(Icons.Default.Search, null, tint = Jarvis.Accent) },
+            leadingIcon = { Icon(LineIcons.Search, null, tint = Jarvis.TextMuted) },
             singleLine = true, keyboardOptions = KeyboardOptions.Default,
         )
         if (query.isNotBlank()) {
@@ -312,11 +309,11 @@ fun AppsScreen(
         KeyChips(stringResource(R.string.apps_favourites), prefs.favourites, host)
         KeyChips(stringResource(R.string.apps_recent), prefs.recents, host)
 
-        MonoLabel(stringResource(R.string.apps_spaces).uppercase(), Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp))
+        MonoLabel(stringResource(R.string.apps_spaces), Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp))
         Box(Modifier.padding(horizontal = 16.dp)) {
             TileGrid(spaces, cols) { sp, mod ->
                 AppTile(spaceTitle(sp.id), spaceSub(sp.id), spaceBadges[sp.id], mod, null, { host.open(Spaces.pageId(sp.id)) }) {
-                    Text(sp.icon, style = MaterialTheme.typography.headlineSmall)
+                    Icon(sp.icon, null, tint = Jarvis.TextMuted)
                 }
             }
         }
@@ -324,7 +321,7 @@ fun AppsScreen(
         MoreGroup(stringResource(R.string.group_settings)) {
             MoreRow(
                 stringResource(R.string.page_settings), stringResource(R.string.apps_settings_sub), BadgeLogic.settings(badges),
-                Icons.Default.Settings,
+                LineIcons.Settings,
             ) { host.open(MorePage.SETTINGS) }
         }
         MoreGroup(stringResource(R.string.group_help)) {
@@ -360,7 +357,7 @@ fun SpaceHub(space: SpaceDef, host: AppsHost) {
     val tools = Spaces.tools(space, host.features, host.admin, host.avail)
     if (areas.isEmpty() && tools.isEmpty()) Text(stringResource(R.string.apps_space_empty), color = Jarvis.TextMuted, modifier = Modifier.padding(top = 12.dp))
     if (areas.isNotEmpty()) {
-        MonoLabel(stringResource(R.string.group_areas).uppercase(), Modifier.padding(start = 4.dp))
+        MonoLabel(stringResource(R.string.group_areas), Modifier.padding(start = 4.dp))
         Column(Modifier.fillMaxWidth().glass()) {
             areas.forEachIndexed { i, sec ->
                 if (i > 0) Divide()
@@ -372,7 +369,7 @@ fun SpaceHub(space: SpaceDef, host: AppsHost) {
         }
     }
     if (tools.isNotEmpty()) {
-        MonoLabel(stringResource(R.string.tools_title).uppercase(), Modifier.padding(start = 4.dp, top = 8.dp))
+        MonoLabel(stringResource(R.string.tools_title), Modifier.padding(start = 4.dp, top = 8.dp))
         TileGrid(tools, columns()) { t, mod -> ToolTile(t, host, mod) }
     }
 }

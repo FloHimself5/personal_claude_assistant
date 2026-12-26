@@ -14,7 +14,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -31,10 +30,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -60,6 +57,8 @@ import androidx.compose.ui.unit.sp
 import io.github.jarvis.companion.data.Jobs
 import io.github.jarvis.companion.data.LiveJob
 import kotlinx.coroutines.delay
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
 
 /** Device clock (elapsedRealtime) ticking once a second while [running]. */
 @Composable
@@ -110,9 +109,7 @@ fun AgentPill(job: LiveJob, now: Long, modifier: Modifier = Modifier.widthIn(min
     val stateText = Jobs.state(job, LocalContext.current.appStrings())
     Column(
         modifier
-            .clip(shape)
-            .background(color.copy(alpha = 0.08f), shape)
-            .border(1.dp, color.copy(alpha = 0.45f), shape)
+            .glass(shape, tone = if (job.needsYou) Jarvis.Warn else Color.Unspecified)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp)
             .semantics { contentDescription = "${job.label}: $stateText" },
@@ -131,9 +128,7 @@ fun AgentPill(job: LiveJob, now: Long, modifier: Modifier = Modifier.widthIn(min
             Spacer(Modifier.width(8.dp))
             Text(
                 when {
-                    job.done -> "✓"
-                    job.interrupted -> "⏸"
-                    !job.active -> "✗"
+                    job.done || job.interrupted || !job.active -> ""
                     else -> Jobs.clock(job.elapsedAt(now))
                 },
                 style = Jarvis.Label,
@@ -176,7 +171,7 @@ private fun StatusDot(job: LiveJob, color: Color) {
 fun JobSheet(job: LiveJob, onCancel: () -> Unit, onDismiss: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     val now = rememberTicker(job.active)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StatusDot(job, jobColor(job))
@@ -227,7 +222,6 @@ fun JobSheet(job: LiveJob, onCancel: () -> Unit, onDismiss: () -> Unit) {
             text = { Text(stringResource(R.string.ui_the_sub_agent_stops_now_wo)) },
             confirmButton = { TextButton(onClick = { confirm = false; onCancel(); onDismiss() }) { Text(stringResource(R.string.ui_cancel_task), color = Jarvis.Error) } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.ui_keep_running)) } },
-            containerColor = Jarvis.Panel,
         )
     }
 }

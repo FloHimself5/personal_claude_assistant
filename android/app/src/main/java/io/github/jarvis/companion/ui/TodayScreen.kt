@@ -3,7 +3,6 @@ package io.github.jarvis.companion.ui
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,8 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +78,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import io.github.jarvis.companion.ui.kit.LineIcons
 
 data class TodayUi(
     val data: TodayData? = null,
@@ -293,7 +290,7 @@ fun TodayScreen(
                     )
                     StatusChip(ui)
                     IconButton(onClick = { sheet = DaySheet.CUSTOMIZE }) {
-                        Icon(Icons.Default.MoreVert, stringResource(R.string.md_customize), tint = Jarvis.TextMuted)
+                        Icon(LineIcons.More, stringResource(R.string.md_customize), tint = Jarvis.TextMuted)
                     }
                 }
             }
@@ -378,7 +375,7 @@ private fun StatusChip(ui: TodayUi) {
         stringResource(R.string.md_offline, DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())))
     } ?: stringResource(R.string.md_refresh_failed)
     Row(
-        Modifier.clip(Jarvis.Pill).border(1.dp, Jarvis.BorderSoft, Jarvis.Pill).padding(horizontal = 10.dp, vertical = 4.dp),
+        Modifier.glass(Jarvis.Pill).padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(6.dp).background(Jarvis.Warn, CircleShape))
@@ -391,7 +388,6 @@ private fun StatusChip(ui: TodayUi) {
 private fun SmartCard(c: DayCard, modifier: Modifier, onClick: () -> Unit, onTick: (Int) -> Unit, onLongClick: (() -> Unit)?) {
     GlassCard(
         modifier.heightIn(min = 104.dp),
-        border = if (c.alert) Jarvis.Warn.copy(alpha = 0.7f) else Jarvis.BorderSoft,
         onClick = onClick,
         onLongClick = onLongClick,
     ) {
@@ -415,7 +411,7 @@ private fun SmartCard(c: DayCard, modifier: Modifier, onClick: () -> Unit, onTic
 private fun FocusTodos(c: DayCard, onTick: (Int) -> Unit) {
     c.focus.forEach { t ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.Checkbox(checked = false, onCheckedChange = { onTick(t.id) })
+            io.github.jarvis.companion.ui.kit.Checkbox(checked = false, onCheckedChange = { onTick(t.id) })
             TodoPriorityDot(t.priority)
             Text(
                 DayCards.clean(t.text), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,

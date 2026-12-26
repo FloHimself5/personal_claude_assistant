@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +47,7 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.share.Staging
 import java.io.File
+import io.github.jarvis.companion.ui.kit.AlertDialog
 
 private tailrec fun Context.activity(): Activity? = when (this) {
     is Activity -> this
@@ -133,7 +133,6 @@ private fun CameraCropScanner(onDone: (List<File>) -> Unit) {
     } else if (pages.isNotEmpty() && shot == null) {
         AlertDialog(
             onDismissRequest = {},
-            containerColor = Jarvis.Panel,
             title = { Text(stringResource(R.string.paper_pages, pages.size)) },
             confirmButton = { Pill(stringResource(R.string.paper_send_pages), strong = true) { onDone(pages.toList()) } },
             dismissButton = {
@@ -166,7 +165,6 @@ private fun CropDialog(file: File, onCropped: (File) -> Unit, onCancel: () -> Un
     var corner by remember { mutableStateOf(0) }
     AlertDialog(
         onDismissRequest = onCancel,
-        containerColor = Jarvis.Panel,
         title = { Text(stringResource(R.string.paper_crop)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

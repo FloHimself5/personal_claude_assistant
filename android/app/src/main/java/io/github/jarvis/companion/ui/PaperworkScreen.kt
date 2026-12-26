@@ -17,10 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -43,6 +40,9 @@ import io.github.jarvis.companion.data.PaperFields
 import io.github.jarvis.companion.data.PaperLetter
 import io.github.jarvis.companion.data.PaperworkLogic
 import java.time.LocalDate
+import io.github.jarvis.companion.ui.kit.FilterChip
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
+import io.github.jarvis.companion.ui.kit.TextField
 
 /** Paperwork: Scan document, letters waiting for review, open deadlines and the filed letters (search). */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -85,7 +85,7 @@ fun PaperworkScreen(c: PaperworkController, modifier: Modifier = Modifier) {
             if (ui.drafts.isNotEmpty()) {
                 item { MonoLabel(stringResource(R.string.paper_to_review)) }
                 items(ui.drafts, key = { "d" + it.id }) { d ->
-                    GlassCard(Modifier.fillMaxWidth(), border = Jarvis.Accent, onClick = { c.openReview(d) }) {
+                    GlassCard(Modifier.fillMaxWidth(), tone = Jarvis.Accent, onClick = { c.openReview(d) }) {
                         Text(d.fields.sender.ifBlank { "?" }, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
                         Text("${typeLabel(d.fields.type)} · ${d.fields.date.ifBlank { "?" }}", color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
                     }
@@ -113,7 +113,7 @@ fun PaperworkScreen(c: PaperworkController, modifier: Modifier = Modifier) {
             }
             item { MonoLabel(stringResource(R.string.paper_letters)) }
             item {
-                OutlinedTextField(
+                TextField(
                     ui.query, { c.search(it) }, Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.paper_search)) }, singleLine = true,
                 )
@@ -174,24 +174,24 @@ private fun ReviewSheet(d: PaperDraft, ui: PaperworkUi, c: PaperworkController) 
     )
     val savedText = stringResource(R.string.paper_saved)
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = c::closeReview, sheetState = sheet, containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = c::closeReview, sheetState = sheet) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             MonoLabel(stringResource(R.string.paper_review))
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            OutlinedTextField(sender, { sender = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.paper_sender)) }, singleLine = true)
+            TextField(sender, { sender = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.paper_sender)) }, singleLine = true)
             MonoLabel(stringResource(R.string.paper_type))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 PaperworkLogic.TYPES.forEach { t -> FilterChip(selected = type == t, onClick = { type = t }, label = { Text(typeLabel(t)) }) }
             }
-            OutlinedTextField(
+            TextField(
                 date, { date = it }, Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text(stringResource(R.string.paper_date)) },
                 isError = !PaperworkLogic.validDate(date),
             )
-            OutlinedTextField(
+            TextField(
                 deadlines, { deadlines = it }, Modifier.fillMaxWidth().heightIn(min = 80.dp),
                 label = { Text(stringResource(R.string.paper_deadlines_field)) }, minLines = 2,
                 isError = unread.isNotEmpty(),
@@ -207,14 +207,14 @@ private fun ReviewSheet(d: PaperDraft, ui: PaperworkUi, c: PaperworkController) 
                 },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+                TextField(
                     amount, { amount = it }, Modifier.weight(1f), singleLine = true,
                     label = { Text(stringResource(R.string.paper_amount, f0.currency)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
-                OutlinedTextField(refs, { refs = it }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.paper_refs)) })
+                TextField(refs, { refs = it }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.paper_refs)) })
             }
-            OutlinedTextField(summary, { summary = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.paper_summary)) }, maxLines = 4)
+            TextField(summary, { summary = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.paper_summary)) }, maxLines = 4)
             MonoLabel(stringResource(R.string.paper_needs))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("" to R.string.paper_needs_nothing, "reply" to R.string.paper_needs_reply, "payment" to R.string.paper_needs_payment).forEach { (k, res) ->

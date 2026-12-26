@@ -1,7 +1,6 @@
 package io.github.jarvis.companion.ui.front
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,8 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,11 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -65,15 +57,7 @@ import io.github.jarvis.companion.ui.OrbState
 import java.time.LocalDateTime
 import java.time.format.TextStyle as DayStyle
 import kotlinx.coroutines.delay
-
-/** The kiosk's page: a soft glow at the top over the page colour. */
-fun Modifier.frontBackground(): Modifier = background(Front.Page).drawBehind {
-    val r = size.width * 1.2f
-    drawRect(
-        Brush.radialGradient(0f to Front.Glow, .72f to Front.Glow.copy(alpha = 0f), center = Offset(size.width / 2, 0f), radius = maxOf(r, size.height * .6f)),
-        size = Size(size.width, size.height),
-    )
-}
+import io.github.jarvis.companion.ui.kit.LineIcons
 
 /** Text of the front page: the app's body face with tight, even lines. */
 internal fun frontText(size: Float, weight: FontWeight = FontWeight.Medium, line: Float = 1.3f) = TextStyle(
@@ -146,10 +130,10 @@ private fun Header(board: TileBoard, weather: String?, onOpen: (String) -> Unit)
         )
         Box(
             Modifier.size(48.dp).onGloballyPositioned { board.bounds[MorePage.SETTINGS] = it.boundsInRoot() }.clip(RoundedCornerShape(16.dp)).background(Front.High)
-                .border(2.dp, Front.Edge, RoundedCornerShape(16.dp)).clickable(role = Role.Button) { onOpen(MorePage.SETTINGS) }
+                .clickable(role = Role.Button) { onOpen(MorePage.SETTINGS) }
                 .semantics { contentDescription = settings },
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Default.Settings, null, tint = Front.Muted) }
+        ) { Icon(LineIcons.Settings, null, tint = Front.Muted) }
     }
 }
 
@@ -196,13 +180,11 @@ private fun Status(talk: JarvisTalk, plan: FrontPlan, modifier: Modifier) {
     )
 }
 
-/** His sentence with the accent rule. While he listens: what the next tap does, and the two ways out. */
+/** His sentence, centred under the orb when there is room. While he listens: what the next tap does, and the two ways out. */
 @Composable
 private fun Line(talk: JarvisTalk, board: TileBoard, plan: FrontPlan, say: String, sayLabel: String, onSay: () -> Unit, modifier: Modifier) {
     val tall = plan.step == FrontStep.TALL
     val style = frontText(if (tall) 19f else 17f)
-    val accent = Jarvis.Accent
-    val rule = Modifier.drawBehind { drawRoundRect(accent, size = Size(4.dp.toPx(), size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx())) }
     val height = with(LocalDensity.current) { (style.lineHeight * FrontLayout.minLines(plan.step)).toDp() }
     when {
         board.editing -> Row(modifier.fillMaxWidth().heightIn(min = height), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -216,10 +198,10 @@ private fun Line(talk: JarvisTalk, board: TileBoard, plan: FrontPlan, say: Strin
         }
         else -> Box(
             modifier.fillMaxWidth().heightIn(min = height).semantics { traversalIndex = -1f }.clickable(onClickLabel = sayLabel, onClick = onSay),
-            contentAlignment = Alignment.CenterStart,
+            contentAlignment = if (tall) Alignment.Center else Alignment.CenterStart,
         ) {
             Text(
-                say, Modifier.then(rule).padding(start = 16.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = style, color = Front.Text,
+                say, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = style.copy(textAlign = if (tall) TextAlign.Center else TextAlign.Start), color = Front.Text,
                 maxLines = if (plan.scroll) 12 else plan.sayLines, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -231,7 +213,7 @@ private fun Line(talk: JarvisTalk, board: TileBoard, plan: FrontPlan, say: Strin
 internal fun FrontPill(text: String, modifier: Modifier = Modifier, strong: Boolean = false, compact: Boolean = false, onClick: () -> Unit) {
     Box(
         modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp)).background(if (strong) Jarvis.Accent else Front.High)
-            .border(2.dp, if (strong) Color.Transparent else Front.Edge, RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = if (compact) 8.dp else 16.dp),
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = if (compact) 8.dp else 16.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, style = frontText(if (compact) 13f else 15f, FontWeight.SemiBold), color = if (strong) Jarvis.OnAccent else Front.Text, maxLines = 1) }
 }

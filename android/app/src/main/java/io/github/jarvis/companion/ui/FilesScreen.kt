@@ -28,17 +28,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
@@ -71,6 +65,12 @@ import io.github.jarvis.companion.data.MoneyFormat
 import io.github.jarvis.companion.files.FileCache
 import io.github.jarvis.companion.files.FileKinds
 import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.Color
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.ModalBottomSheet
+import io.github.jarvis.companion.ui.kit.SnackbarHost
+import io.github.jarvis.companion.ui.kit.TextField
 
 private fun gridPref(ctx: Context) = ctx.getSharedPreferences("files_ui", Context.MODE_PRIVATE)
 
@@ -89,16 +89,16 @@ private fun kindLabel(kind: String): String = stringResource(
     },
 ).let { if (kind in FilesLogic.KINDS || kind == FilesLogic.VAULT) it else kind }
 
-private fun kindGlyph(kind: String) = when (kind) {
-    "Letters" -> "✉️"
-    "Receipts" -> "🧾"
-    "Contracts" -> "📑"
-    "Reports" -> "📊"
-    "Photos" -> "🖼️"
-    "Documents" -> "📄"
-    "Learning" -> "🎓"
-    "Vault" -> "🔒"
-    else -> "📁"
+private fun kindIcon(kind: String) = when (kind) {
+    "Letters" -> LineIcons.Mail
+    "Receipts" -> LineIcons.Receipt
+    "Contracts" -> LineIcons.Contract
+    "Reports" -> LineIcons.Chart
+    "Photos" -> LineIcons.Image
+    "Documents" -> LineIcons.Doc
+    "Learning" -> LineIcons.Learn
+    "Vault" -> LineIcons.Lock
+    else -> LineIcons.Folder
 }
 
 /**
@@ -140,10 +140,10 @@ fun FilesScreen(c: FilesController, onOpen: (LibItem) -> Unit, onChat: () -> Uni
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            OutlinedTextField(
+            TextField(
                 ui.query, { c.setQuery(it) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                 placeholder = { Text(stringResource(R.string.files_search_hint), color = Jarvis.TextMuted) },
-                leadingIcon = { Icon(Icons.Default.Search, null, tint = Jarvis.Accent) },
+                leadingIcon = { Icon(LineIcons.Search, null, tint = Jarvis.TextMuted) },
                 singleLine = true,
             )
             if (ui.offline) Text(stringResource(R.string.files_offline), Modifier.padding(horizontal = 20.dp), color = Jarvis.Warn, style = MaterialTheme.typography.bodySmall)
@@ -205,7 +205,7 @@ private fun HomeList(c: FilesController, ui: FilesUi, onVault: () -> Unit) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEach { f ->
                     val vault = f.name == FilesLogic.VAULT
-                    FolderTile(kindGlyph(f.name), kindLabel(f.name), if (vault) stringResource(R.string.files_vault_sub) else stringResource(R.string.files_count, f.count), Modifier.weight(1f)) {
+                    FolderTile(kindIcon(f.name), kindLabel(f.name), if (vault) stringResource(R.string.files_vault_sub) else stringResource(R.string.files_count, f.count), Modifier.weight(1f)) {
                         if (vault) onVault() else c.openKind(f.name)
                     }
                 }
@@ -214,17 +214,17 @@ private fun HomeList(c: FilesController, ui: FilesUi, onVault: () -> Unit) {
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FolderTile("👤", stringResource(R.string.files_senders), stringResource(R.string.files_count, FilesLogic.senders(ui.facets).size), Modifier.weight(1f)) { c.openSenders() }
-                FolderTile("💾", stringResource(R.string.files_storage), stringResource(R.string.files_storage_sub), Modifier.weight(1f)) { c.openStorage() }
+                FolderTile(LineIcons.Person, stringResource(R.string.files_senders), stringResource(R.string.files_count, FilesLogic.senders(ui.facets).size), Modifier.weight(1f)) { c.openSenders() }
+                FolderTile(LineIcons.Disk, stringResource(R.string.files_storage), stringResource(R.string.files_storage_sub), Modifier.weight(1f)) { c.openStorage() }
             }
         }
     }
 }
 
 @Composable
-private fun FolderTile(glyph: String, title: String, sub: String, modifier: Modifier, onClick: () -> Unit) {
+private fun FolderTile(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, modifier: Modifier, onClick: () -> Unit) {
     GlassCard(modifier.fillMaxWidth(), padding = 14.dp, onClick = onClick) {
-        Text(glyph, style = MaterialTheme.typography.headlineSmall)
+        Icon(icon, null, tint = Jarvis.TextMuted)
         Text(title, Modifier.padding(top = 4.dp), color = Jarvis.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(sub, color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
     }
@@ -232,7 +232,7 @@ private fun FolderTile(glyph: String, title: String, sub: String, modifier: Modi
 
 @Composable
 private fun AttentionCard(item: LibItem, onClick: () -> Unit) {
-    GlassCard(Modifier.size(width = 220.dp, height = 96.dp), padding = 12.dp, border = Jarvis.Warn.copy(alpha = 0.5f), onClick = onClick) {
+    GlassCard(Modifier.size(width = 220.dp, height = 96.dp), padding = 12.dp, tone = Jarvis.Warn.copy(alpha = 0.5f), onClick = onClick) {
         Text(item.title, color = Jarvis.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(item.needsAttention.orEmpty(), Modifier.padding(top = 4.dp), color = Jarvis.Warn, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
@@ -253,7 +253,7 @@ private fun LibThumb(c: FilesController, item: LibItem, modifier: Modifier) {
     Box(modifier.clip(RoundedCornerShape(10.dp)).background(Jarvis.Surface), contentAlignment = Alignment.Center) {
         val b = bmp
         if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Text(FilesLogic.glyph(item), style = MaterialTheme.typography.titleLarge)
+        else Icon(LineIcons.file(item.mime, item.locked, item.source == "receipt"), null, tint = Jarvis.TextMuted)
     }
 }
 
@@ -331,7 +331,7 @@ private fun itemSub(item: LibItem): String =
 
 @Composable
 private fun ItemRow(c: FilesController, item: LibItem, snippet: String?, selected: Boolean = false, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
-    GlassCard(Modifier.fillMaxWidth(), border = if (selected) Jarvis.Accent else Jarvis.BorderSoft, padding = 10.dp, onClick = onClick, onLongClick = onLong) {
+    GlassCard(Modifier.fillMaxWidth(), tone = if (selected) Jarvis.Accent else Color.Unspecified, padding = 10.dp, onClick = onClick, onLongClick = onLong) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             LibThumb(c, item, Modifier.size(52.dp))
             Column(Modifier.weight(1f)) {
@@ -371,7 +371,7 @@ private fun SendersList(c: FilesController, ui: FilesUi) {
         items(senders, key = { "snd-" + it.name }) { s ->
             GlassCard(Modifier.fillMaxWidth(), padding = 14.dp, onClick = { c.openKind(null, s.name) }) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("👤", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.titleLarge)
+                    Icon(LineIcons.Person, null, Modifier.padding(end = 12.dp), tint = Jarvis.TextMuted)
                     Text(s.name, Modifier.weight(1f), color = Jarvis.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(s.count.toString(), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
                 }
@@ -394,7 +394,7 @@ private fun StorageList(c: FilesController, ui: FilesUi) {
             items(s.kinds.filter { it.count > 0 || it.bytes > 0 }.sortedByDescending { it.bytes }, key = { "k-" + it.kind }) { k ->
                 GlassCard(Modifier.fillMaxWidth(), padding = 12.dp) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(kindGlyph(k.kind), Modifier.padding(end = 10.dp), style = MaterialTheme.typography.titleMedium)
+                        Icon(kindIcon(k.kind), null, Modifier.padding(end = 12.dp).size(22.dp), tint = Jarvis.TextMuted)
                         Text(kindLabel(k.kind), Modifier.weight(1f), color = Jarvis.Text, style = MaterialTheme.typography.titleSmall)
                         Text(FileKinds.sizeLabel(k.bytes) + " · " + k.count, color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
                     }
@@ -434,7 +434,7 @@ private fun StorageList(c: FilesController, ui: FilesUi) {
 private fun FileSheet(item: LibItem, c: FilesController, onOpen: (LibItem) -> Unit, onShare: (LibItem) -> Unit, onAsk: (LibItem) -> Unit, onVault: () -> Unit) {
     val a = FilesLogic.actions(item)
     var dialog by rememberSaveable { mutableStateOf<String?>(null) } // rename | tags | move | delete
-    ModalBottomSheet(onDismissRequest = { c.show(null) }, containerColor = Jarvis.Panel) {
+    ModalBottomSheet(onDismissRequest = { c.show(null) }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 LibThumb(c, item, Modifier.size(72.dp))
@@ -488,7 +488,7 @@ private fun TextDialog(title: String, initial: String, label: String, onDismiss:
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = false, maxLines = 3) },
+        text = { TextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = false, maxLines = 3) },
         confirmButton = { TextButton(onClick = { onSave(text) }, enabled = title.isNotBlank()) { Text(stringResource(R.string.files_save), color = Jarvis.Accent) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.files_cancel)) } },
     )

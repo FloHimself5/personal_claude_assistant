@@ -4,7 +4,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.text.NumberFormat
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -167,22 +166,6 @@ object MoneyFormat {
 val MONEY_CATEGORIES = listOf("groceries", "restaurant", "home", "transport", "trip", "gifts", "health", "fun", "going_out", "shopping", "other")
 
 object MoneyLook {
-    fun emoji(category: String): String = when (category.lowercase()) {
-        "groceries" -> "\uD83D\uDED2"
-        "restaurant" -> "\uD83C\uDF7D\uFE0F"
-        "home" -> "\uD83C\uDFE0"
-        "transport" -> "\uD83D\uDE8C"
-        "trip" -> "\u2708\uFE0F"
-        "gifts" -> "\uD83C\uDF81"
-        "health" -> "\uD83D\uDC8A"
-        "fun" -> "\uD83C\uDFAC"
-        "going_out" -> "\uD83C\uDF78"
-        "shopping" -> "\uD83D\uDECD\uFE0F"
-        "income" -> "\uD83D\uDCB6"
-        "settle", "transfer" -> "\uD83E\uDD1D"
-        else -> "\uD83E\uDDFE"
-    }
-
     /** "Today", "Yesterday", else "Mon 8 Dec" (adds the year when it is not this one). */
     fun dayHeader(iso: String, today: LocalDate = LocalDate.now()): String {
         val d = runCatching { LocalDate.parse(iso) }.getOrNull() ?: return iso

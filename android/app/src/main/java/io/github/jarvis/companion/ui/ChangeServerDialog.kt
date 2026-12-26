@@ -1,8 +1,6 @@
 package io.github.jarvis.companion.ui
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -16,6 +14,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.ServerChange
 import io.github.jarvis.companion.data.ServerChangeResult
+import io.github.jarvis.companion.ui.kit.AlertDialog
+import io.github.jarvis.companion.ui.kit.TextField
 
 /** "Change server": enter a new address, check it with the existing token, then switch without re-pairing. */
 @Composable
@@ -34,7 +34,7 @@ fun ChangeServerDialog(vm: AppViewModel, onRepair: () -> Unit, onDismiss: () -> 
             Column {
                 val old = if (done) "" else ServerChange.hostLabel(state.serverUrl)
                 if (!done) Text(stringResource(R.string.srv_change_current, old))
-                if (!done) OutlinedTextField(
+                if (!done) TextField(
                     value = input, onValueChange = { input = it; vm.resetServerChange() },
                     label = { Text(stringResource(R.string.srv_change_hint)) }, singleLine = true, enabled = !busy,
                 )
