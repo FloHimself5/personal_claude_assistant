@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.12 (2026-12-26) — A dark kiosk, and a TV in standby is off
+- **Dark look (kiosk)**: the page, the idle screen and the room picture stay dark all day; the screen brightness and the weather line still follow the sun. "By the sun" and "Day" are in the settings under "Look".
+- **Standby (kiosk rooms)**: `standby_w` in `room.json` names the power below which a plugged device counts as off. Switching it on cuts its plug for 3 seconds, for devices that start by themselves when power returns; never for a critical plug.
+- **Fix (kiosk rooms)**: "All off / All on" no longer acts on the state of an earlier visit, and its label changes at once.
+
 ## 0.8.11 (2026-12-25) — Offline changes are not lost, a new idle screen
 - **Offline (app)**: shopping changes, to-dos, notes, ideas, journal lines, list changes, quick captures, quick expenses, replies typed into a notification and mail archiving are kept on the phone first and sent from there, once, also when the app is not opened again. Not kept: buttons, lights, calendar, settings and more; the list is in docs/app-api.md, "Offline".
 - **Late messages (app)**: a chat message that waited more than 5 minutes is sent only after you say so. "Tomorrow" counts from when it was written. Buttons in a notification are never sent later.
