@@ -346,6 +346,7 @@ def backup(p: SharePlan, root: Path) -> Path | None:
     with tarfile.open(out, "w:gz") as tar:
         for f in files:
             tar.add(f, arcname=str(f.relative_to(root)) if f.is_relative_to(root) else f.name)
+    out.chmod(0o600)
     return out
 
 
@@ -362,12 +363,16 @@ def apply(p: SharePlan, root: Path) -> Path | None:
     """Backup, move/copy, rename, then write the registry; returns the backup path."""
     bak = backup(p, root)
     p.target.parent.mkdir(parents=True, exist_ok=True)
+    p.target.parent.chmod(0o700)  # like an instance's own folder: the files in it have the default mode
     if p.feature == "contracts":
         run_contracts_merge(p, dry_run=False)  # timestamped *.bak-<time> copies next to each db
     if p.feature == "mealplan":
         for f in p.retire:
             checkpoint(f)
         run_mealplan_merge(p, dry_run=False)  # all or nothing: raises before anything is renamed
+        # The entry comes before the renames: stopped in between, everybody already uses the merged plan
+        # (never an empty own one), and running it again only finishes the renames.
+        _register(p, root)
         for f in p.retire:
             f.replace(_free_name(f))
     if p.source is not None:
@@ -396,10 +401,14 @@ def apply(p: SharePlan, root: Path) -> Path | None:
             p.target.write_text(IDEAS_HEADER, encoding="utf-8")
         for link in p.links:
             _link(link, p.target)
+    _register(p, root)
+    return bak
+
+
+def _register(p: SharePlan, root: Path) -> None:
     shared = load_shared(root)
     shared[p.feature] = p.names
     save(load(root), root, shared=shared)
-    return bak
 
 
 def run(
@@ -419,7 +428,16 @@ def run(
         echo(f"error: {e}")
         return 2
     running = [n for n in p.names if service(n).loaded()]  # type: ignore[attr-defined]
-    for line in p.describe():
+    try:
+        lines = p.describe()
+    except (
+        sqlite3.Error,
+        ValueError,
+        RuntimeError,
+    ) as e:  # a damaged file, or a merge that would lose something
+        echo(f"error: {e}; nothing was changed")
+        return 1
+    for line in lines:
         echo(line)
     if feature in NO_STOP and not restart:
         if running:

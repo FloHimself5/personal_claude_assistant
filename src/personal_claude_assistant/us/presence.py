@@ -139,11 +139,16 @@ class Presence:
         """The person's own switch. Off: the shared row is gone before this returns, and a running update cannot
         write it again; an old pause is forgotten."""
         self._share = bool(on)
-        if self.private is not None:
-            self.private.set_setting(SHARE_KEY, "1" if on else "0")
+        try:
+            if (
+                self.private is not None
+            ):  # first: a stop right after this line stays off, the start clears the row
+                self.private.set_setting(SHARE_KEY, "1" if on else "0")
+        finally:
+            if not on:  # also when the choice could not be saved
+                self.store.clear_presence()
         self.store.set_setting(PAUSE_KEY, "")
         if not on:
-            self.store.clear_presence()
             self._route = None
             return f"Presence is off. {self.partner_name()} sees nothing from you."
         await self.update(force=True)

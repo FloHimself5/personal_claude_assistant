@@ -232,7 +232,7 @@ data: {"id": "9", "role": "assistant", "text": "...", ...}
 | `job.finished` | Job with final `status` (`done`, `failed`, `cancelled`); the result card follows in chat | no (not replayed) |
 | `command` | Command `{id, type, payload, created}` (see Command protocol) | no (not replayed; the phone reads `GET /commands` on connect) |
 | `app_update` | `{versionCode}`: the APK on the server changed (checked every 5 min); the app runs its update check at once | no (not replayed) |
-| `data.changed` | `{"areas": ["shopping", "stock", "mealplan", "presence"]}`: these changed on the server, by this app, in chat or by the other instance of a shared kitchen / meal plan (within about 2 s); reload what is on screen. The app also reloads when the stream (re)connects | no (not replayed) |
+| `data.changed` | `{"areas": ["shopping", "stock", "mealplan", "presence"]}`: these changed on the server, by this app, in chat or by the other instance of a shared kitchen / meal plan (within about 2 s); reload what is on screen, with own unsent changes kept on top. The app reloads at most every 3 s, waits while it sends a change itself, and also reloads when the stream (re)connects. Older apps ignore the event | no (not replayed) |
 | `kiosk.wake` | `{"score": 0.87, "at": "2026-12-16T18:04:05+00:00"}`: the local "Hey Jarvis" wake word was heard (`kiosk.wake_word`, docs/kiosk.md). Sent **only** to the event streams of kiosk-role devices (never to owner devices); no audio, only the score and the UTC time | no (not replayed) |
 | `reset` | `{}`: the resume point is older than the kept events; reload `/messages` | no |
 
@@ -1701,7 +1701,9 @@ is computed on write and is the only thing the partner's instance ever sees.
 - `GET /household/privacy?lang=en|de` -> `{partner: name(s)|null, admin: name|null, you_are_admin, lang, notes: [str],
   areas: [{key, title, state: "private|partly|shared|off", others, stored}]}`. `others`: what the other person sees in
   their Jarvis; `stored`: what lies on the computer and is technically open to whoever can log in there. Areas: chat,
-  mail, calendar, location, kitchen, mealplan, money, lists, messages, us, health, files. Written from the running
+  mail, calendar, todos, notes, ideas, location, kitchen, mealplan, money, lists, messages, us, jokes, health, files,
+  home, kiosk (show unknown keys too). `notes` also say what lies on the phone (offline copies, unsent changes, sealed
+  mail replies). When something is uncertain the page says the less flattering version. Written from the running
   setup (share points this instance started with, the person's own presence and workout switches, shared lists), see
   `household/privacy.py`; a feature that starts sharing something new must be added there. No contents, only counts.
 
@@ -1716,7 +1718,8 @@ Off until the person switches it on (Us screen, `/presence on`); the choice is k
 changes in the config do nothing. Off deletes the shared row at once.
 
 - `GET /us/presence` -> `{share, location (the server gets the phone's location), me: {state, eta_min, paused, paused_until}, partner: {name, state, eta_min, updated_at} | null}`.
-- `POST /us/presence/share` `{on: bool}` -> same shape: the person's own switch. Chat: `/presence on | off`.
+- `POST /us/presence/share` `{on: bool}` -> same shape: the person's own switch. Chat: `/presence on | off`. Servers up
+  to 0.8.12 have neither this route nor `location` in the answer: the app then offers only pause and resume.
 - `POST /us/presence/pause` `{hours?}` -> same shape. No `hours`: paused until resumed. Chat: `/presence pause [2h|30m|1d]`.
 - `POST /us/presence/resume` -> same shape. Chat: `/presence resume`, `/presence status`.
 - Every change (own or the partner's) is published on the event bus as `us.presence_changed` (`core/events.TOPICS`).

@@ -88,8 +88,33 @@ def test_nothing_runs_without_an_open_app_and_a_missing_file_is_fine(shared, tmp
     apps["alex"].listening = False
     stores["sam"].shopping_add("Bread")
     assert live["alex"].poll() == [] and not apps["alex"].sent
-    assert DbWatch(tmp_path / "later.db", MEALPLAN_AREAS).changed() == set()
+    later = DbWatch(tmp_path / "later.db", MEALPLAN_AREAS)
+    assert later.changed() == set()
     assert not (tmp_path / "later.db").exists()
+    st = MealPlanStore(tmp_path / "later.db", "sam", "alex")
+    st.save(Plan("2026-12-14", "proposed", [Day("2026-12-14", "out", cook="out")]))
+    assert later.changed() == {"mealplan"}  # made after the start: news too
+    later.close(), st.close()
+
+
+async def test_a_change_before_the_first_look_with_an_app_is_news(tmp_path):
+    k = tmp_path / "kitchen.db"
+    sam, app = KitchenStore(k, instance="sam"), FakeApp()
+    app.listening = False
+    live = LiveRefresh([DbWatch(k, KITCHEN_AREAS)], lambda: app, 0.01)
+    stop = asyncio.Event()
+    run = asyncio.create_task(live.run(stop))
+    await asyncio.sleep(0.03)
+    sam.shopping_add("Milk")
+    app.listening = True
+    for _ in range(100):
+        if app.sent:
+            break
+        await asyncio.sleep(0.01)
+    assert app.sent == [("data.changed", {"areas": ["shopping"]})]
+    stop.set()
+    await run
+    live.close(), sam.close()
 
 
 async def test_reaches_the_open_event_stream(shared, tmp_path):

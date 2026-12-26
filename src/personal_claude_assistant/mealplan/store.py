@@ -116,12 +116,16 @@ class MealPlanStore:
         self._depth = 0
         self._db = connect(str(path), timeout=BUSY_TIMEOUT_MS / 1000)
         if me:
-            self._db.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
-            self._db.execute("PRAGMA journal_mode=WAL")
+            self.use_wal()
         self._db.executescript(_SCHEMA)
         with self.transaction():  # two instances may open an older db at the same moment
             if "owner" not in {r[1] for r in self._db.execute("PRAGMA table_info(asks)")}:
                 self._db.execute("ALTER TABLE asks ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
+
+    def use_wal(self) -> None:
+        """Two processes write this file: like the shared kitchen db, WAL and a busy timeout."""
+        self._db.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+        self._db.execute("PRAGMA journal_mode=WAL")
 
     @property
     def shared(self) -> bool:

@@ -44,7 +44,8 @@ class DbWatch:
         """The areas that differ from the last call (the first call only looks)."""
         try:
             if self._db is None:
-                if not self.path.is_file():
+                if not self.path.is_file():  # not made yet: whatever it holds later is a change
+                    self._seen = {a: hash(()) for a in self.areas}
                     return set()
                 self._db = sqlite3.connect(read_only_uri(self.path), uri=True, timeout=0.2)
             version = self._db.execute("PRAGMA data_version").fetchone()[0]
@@ -82,6 +83,10 @@ class LiveRefresh:
         return areas
 
     async def run(self, stop: asyncio.Event) -> None:
+        for (
+            w
+        ) in self.watches:  # the state at the start: a change before the first look with an app is one too
+            w.changed()
         while not stop.is_set():
             self.poll()
             try:

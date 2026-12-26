@@ -6,9 +6,13 @@ the person's own switches), so the page cannot promise more than the setup keeps
 from __future__ import annotations
 
 import logging
+import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
+
+from ..util.db import read_only_uri
 
 log = logging.getLogger("assistant")
 
@@ -36,6 +40,13 @@ class Facts:
     workouts: bool = False
     """The weekly workout count goes to the partner."""
     vault: bool = False
+    kiosk: bool = False
+    """A shared display is paired with this Jarvis."""
+    care: bool = False
+    """Medication reminders run (a refill goes on the shopping list by its name)."""
+    dormant: set[str] = field(default_factory=set)
+    """Share points this instance belongs to although the feature is off here: what was entered earlier is still
+    in the shared file."""
     history_days: float = 7
 
 
@@ -50,6 +61,10 @@ class Row:
 
 NOTHING: Text = ("{p} sees nothing of this.", "{p} sieht davon nichts.")
 UNUSED: Text = ("Not switched on.", "Nicht eingeschaltet.")
+LEFT: Text = (
+    "Part of this is switched off for you, but {p} can still see what you entered there before.",
+    "Ein Teil davon ist bei dir ausgeschaltet, aber {p} kann weiter sehen, was du dort früher eingetragen hast.",
+)
 
 
 def _join(*parts: Text | None) -> Text:
@@ -58,26 +73,39 @@ def _join(*parts: Text | None) -> Text:
 
 
 def rows(f: Facts) -> list[Row]:
+    """Every sentence here must stay true for the least flattering case; when in doubt it says more is seen."""
     out: list[Row] = []
-
-    def add(key: str, title: Text, seen: Text | None, stored: Text, whole: bool = False) -> None:
-        state = PRIVATE if seen is None else SHARED if whole else PARTLY
-        if key not in f.on:
-            state, seen, stored = OFF, None, UNUSED
-        others = UNUSED if state == OFF else NOTHING if seen is None else seen
-        out.append(Row(key, title, state, others, stored))
-
     s = f.shares
+    others = any(i != f.me for i in f.people)
+
+    def add(
+        key: str,
+        title: Text,
+        seen: Text | None,
+        stored: Text,
+        whole: bool = False,
+        points: tuple[str, ...] = (),
+    ) -> None:
+        left = LEFT if f.dormant.intersection(points) else None
+        if key not in f.on:
+            whole, seen = False, None
+            if left is None:
+                out.append(Row(key, title, OFF, UNUSED, UNUSED))
+                return
+        seen = _join(seen, left) if seen or left else None
+        state = PRIVATE if seen is None else SHARED if whole else PARTLY
+        out.append(Row(key, title, state, seen or NOTHING, stored))
+
     add("chat", ("Chat and memory", "Chat und Gedächtnis"), None, (
         "Your chats, voice messages, memory notes and Claude's session logs lie there as normal, unencrypted files.",
         "Deine Chats, Sprachnachrichten, Merkzettel und die Sitzungsprotokolle von Claude liegen dort als normale, "
         "unverschlüsselte Dateien.",
     ))  # fmt: skip
     add("mail", ("Mail", "Mail"), None, (
-        "Sender, subject and date of sorted mails, the summaries you opened, and the login to your mailbox. "
-        "With that login the mailbox itself could be read.",
-        "Absender, Betreff und Datum sortierter Mails, von dir geöffnete Zusammenfassungen und die Anmeldung für dein "
-        "Postfach. Mit dieser Anmeldung ließe sich auch das Postfach selbst lesen.",
+        "Sender, subject and date of sorted mails, the summaries you opened, reply drafts Jarvis prepared, and the "
+        "login to your mailbox. With that login the mailbox itself could be read.",
+        "Absender, Betreff und Datum sortierter Mails, von dir geöffnete Zusammenfassungen, von Jarvis vorbereitete "
+        "Antworten und die Anmeldung für dein Postfach. Mit dieser Anmeldung ließe sich auch das Postfach selbst lesen.",
     ))  # fmt: skip
     cal = [
         ("In the shared meal plan {p} sees that an evening is busy or that you eat out, never which appointment.",
@@ -89,15 +117,29 @@ def rows(f: Facts) -> list[Row]:
     ]  # fmt: skip
     add("calendar", ("Calendar", "Kalender"),
         _join(("Not your appointments.", "Nicht deine Termine."), *cal) if any(cal) else None, (
-        "The login to your calendar. With it all your appointments could be read.",
-        "Die Anmeldung für deinen Kalender. Damit ließen sich alle deine Termine lesen.",
+        "The login to your calendar, or a copy of the appointments your phone sent. All your appointments could be "
+        "read with it.",
+        "Die Anmeldung für deinen Kalender oder eine Kopie der Termine, die dein Handy geschickt hat. Damit ließen sich "
+        "alle deine Termine lesen.",
     ))  # fmt: skip
+    add("todos", ("To-dos and reminders", "Aufgaben und Erinnerungen"), (
+        ("Those the display at home shows or reads out, to anybody in the room (see there).",
+         "Die, die das Display zu Hause zeigt oder vorliest, für jeden im Raum (siehe dort).") if f.kiosk else None
+    ), ("All your to-dos and reminders.", "Alle deine Aufgaben und Erinnerungen."))  # fmt: skip
+    add("notes", ("Notes and journal", "Notizen und Tagebuch"), None, (
+        "All your notes and journal lines, unencrypted.", "Alle deine Notizen und Tagebuchzeilen, unverschlüsselt.",
+    ))  # fmt: skip
+    add("ideas", ("Ideas", "Ideen"),
+        ("Every idea, also those you wrote, with your name. {p} can change and delete them.",
+         "Jede Idee, auch deine, mit deinem Namen. {p} kann sie ändern und löschen.") if "ideas" in s else None,
+        ("All ideas.", "Alle Ideen."), whole=True, points=("ideas",))  # fmt: skip
     pres: Text | None = None
     if "us" in s:
         pres = {
-            "on": ("Home, away or on the way with a rough arrival time, because you switched it on. Never places.",
+            "on": ("Home, away or on the way with a rough arrival time, because you switched it on. Never places. "
+                   "{p}'s Jarvis may use it too, for example for the lights.",
                    "Zu Hause, unterwegs oder auf dem Weg mit grober Ankunftszeit, weil du es eingeschaltet hast. "
-                   "Nie Orte."),
+                   "Nie Orte. Der Jarvis von {p} darf es auch benutzen, zum Beispiel für das Licht."),
             "paused": ("Only that you paused sharing.", "Nur, dass du das Teilen pausiert hast."),
         }.get(f.presence)  # fmt: skip
     car: Text | None = (
@@ -108,62 +150,110 @@ def rows(f: Facts) -> list[Row]:
     add("location", ("Location", "Standort"), _join(pres, car) if pres or car else None, (
         f"Your exact positions of the last {f.history_days:g} days and your saved places.",
         f"Deine genauen Positionen der letzten {f.history_days:g} Tage und deine gespeicherten Orte.",
-    ))  # fmt: skip
+    ), points=("car",))  # fmt: skip
     add("kitchen", ("Kitchen and shopping", "Küche und Einkauf"),
-        ("Everything: shopping list, stock, recipes and who added what. {p} can change it too.",
-         "Alles: Einkaufsliste, Vorräte, Rezepte und wer was eingetragen hat. {p} kann es auch ändern.")
+        ("Everything: shopping list, stock, recipes, what was cooked or thrown away, what Jarvis fills in from your "
+         "receipts, and who added what. {p} can change it too. A display at home shows the shopping list to anybody.",
+         "Alles: Einkaufsliste, Vorräte, Rezepte, was gekocht oder weggeworfen wurde, was Jarvis aus deinen Kassenbons "
+         "einträgt, und wer was eingetragen hat. {p} kann es auch ändern. Ein Display zu Hause zeigt die Einkaufsliste "
+         "jedem.")
         if "kitchen" in s else None,
-        ("The whole kitchen.", "Die ganze Küche."), whole=True)  # fmt: skip
+        ("The whole kitchen.", "Die ganze Küche."), whole=True, points=("kitchen",))  # fmt: skip
     ask: Text | None = (
-        ("Only a dinner you ask about.", "Nur ein Abendessen, nach dem du fragst.")
+        ("A dinner you ask about, and tonight's dinner when you put {p} down as the cook.",
+         "Ein Abendessen, nach dem du fragst, und das heutige, wenn du {p} zum Kochen eingeteilt hast.")
         if "messages" in s
         else None
-    )
+    )  # fmt: skip
     whole = "mealplan" in s
     add("mealplan", ("Meal plan", "Essensplan"),
-        ("The whole week, and {p} can change it.", "Die ganze Woche, und {p} kann sie ändern.") if whole else ask,
+        ("All weeks, also past ones: dinners, who cooks, when you eat out, and who planned what when you both planned "
+         "an evening. {p} can change it.",
+         "Alle Wochen, auch vergangene: Essen, wer kocht, wann ihr auswärts esst, und wer was geplant hat, wenn ihr "
+         "beide einen Abend geplant habt. {p} kann es ändern.") if whole else ask,
         ("The whole plan.", "Der ganze Plan."), whole=whole)  # fmt: skip
     ledger = "expenses" in s
     add("money", ("Money and contracts", "Geld und Verträge"), _join(
-        ("Every entry in the shared cash book, also what you entered only for yourself.",
-         "Jeder Eintrag im gemeinsamen Kassenbuch, auch was du nur für dich eingetragen hast.") if ledger else None,
+        ("Every entry in the shared cash book, also what you entered only for yourself, with its receipts, and every "
+         "later change to it. {p} gets a short note about entries that concern both.",
+         "Jeder Eintrag im gemeinsamen Kassenbuch, auch was du nur für dich eingetragen hast, mit Belegen und jeder "
+         "späteren Änderung. Über Einträge, die beide betreffen, bekommt {p} eine kurze Notiz.") if ledger else None,
         ("All contracts with their documents.", "Alle Verträge mit ihren Dokumenten.") if "contracts" in s else None,
     ) if ledger or "contracts" in s else None, (
         "All expenses, receipts, contracts and, if you use them, your stock positions.",
         "Alle Ausgaben, Belege, Verträge und, falls du sie nutzt, deine Aktienpositionen.",
-    ), whole=ledger)  # fmt: skip
+    ), whole=ledger, points=("expenses", "contracts"))  # fmt: skip
     own, shared = f.lists
     add("lists", ("Lists", "Listen"),
-        (f"{shared} shared list(s), with everything on them. Your other {own} only you.",
-         f"{shared} geteilte Liste(n) mit allem darauf. Deine anderen {own} nur du.")
-        if "us" in s and shared else None,
+        (f"{shared} shared list(s), with everything on them and who added or ticked it. Your other {own} only you.",
+         f"{shared} geteilte Liste(n) mit allem darauf und wer was eingetragen oder abgehakt hat. Deine anderen {own} "
+         "nur du.")
+        if shared else None,
         ("All your lists, also the private ones.", "Alle deine Listen, auch die privaten."))  # fmt: skip
     add("messages", ("Messages to each other", "Nachrichten aneinander"),
-        ("Only what you send to {p} through Jarvis.", "Nur, was du {p} über Jarvis schickst.")
+        ("What you send to {p} through Jarvis, when you have read a message from {p}, and short lines your Jarvis sends "
+         "for things you use: a question about dinner or a date, a to-do for {p}, your workout count if you share it.",
+         "Was du {p} über Jarvis schickst, wann du eine Nachricht von {p} gelesen hast, und kurze Zeilen, die dein "
+         "Jarvis für Dinge schickt, die du benutzt: eine Frage zum Essen oder zu einem Date, eine Aufgabe für {p}, deine "
+         "Trainingszahl, wenn du sie teilst.")
         if "messages" in s else None,
-        ("All messages between you.", "Alle Nachrichten zwischen euch."))  # fmt: skip
+        ("All messages between you.", "Alle Nachrichten zwischen euch."), points=("messages",))  # fmt: skip
     add("us", ("Us", "Wir"),
-        ("Shared dates, matches, notes you send, and answers once both have answered. Not your votes and not your "
-         "surprises.",
-         "Gemeinsame Termine, Treffer, Notizen, die du schickst, und Antworten, sobald beide geantwortet haben. Nicht "
-         "deine Stimmen und nicht deine Überraschungen.")
+        ("Dates you share, your ideas for the list of things to do together, matches (then you both said yes), "
+         "interests you propose to share, thanks you send, how often you want questions, and answers once both have "
+         "answered. Not your single votes and not your surprises.",
+         "Termine, die du teilst, deine Ideen für die gemeinsame Liste, Treffer (dann habt ihr beide Ja gesagt), "
+         "Interessen, die du zum Teilen vorschlägst, Dank, den du schickst, wie oft du Fragen möchtest, und Antworten, "
+         "sobald beide geantwortet haben. Nicht deine einzelnen Stimmen und nicht deine Überraschungen.")
         if "us" in s else None,
-        ("Everything, also votes and surprises.", "Alles, auch Stimmen und Überraschungen."))  # fmt: skip
-    add("health", ("Health and training", "Gesundheit und Training"),
-        ("Only how many workouts you did this week, because you switched it on.",
-         "Nur, wie viele Trainings du diese Woche hattest, weil du es eingeschaltet hast.")
+        ("Everything, also votes and surprises.", "Alles, auch Stimmen und Überraschungen."), points=("us",))  # fmt: skip
+    add("jokes", ("Inside jokes", "Insider-Witze"),
+        ("Every saved joke, and a note when you add one.", "Jeder gespeicherte Witz, und eine Notiz, wenn du einen "
+         "einträgst.") if "jokes" in s else None,
+        ("All jokes.", "Alle Witze."), whole=True, points=("jokes",))  # fmt: skip
+    add("health", ("Health and training", "Gesundheit und Training"), _join(
+        ("How many workouts you did this week, because you switched it on.",
+         "Wie viele Trainings du diese Woche hattest, weil du es eingeschaltet hast.")
         if f.workouts and "messages" in s else None,
-        ("Your health values and workouts in full.", "Deine Gesundheitswerte und Trainings vollständig."),
+        ("When a medicine you track runs low, Jarvis puts it on the shared shopping list by its name.",
+         "Wenn ein Medikament, das Jarvis für dich verfolgt, knapp wird, steht es mit Namen auf der gemeinsamen "
+         "Einkaufsliste.") if f.care and "kitchen" in s else None,
+        ) if (f.workouts and "messages" in s) or (f.care and "kitchen" in s) else None,
+        ("Your health values, medicines and workouts in full.",
+         "Deine Gesundheitswerte, Medikamente und Trainings vollständig."),
         )  # fmt: skip
     vault: Text | None = (
-        ("Exception: what is in the vault is encrypted on your phone. Of it only names and sizes can be seen.",
-         "Ausnahme: Was im Tresor liegt, ist auf deinem Handy verschlüsselt. Davon sind nur Namen und Größen "
-         "sichtbar.") if f.vault else None
+        ("Exception: what is in the vault is encrypted on your phone. Of it only names, sizes and dates can be seen; "
+         "names you hid are encrypted too.",
+         "Ausnahme: Was im Tresor liegt, ist auf deinem Handy verschlüsselt. Davon sind nur Namen, Größen und Daten "
+         "sichtbar; versteckte Namen sind auch verschlüsselt.") if f.vault else None
     )  # fmt: skip
     add("files", ("Files", "Dateien"),
-        ("Only documents of shared contracts.", "Nur Dokumente gemeinsamer Verträge.")
-        if "contracts" in s else None,
+        ("Only documents of shared contracts and receipts in the shared cash book.",
+         "Nur Dokumente gemeinsamer Verträge und Belege im gemeinsamen Kassenbuch.")
+        if "contracts" in s or ledger else None,
         _join(("All your files, unencrypted.", "Alle deine Dateien, unverschlüsselt."), vault))  # fmt: skip
+    add("home", ("Lights and plugs", "Licht und Steckdosen"),
+        ("They belong to the home: {p} can see what is on, and can notice when your Jarvis switches something because "
+         "you come or leave.",
+         "Sie gehören zur Wohnung: {p} kann sehen, was an ist, und kann merken, wenn dein Jarvis etwas schaltet, weil "
+         "du kommst oder gehst.") if others else None,
+        ("The key to the lights and, if you use plugs, their power use over time.",
+         "Der Schlüssel für das Licht und, falls du Steckdosen nutzt, deren Verbrauch über die Zeit."),
+        whole="home" in s)  # fmt: skip
+    out.append(Row("kiosk", ("Display at home", "Display zu Hause"), PARTLY, (
+        "Anybody in the room, also visitors, sees and controls the shopping list, lights, plugs and room pictures, and "
+        "sees weather, departures and your to-dos that are due (not mail, not what Jarvis added itself, not the project "
+        "\"private\"). Asked, it reads out all your open to-dos. Its quiet line names a running timer, a late train, "
+        "lamps left on at night and the weather. It never shows calendar, mail, money, health or your chats.",
+        "Jeder im Raum, auch Besuch, sieht und bedient Einkaufsliste, Licht, Steckdosen und Raumbilder und sieht "
+        "Wetter, Abfahrten und deine fälligen Aufgaben (nicht aus Mails, nicht was Jarvis selbst angelegt hat, nicht das "
+        "Projekt \"privat\"). Auf Nachfrage liest es alle deine offenen Aufgaben vor. Die ruhige Zeile nennt einen "
+        "laufenden Timer, einen verspäteten Zug, nachts angelassene Lampen und das Wetter. Kalender, Mail, Geld, "
+        "Gesundheit und deine Chats zeigt es nie.",
+    ), (
+        "What is said to the display, as its own chat.", "Was zu dem Display gesagt wird, als eigener Chat.",
+    )) if f.kiosk else Row("kiosk", ("Display at home", "Display zu Hause"), OFF, UNUSED, UNUSED))  # fmt: skip
     return out
 
 
@@ -194,18 +284,50 @@ def notes(f: Facts) -> list[Text]:
     if others:
         who: Text = ("You see" if f.is_admin else "{a} sees", "Du siehst" if f.is_admin else "{a} sieht")
         out.append((
-            f"{who[0]} in the admin pages only whether a Jarvis runs, error counts, costs and versions, never contents.",
-            f"{who[1]} auf den Admin-Seiten nur, ob ein Jarvis läuft, Fehlerzahlen, Kosten und Versionen, nie Inhalte.",
+            f"{who[0]} in the admin pages for every Jarvis here: whether it runs, versions, costs, how much it is used, "
+            "which functions and services are on, which part had errors, and which automatic actions and jobs ran and "
+            "when. From a time like \"lights on when you arrive\" one can tell when somebody came home. Never what is "
+            "in chats, mails, notes or files. The admin can also switch functions on and off.",
+            f"{who[1]} auf den Admin-Seiten für jeden Jarvis hier: ob er läuft, Versionen, Kosten, wie viel er benutzt "
+            "wird, welche Funktionen und Dienste an sind, welcher Teil Fehler hatte und welche automatischen Aktionen und "
+            "Aufträge wann liefen. Aus einer Uhrzeit wie bei \"Licht an, wenn du heimkommst\" lässt sich ablesen, wann "
+            "jemand nach Hause kam. Nie, was in Chats, Mails, Notizen oder Dateien steht. Der Admin kann auch Funktionen "
+            "an- und ausschalten.",
         ))  # fmt: skip
     out.append((
-        "What you ask Jarvis goes to Claude (Anthropic) to be answered"
-        + (", over the account of the person who runs the computer." if others else "."),
-        "Was du Jarvis fragst, geht zum Beantworten an Claude (Anthropic)"
-        + (", über das Konto der Person, die den Computer betreibt." if others else "."),
+        "On your phone the app keeps copies for times without a connection (among others the last chat messages, the "
+        "briefing, lists, notes, kitchen, money, contracts and health) and the changes it has not sent yet. The phone's lock protects them; the app does not encrypt "
+        "them again. Mails from the mail page are not kept there, except a reply you changed and did not send: it is "
+        "encrypted until you send or discard it.",
+        "Auf deinem Handy hält die App Kopien für Zeiten ohne Verbindung (unter anderem letzte Chat-Nachrichten, das "
+        "Briefing, Listen, Notizen, Küche, Geld, Verträge und Gesundheit) und Änderungen, die sie noch nicht geschickt hat. Die Sperre des Handys schützt sie; "
+        "die App verschlüsselt sie nicht noch einmal. Mails von der Mail-Seite liegen nicht dort, außer einer Antwort, "
+        "die du geändert und nicht geschickt hast: Sie ist verschlüsselt, bis du sie schickst oder verwirfst.",
+    ))  # fmt: skip
+    if others:
+        out.append((
+            "What you change without a connection is sent later, also when the app is closed. In shared areas {p} sees "
+            "it from then on.",
+            "Was du ohne Verbindung änderst, wird später geschickt, auch wenn die App zu ist. In gemeinsamen Bereichen "
+            "sieht {p} es ab dann.",
+        ))  # fmt: skip
+    out.append((
+        "What you ask Jarvis, what it looks up to answer, and what it writes by itself (like briefings and summaries) "
+        "goes to Claude (Anthropic)"
+        + (", normally over the account of the person who runs the computer." if others else ".")
+        + " Some functions ask other services, for example for weather or routes.",
+        "Was du Jarvis fragst, was er zum Antworten nachschlägt und was er von selbst schreibt (etwa Briefings und "
+        "Zusammenfassungen), geht an Claude (Anthropic)"
+        + (", normalerweise über das Konto der Person, die den Computer betreibt." if others else ".")
+        + " Manche Funktionen fragen andere Dienste, zum Beispiel für Wetter oder Wege.",
     ))  # fmt: skip
     out.append((
-        "Backups hold copies of the same data, so something you delete can still be in an older backup.",
-        "Backups enthalten Kopien derselben Daten; Gelöschtes kann also noch in einem älteren Backup stehen.",
+        "Backups hold copies of the same data, so something you delete can still be in an older backup."
+        + (" Everybody's backup also holds the shared areas." if others else "")
+        + " If it is set up, an encrypted copy also lies outside this computer.",
+        "Backups enthalten Kopien derselben Daten; Gelöschtes kann also noch in einem älteren Backup stehen."
+        + (" Jedes Backup enthält auch die gemeinsamen Bereiche." if others else "")
+        + " Falls eingerichtet, liegt eine verschlüsselte Kopie auch außerhalb dieses Computers.",
     ))  # fmt: skip
     return out
 
@@ -234,7 +356,18 @@ def page(f: Facts, lang: str = "en") -> dict[str, Any]:
     }  # fmt: skip
 
 
-SHARE_POINTS = ("kitchen", "mealplan", "expenses", "contracts", "us", "messages", "car")
+SHARE_POINTS = (
+    "kitchen",
+    "mealplan",
+    "expenses",
+    "contracts",
+    "us",
+    "messages",
+    "car",
+    "home",
+    "ideas",
+    "jokes",
+)
 
 
 def share_facts(settings: Any) -> tuple[str, dict[str, str], dict[str, list[str]]]:
@@ -251,6 +384,22 @@ def share_facts(settings: Any) -> tuple[str, dict[str, str], dict[str, list[str]
         people = {}
     shares = {p: members(p) for p in SHARE_POINTS}
     return me, people, {p: [n for n in ns if n != me] for p, ns in shares.items() if me in ns and len(ns) > 1}
+
+
+def has_kiosk(settings: Any) -> bool:
+    """Whether a shared display is paired with this instance; not readable counts as yes."""
+    data = getattr(settings, "data_dir", None)
+    if data is None or not (db := Path(data) / "app.db").is_file():
+        return False
+    try:
+        con = sqlite3.connect(read_only_uri(db), uri=True, timeout=2)
+        try:
+            sql = "SELECT 1 FROM app_devices WHERE role='kiosk' AND revoked IS NULL LIMIT 1"
+            return con.execute(sql).fetchone() is not None
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return True
 
 
 def collect(
@@ -276,20 +425,40 @@ def collect(
         "us": running("us"),
         "messages": running("messages"),
         "car": running("parking"),
+        "home": running("smarthome") or running("plugs"),
+        "ideas": running("ideas"),
+        "jokes": running("jokes"),
     }
     f.shares = {p: ns for p, ns in shares.items() if live[p]}
+    # an own plan next to a registered share is not dormant: nothing of it was ever written to the shared file here
+    f.dormant = {p for p in shares if not live[p] and p not in ("mealplan", "home")}
     f.on = {"chat", "files"}
     if enabled("mail_listener") or running("mail_triage"):
         f.on.add("mail")
-    for area in ("calendar", "kitchen", "mealplan", "lists", "messages", "us"):
+    for area in (
+        "calendar",
+        "todos",
+        "notes",
+        "ideas",
+        "kitchen",
+        "mealplan",
+        "lists",
+        "messages",
+        "us",
+        "jokes",
+    ):
         if running(area):
             f.on.add(area)
     if running("location") or "car" in f.shares:
         f.on.add("location")
     if running("expenses") or running("contracts"):
         f.on.add("money")
-    if enabled("health") or running("workouts"):
+    if enabled("health") or running("health") or running("workouts") or running("routines_care"):
         f.on.add("health")
+    if running("smarthome") or running("plugs"):
+        f.on.add("home")
+    f.care = running("routines_care")
+    f.kiosk = has_kiosk(settings)
     f.history_days = float(getattr(getattr(settings, "location", None), "history_days", 7))
     f.vault = running("vault")
     pres = getattr(get("us"), "presence", None)

@@ -2,12 +2,14 @@
 
 One dinner per evening: when both planned the same evening differently, the household sees one (what the
 shared plan already has, else cooked before accepted before proposed, then the newer plan) and the other stays
-on the day as an ``option`` until somebody chooses. Nothing is dropped: afterwards every source dinner is
-looked up again and the whole merge is rolled back when one is missing. Sources are only read; a rerun adds
-nothing. The report has dates and counts, no meals."""
+on the day as an ``option`` until somebody chooses. Nothing is dropped: before anything is saved every source
+dinner is looked up in the result, and the whole merge (one transaction) is rolled back when one is missing.
+Sources are only read. The shared file remembers which weeks it took in (a hash), so a rerun adds nothing,
+also not what somebody chose against in the meantime. The report has dates and counts, no meals."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from collections.abc import Callable
@@ -58,15 +60,20 @@ class Report:
         return out
 
 
-def _rows(db: Path) -> tuple[list[tuple], list[tuple], set[str]]:
+def _rows(db: Path) -> tuple[list[tuple], list[tuple], dict[str, str]]:
     con = sqlite3.connect(read_only_uri(db), uri=True)
     try:
         plans = con.execute("SELECT week, status, days, short_by, posted, updated FROM plans").fetchall()
         asks = con.execute("SELECT msg_id, week, date, answer FROM asks").fetchall()
-        meta = {r[0] for r in con.execute("SELECT key FROM meta")}
+        meta = dict(con.execute("SELECT key, value FROM meta").fetchall())
     finally:
         con.close()
     return plans, asks, meta
+
+
+def _mark(name: str, week: str, status: str, days: str) -> tuple[str, str]:
+    """(meta key, value) that says this version of a member's week is in the shared plan."""
+    return f"merged:{name}:{week}", hashlib.sha256(f"{status}\n{days}".encode()).hexdigest()
 
 
 def meal_key(d: dict[str, Any]) -> tuple[Any, ...] | None:
@@ -131,6 +138,7 @@ def merge(sources: list[Source], target: Path, *, dry_run: bool = True) -> Repor
         if store is None:
             _merge(live, target, None, rep)
         else:
+            store.use_wal()  # the two instances that open it next find it ready
             with store.transaction():
                 _merge(live, target, store, rep)
     finally:
@@ -158,17 +166,26 @@ def _merge(live: list[Source], target: Path, store: MealPlanStore | None, rep: R
             if by and key is not None:
                 rep.dinners += 1
 
+    marks: dict[str, str] = {}
+    known: dict[str, str] = {}
+    asked: set[int] = set()
     if target.is_file():
-        for week, st, days, n, _posted, upd in _rows(target)[0]:
+        plans, own_asks, known = _rows(target)
+        asked = {a[0] for a in own_asks}
+        for week, st, days, n, _posted, upd in plans:
             take(week, st, [Day.from_json(d).json() for d in json.loads(days)], n, "", True, upd)
     for src in live:
         plans, own_asks, _meta = _rows(src.db)
         for week, st, days, n, was_posted, upd in plans:
+            key, digest = _mark(src.name, week, st, days)
+            if known.get(key) == digest:
+                continue
+            marks[key] = digest
             rows = [_source_day(d, src, upd, rep) for d in json.loads(days)]
             take(week, st, rows, n, src.name, False, upd)
             if was_posted:
                 posted.append((week, src.name))
-        asks += [(m, w, d, a, src.name) for m, w, d, a in own_asks]
+        asks += [(m, w, d, a, src.name) for m, w, d, a in own_asks if m not in asked]
 
     rep.weeks = len(weeks)
     for week, by_date in sorted(weeks.items()):
@@ -183,6 +200,8 @@ def _merge(live: list[Source], target: Path, store: MealPlanStore | None, rep: R
             st = "accepted" if "accepted" in status[week] else "proposed"
             store.put_raw(week, st, days, min(short[week]))
     if store is not None:
+        for key, digest in marks.items():
+            store.set_meta(key, digest)
         for week, name in posted:
             store.mark_posted(week, name)
         for mid, week, iso, answer, owner in asks:

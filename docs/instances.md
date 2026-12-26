@@ -295,15 +295,7 @@ unless `--apply`; tar.gz backup of every touched file to `<root>/backups/` first
 - `home`: the first member's `data/hue/credentials.json` is copied to `shared/home/hue/`; the others' are
   renamed `*.pre-share`.
 
-- `mealplan`: one week plan for the household (docs/app-api.md "Shared plan"). The members' own `data/mealplan.db` are
-  merged into `shared/mealplan/mealplan.db`; an evening both planned differently keeps both dinners, and the app
-  asks which one it should be (Kitchen → Week). All or nothing: when a dinner would be missing afterwards nothing is
-  written. The own files stay as `mealplan.db.pre-share`. Personal stays personal: who usually cooks, nudge and
-  proposal times and the budget hint come from each `config.yaml`; calendar titles are not stored in the shared plan.
-  Needs `shared.kitchen` with the same members and `mealplan.enabled: true` on each. Look first, then do it:
-  `jarvis-instances share mealplan alice bob --restart`, then the same with `--apply`.
-  Going back: stop both, take `mealplan` out of `shared:`, rename each `mealplan.db.pre-share` to `mealplan.db`, start
-  (changes made to the shared plan since then stay in the shared file only).
+- `mealplan`: one week plan for the household (docs/app-api.md "Shared plan"); see "Shared meal plan" below.
 - `messages`: nothing to move; registry entry + `shared/messages/` (the db is created on first use).
   Running members need not be stopped; restart them to turn it on (or pass `--restart`).
 - `car`: nothing to move; registry entry + `shared/car/` (`parking.db` is created on first use). Members need
@@ -322,6 +314,41 @@ unless `--apply`; tar.gz backup of every touched file to `<root>/backups/` first
 
 - `jokes`: nothing to move; registry entry + `shared/jokes/` (`jokes.db` is created on first use). Members need
   not be stopped; restart them to turn it on. Enable: `uv run jarvis-instances share jokes alice bob --apply`.
+
+### Shared meal plan
+
+The members' own `data/mealplan.db` are merged into `shared/mealplan/mealplan.db`. An evening both planned differently
+keeps both dinners, and the app asks which one it should be (Kitchen → Week). Personal stays personal: who usually
+cooks, nudge and proposal times and the budget hint come from each `config.yaml`; calendar titles are not stored in the
+shared plan ("busy evening" and "eating out" are). Past weeks are shared too.
+
+Needs, in each member's `config.yaml`: `kitchen: {enabled: true}` and `mealplan: {enabled: true}` (optional
+`mealplan.partner` with more than two members), and `shared.kitchen` with the same members. Until the command below ran
+with `--apply`, everybody keeps an own plan and nothing changes. Update the server first; apps up to 0.8.7 keep working
+with a shared plan, they only do not show the second dinner of an evening and do not refresh by themselves.
+
+```bash
+uv run jarvis-instances share mealplan alice bob --restart           # look: writes nothing
+uv run jarvis-instances share mealplan alice bob --restart --apply   # stops both, backup, merge, starts both
+```
+
+The merge is one transaction: when a dinner would be missing, or it is interrupted, the shared plan stays as it was.
+After it the `shared:` entry is written, then the own files are renamed to `mealplan.db.pre-share`. Whatever step it was
+stopped at, run the same command again: it adds nothing twice and finishes the rest. The backup is
+`<root>/backups/share-mealplan-<time>.tar.gz`.
+
+**Going back** to two separate plans:
+
+1. `jarvis-instances stop alice` and `stop bob`.
+2. Take the `mealplan:` line out of `shared:` in `<root>/instances.yaml`.
+3. For each member: `mv instances/<name>/data/mealplan.db.pre-share instances/<name>/data/mealplan.db`. When there are
+   several (`.pre-share-2`, ...), the highest number is the latest. Without one, take the file from the backup.
+4. `jarvis-instances start alice` and `start bob`.
+
+Both then have the plan they had before sharing. What was planned since then is only in
+`shared/mealplan/mealplan.db`, which stays there. Sharing again later merges into that file and its dinners come first;
+move it away before if you want to start from the two own plans. Go back like this before you return to a server
+version that does not know the shared plan (up to 0.8.12): it would show an empty own plan.
 
 ### Inside jokes
 

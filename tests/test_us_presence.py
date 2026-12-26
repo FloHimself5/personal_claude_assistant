@@ -202,6 +202,32 @@ async def test_the_person_switches_sharing_on_and_off(tmp_path):
     assert _own(pair, tmp_path, "alex", False).share is True  # survives a restart
 
 
+async def test_off_removes_the_state_also_when_the_choice_cannot_be_saved(tmp_path, monkeypatch):
+    pair = Pair(tmp_path)
+    p = _own(pair, tmp_path, "alex", True)
+    await pair.at("alex", *HOME)
+    assert await p.update() == "home"
+
+    def full(*_a) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(p.private, "set_setting", full)
+    with pytest.raises(OSError):
+        await p.set_share(False)
+    assert pair.p["sam"].view()["state"] == "unknown" and not p.share
+
+
+async def test_a_stop_before_the_removal_is_made_good_by_the_next_start(tmp_path, monkeypatch):
+    pair = Pair(tmp_path)
+    p = _own(pair, tmp_path, "alex", True)
+    await pair.at("alex", *HOME)
+    await p.update()
+    p.private.set_setting("presence_share", "0")  # killed right after the choice was written
+    again = _own(pair, tmp_path, "alex", True)
+    await again.tick()
+    assert pair.p["sam"].view()["state"] == "unknown" and not again.share
+
+
 async def test_config_opt_in_is_taken_over_once_and_never_switches_on_again(tmp_path):
     pair = Pair(tmp_path)
     p = _own(pair, tmp_path, "alex", True)

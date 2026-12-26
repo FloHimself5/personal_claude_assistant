@@ -1,6 +1,7 @@
 """One meal plan for two instances (`mealplan` share point): both write, cooks from each side,
 private reasons, merging two existing plans without losing a dinner (dry run, backup, choose), the CLI."""
 
+import json
 import sqlite3
 import subprocess
 import sys
@@ -218,6 +219,12 @@ def test_merge_keeps_both_dinners_until_one_is_chosen(pair, tmp_path):
         pair.sam.choose(DATES[1], "recipe-5")  # already decided by the other one
     pair.sam.choose(DATES[3], "")
     assert day(pair.alex, DATES[3])["recipe"]["id"] == 4 and not day(pair.alex, DATES[3])["options"]
+    # what was decided stays decided after another run; a dinner planned since then in an own plan is added
+    merge(srcs, target, dry_run=False)
+    assert day(pair.alex, DATES[1])["options"] == [] == day(pair.alex, DATES[3])["options"]
+    _own(srcs[1].db, week(1, 5, 6, "leftovers", None, 8))
+    merge(srcs, target, dry_run=False)
+    assert day(pair.alex, DATES[5])["recipe"]["id"] == 8
 
 
 async def test_regenerating_keeps_open_choices(pair, tmp_path):
@@ -349,3 +356,151 @@ def test_the_feature_opens_the_shared_plan_only_with_a_shared_kitchen(root):
     a, b = build("alex"), build("sam")
     a.svc.store.save(week(1))
     assert day(b.svc, DATES[0])["cook_name"] == "Alex" and b.svc.view(b.svc.plan_for(DATES[0]))["shared"]
+
+
+# ---- interrupted, run again, taken back ------------------------------------------------------------
+
+
+def _dinners(db: Path) -> dict[str, set[str]]:
+    """Per evening every dinner in the plan, shown or waiting as an option."""
+    con = sqlite3.connect(db)
+    out: dict[str, set[str]] = {}
+    for (raw,) in con.execute("SELECT days FROM plans"):
+        for d in json.loads(raw):
+            for x in (d, *(o["day"] for o in d.get("options") or [])):
+                if x["kind"] != "free" or x["reasons"]:
+                    out.setdefault(d["date"], set()).add(f"{x['kind']} {x['recipe_id']} {x['reasons'][:1]}")
+    con.close()
+    return out
+
+
+def _bytes(root: Path) -> dict[str, bytes]:
+    """Without SQLite's -shm/-wal: a reader of a WAL file may leave empty ones."""
+    files = [f for f in root.rglob("*") if f.is_file() and not f.name.endswith(("-shm", "-wal"))]
+    return {str(f.relative_to(root)): f.read_bytes() for f in files}
+
+
+def test_the_dry_run_writes_nothing(root):
+    registry.save(registry.load(root), root, shared={"kitchen": list(NAMES)})
+    before = _bytes(root)
+    out: list[str] = []
+    assert _run(root, [], out) == 0 and "dry run" in out[-1]
+    assert _bytes(root) == before
+
+
+@pytest.mark.parametrize("step", ["in the merge", "at the entry", "first rename", "second rename"])
+def test_interrupted_and_run_again_loses_nothing(root, monkeypatch, step):
+    registry.save(registry.load(root), root, shared={"kitchen": list(NAMES)})
+    target = root / "shared/mealplan/mealplan.db"
+    left = {"first rename": 0, "second rename": 1}.get(step, 99)
+    with monkeypatch.context() as m:
+        if step == "in the merge":
+            m.setattr(MealPlanStore, "mark_posted", _die)
+            m.setattr(MealPlanStore, "set_meta", _die)
+        elif step == "at the entry":
+            m.setattr(share, "save", _die)
+        else:
+            real, calls = share._free_name, []
+
+            def free(f: Path) -> Path:
+                calls.append(f)
+                return _die() if len(calls) > left else real(f)
+
+            m.setattr(share, "_free_name", free)
+        log: list[str] = []
+        assert _run(root, log, [], do_apply=True) == 1
+        assert log[-2:] == ["start alex", "start sam"]  # they run again whatever happened
+    shared = "mealplan" in registry.load_shared(root)
+    assert shared == ("rename" in step)
+    if step == "in the merge":
+        st = MealPlanStore(target)
+        assert st.weeks() == []
+        st.close()
+    if not shared:  # both still have their own plan, untouched
+        assert all((root / "instances" / n / "data/mealplan.db").is_file() for n in NAMES)
+    assert next((root / "backups").glob("share-mealplan-*")).stat().st_mode & 0o077 == 0
+
+    assert _run(root, [], [], do_apply=True) == 0
+    got = _dinners(target)
+    assert {k: len(v) for k, v in got.items()} == {DATES[0]: 2, DATES[1]: 2, DATES[2]: 1}
+    con = sqlite3.connect(target)
+    options = [d["options"] for d in json.loads(con.execute("SELECT days FROM plans").fetchone()[0])]
+    assert [len(o) for o in options] == [1, 1, 0, 0, 0, 0, 0]  # nothing twice
+    assert con.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    con.close()
+    for n in NAMES:
+        data = root / "instances" / n / "data"
+        assert not (data / "mealplan.db").exists() and (data / "mealplan.db.pre-share").exists()
+
+
+def _die(*_a: Any, **_k: Any) -> Any:
+    raise OSError("the machine went away")
+
+
+def test_a_killed_merge_leaves_the_target_as_it_was(tmp_path):
+    """A real kill (no exception, no rollback by Python) in the middle of the transaction."""
+    a, b = _own(tmp_path / "a.db", week(1)), _own(tmp_path / "b.db", week(2))
+    code = textwrap.dedent("""
+        import os, sys
+        from pathlib import Path
+        from personal_claude_assistant.mealplan import merge as m
+        m.MealPlanStore.set_meta = lambda *a: os._exit(9)  # written, not committed
+        a, b, t = map(Path, sys.argv[1:])
+        m.merge([m.Source("alex", a, "sam"), m.Source("sam", b, "alex")], t, dry_run=False)
+    """)
+    t = tmp_path / "t.db"
+    assert subprocess.run([sys.executable, "-c", code, str(a), str(b), str(t)]).returncode == 9
+    st = MealPlanStore(t, "alex", "sam")
+    assert st.weeks() == []
+    st.close()
+    merge([Source("alex", a, "sam"), Source("sam", b, "alex")], t, dry_run=False)
+    assert len(_dinners(t)[DATES[0]]) == 2
+
+
+def test_going_back_to_two_plans_and_sharing_again(root):
+    """The steps of docs/instances.md, "Going back"."""
+    registry.save(registry.load(root), root, shared={"kitchen": list(NAMES)})
+    own = {n: _dinners(root / "instances" / n / "data/mealplan.db") for n in NAMES}
+    assert _run(root, [], [], do_apply=True) == 0
+    shared_db = root / "shared/mealplan/mealplan.db"
+    st = MealPlanStore(shared_db, "alex", "sam")
+    p = st.get(WEEK)
+    p.days[6] = Day(DATES[6], "out", cook="out")  # planned while the plan was shared
+    st.save(p)
+    st.close()
+
+    registry.save(registry.load(root), root, shared={"kitchen": list(NAMES)})
+    for n in NAMES:
+        data = root / "instances" / n / "data"
+        (data / "mealplan.db.pre-share").rename(data / "mealplan.db")
+        assert _dinners(data / "mealplan.db") == own[n]
+    assert DATES[6] in _dinners(shared_db)  # what was planned meanwhile is still in the shared file
+
+    st = MealPlanStore(root / "instances/sam/data/mealplan.db")
+    p = st.get(WEEK)
+    p.days[4] = Day(DATES[4], "recipe", 2)
+    st.save(p)
+    st.close()
+    assert _run(root, [], [], do_apply=True) == 0
+    assert {DATES[0], DATES[4], DATES[6]} <= set(_dinners(shared_db))
+
+
+def test_a_damaged_plan_is_said_and_nothing_changes(root):
+    registry.save(registry.load(root), root, shared={"kitchen": list(NAMES)})
+    (root / "instances/sam/data/mealplan.db").write_bytes(b"not a database, but long enough to be one" * 40)
+    before = _bytes(root)
+    out: list[str] = []
+    assert _run(root, [], out, do_apply=True) == 1 and "nothing was changed" in out[-1]
+    assert _bytes(root) == before
+
+
+def test_the_answer_for_older_apps_keeps_every_field(pair):
+    """Apps up to 0.8.7 read these; the shared plan only adds fields."""
+    pair.alex.store.save(week(1, 2, "out", status="accepted"))
+    v = pair.sam.view(pair.sam.current())
+    assert {"week", "end", "status", "days", "missing", "missing_open", "budget", "short_by", "hint",
+            "partner", "can_ask", "asks_left"} <= set(v)  # fmt: skip
+    d = v["days"][0]
+    assert {"date", "weekday", "kind", "recipe", "cook", "cook_name", "quick", "reasons", "partner", "cooked",
+            "leftovers_of", "servings", "missing", "missing_count"} <= set(d)  # fmt: skip
+    assert {x["cook"] for x in v["days"]} <= {"admin", "partner", "together", "out"}
