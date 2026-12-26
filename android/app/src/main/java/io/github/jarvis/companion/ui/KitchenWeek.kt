@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.KitchenFormat
 import io.github.jarvis.companion.data.MealDay
+import io.github.jarvis.companion.data.MealOption
 import io.github.jarvis.companion.data.MealPlan
 import io.github.jarvis.companion.data.MealPlanLogic
 import java.time.LocalDate
@@ -56,6 +57,11 @@ private fun dayTitle(d: MealDay): String = when (d.kind) {
     "leftovers" -> stringResource(R.string.ui_week_leftovers)
     "out" -> stringResource(R.string.ui_week_out)
     else -> stringResource(R.string.ui_week_free)
+}
+
+@Composable
+private fun optionTitle(o: MealOption): String = o.title.ifBlank {
+    stringResource(if (o.kind == "out") R.string.ui_week_out else if (o.kind == "leftovers") R.string.ui_week_leftovers else R.string.ui_week_free)
 }
 
 /** Kitchen → Week: the days with recipe, cook, missing count; tap opens the day sheet. */
@@ -126,6 +132,7 @@ private fun DayRow(d: MealDay, plan: MealPlan, today: LocalDate, onClick: () -> 
                     if (d.cooked) stringResource(R.string.ui_week_cooked) else null,
                 )
                 if (parts.isNotEmpty()) Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = if (l.missing > 0) Jarvis.Warn else Jarvis.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (d.options.isNotEmpty()) Text(stringResource(R.string.ui_week_also, d.options.map { optionTitle(it) }.joinToString(", ")), style = MaterialTheme.typography.bodySmall, color = Jarvis.Accent, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Column(horizontalAlignment = Alignment.End) {
                 if (d.kind != "out") Chip(cookLabel(d.cook, d, plan.partner))
@@ -168,6 +175,13 @@ fun MealDaySheet(ui: MealPlanUi, week: MealPlanController, openRecipe: (Int) -> 
                 d.servings?.let { stringResource(R.string.ui_week_servings, it) },
             )
             if (meta.isNotEmpty()) Text(meta.joinToString(" · "), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+            if (d.options.isNotEmpty()) {
+                MonoLabel(stringResource(R.string.ui_week_choose))
+                Pill(stringResource(R.string.ui_week_keep, dayTitle(d)), strong = true, enabled = !ui.busy) { week.choose(d.date, null) }
+                d.options.forEach { o ->
+                    Pill(if (o.by.isBlank()) optionTitle(o) else stringResource(R.string.ui_week_option_by, optionTitle(o), o.by), enabled = !ui.busy) { week.choose(d.date, o.id) }
+                }
+            }
             if (d.reasons.isNotEmpty()) {
                 MonoLabel(stringResource(R.string.ui_week_why))
                 d.reasons.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = Jarvis.Text) }

@@ -27,15 +27,15 @@ def test_refresh_replaces_blocks_and_keeps_markers(tmp_path: Path, monkeypatch) 
     # collecting the real suite three times costs seconds; count_tests has its own tests below
     monkeypatch.setattr(rr, "count_tests", lambda root=ROOT: 123)
     src = (
-        "# T\n<!-- readme-for: 0.0 -->\n<!-- auto:features -->\nold\n<!-- /auto:features -->\n"
-        "text\n<!-- auto:stats -->\nold\n<!-- /auto:stats -->\n"
+        "# T\n<!-- readme-for: 0.0 -->\n<!-- auto:features -->\nstale text\n<!-- /auto:features -->\n"
+        "text\n<!-- auto:stats -->\nstale text\n<!-- /auto:stats -->\n"
     )
     readme = tmp_path / "README.md"
     readme.write_text(src)
     assert rr.main(["--check", "--readme", str(readme)]) == 1
     assert rr.main(["--readme", str(readme)]) == 0
     out = readme.read_text()
-    assert "old" not in out
+    assert "stale text" not in out
     for marker in (*rr.FEATURES, *rr.STATS):
         assert marker in out
     assert f"<!-- readme-for: {rr.major_minor(rr.project_version())} -->" in out

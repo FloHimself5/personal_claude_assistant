@@ -96,7 +96,7 @@ def _iso(dt: datetime) -> str:
 
 class UsStore:
     def __init__(self, path: Path | str, me: str) -> None:
-        self.me = me
+        self.me, self.path = me, Path(path)
         self._db = _open(path)
         for stmt in _SCHEMA:
             self._db.execute(stmt)
@@ -307,7 +307,7 @@ class UsStore:
 
 
 class PrivateStore:
-    """Instance-local store (never in the share point): surprises until their reveal."""
+    """Instance-local store (never in the share point): surprises until their reveal, own switches."""
 
     def __init__(self, path: Path | str) -> None:
         self._db = _open(path)
@@ -316,10 +316,19 @@ class PrivateStore:
             "reveal_at TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', events TEXT NOT NULL DEFAULT '[]', "
             "slots TEXT NOT NULL DEFAULT '[]', snooze_until TEXT, revealed_at TEXT)"
         )
+        self._db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         self._db.commit()
 
     def close(self) -> None:
         self._db.close()
+
+    def setting(self, key: str) -> str | None:
+        row = self._db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def set_setting(self, key: str, value: str) -> None:
+        self._db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?,?)", (key, value))
+        self._db.commit()
 
     def add(self, title: str, reveal_at: str, notes: str, events: list[dict], slots: list[list[str]]) -> int:
         cur = self._db.execute(

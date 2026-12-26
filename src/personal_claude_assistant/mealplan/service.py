@@ -10,6 +10,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import date, datetime, time, timedelta, tzinfo
+from functools import wraps
 from typing import Any
 
 from ..config import MealPlanConfig
@@ -30,7 +31,7 @@ from .planner import (
     week_dates,
     weekday_name,
 )
-from .store import MealPlanStore, Plan
+from .store import MealPlanStore, Plan, day_from_shared
 
 log = logging.getLogger("assistant")
 
@@ -41,6 +42,17 @@ ANSWER = {"Yes": "yes", "Something else": "no", "Not home": "away"}
 PRICE_UNIT = {"g": ("kg", 1000.0), "ml": ("l", 1000.0), "pcs": ("Stk", 1.0)}
 OPEN = "mealplan"
 """Deep link of the plan's notifications (the app opens Kitchen → Week)."""
+
+
+def _atomic(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """The whole method is one transaction: the plan it reads cannot change under it (shared plan)."""
+
+    @wraps(fn)
+    def run(self: Any, *args: Any, **kw: Any) -> Any:
+        with self.store.transaction():
+            return fn(self, *args, **kw)
+
+    return run
 
 
 def _short_day(iso: str) -> str:
@@ -77,7 +89,10 @@ class MealPlanService:
         quiet: Any = None,
         names: dict[str, str] | None = None,
         clock: Callable[[], datetime] | None = None,
+        members: dict[str, str] | None = None,
     ) -> None:
+        """`members`: instance -> person of the ``mealplan`` share point (a shared plan)."""
+        self.members = dict(members or {})
         self.cfg, self.kitchen, self.store = cfg, kitchen, store
         self.calendar, self.messages, self.post, self.tz, self.quiet = calendar, messages, post, tz, quiet
         self._prices = prices or (lambda: getattr(kitchen, "prices", None))
@@ -110,7 +125,11 @@ class MealPlanService:
         others = list(m.others)
         return others[0] if len(others) == 1 else None
 
-    def cook_name(self, cook: str) -> str:
+    def cook_name(self, cook: str, who: str = "") -> str:
+        """`who`: the cook's instance name in a shared plan."""
+        if cook == "partner" and self.store.shared:
+            name = who if who and who != self.store.me else self.store.partner
+            return self.members.get(name) or name.capitalize() or self.names["partner"]
         if cook == "partner" and self.partner and self.messages is not None:
             return str(self.messages.person(self.partner))
         return self.names.get(cook, cook)
@@ -173,6 +192,8 @@ class MealPlanService:
         collection is too small (nothing is invented)."""
         monday = monday_of(week) if week else self.target_week()
         old = self.store.get(monday.isoformat())
+        if self.store.shared and old is not None and not regenerate:
+            return old  # the household has a plan for that week: never replace it unasked
         avoid = [d.recipe_id for d in old.days if d.recipe_id] if old is not None and regenerate else []
         ranker = self.ranker(avoid)
         if len(ranker.recipes) < self.cfg.min_recipes:
@@ -183,7 +204,27 @@ class MealPlanService:
             dates, evenings, ranker, today=self.today(), leftovers=self.cfg.leftovers,
             quick_max=self.cfg.quick_max_min, cooks=dict(self.cfg.cooks), default_cook=self.cfg.default_cook,
         )  # fmt: skip
-        return self.store.save(Plan(monday.isoformat(), "proposed", days, short))
+        new = Plan(monday.isoformat(), "proposed", days, short)
+        with self.store.transaction():
+            now = self.store.get(new.week) if self.store.shared else None
+            if now is not None:
+                if not regenerate:
+                    return now  # the partner was faster while this one was being planned
+                self._keep_from(new, now)
+            return self.store.save(new)
+
+    def _keep_from(self, new: Plan, old: Plan) -> None:
+        """A regenerated shared week keeps what is over, what was cooked and the open choices."""
+        before = {d.date: d for d in old.days}
+        today = self.today().isoformat()
+        for i, d in enumerate(new.days):
+            was = before.get(d.date)
+            if was is None:
+                continue
+            if was.cooked or was.date < today:
+                new.days[i] = was
+            else:
+                d.options = was.options
 
     # ---- derived view ------------------------------------------------------------------------
     def _recipe(self, rid: int | None) -> Recipe | None:
@@ -306,14 +347,20 @@ class MealPlanService:
         for d in plan.days:
             r = self._recipe(d.recipe_id)
             miss = per_day.get(d.date, [])
+            row = d.json()
+            for k in ("cook_who", "asked_by"):
+                row.pop(k)
+            if d.asked_by and d.asked_by != self.store.me:
+                row["partner"] = None  # the partner's own question to me, not one of mine
             days.append(
                 {
-                    **d.json(),
+                    **row,
+                    "options": [self._option_view(o) for o in d.options],
                     "weekday": WEEKDAYS[d.weekday],
                     "recipe": None if r is None else {
                         "id": r.id, "title": r.title, "time_min": r.time_min, "servings": r.servings,
                     },
-                    "cook_name": self.cook_name(d.cook),
+                    "cook_name": self.cook_name(d.cook, d.cook_who),
                     "missing": [{k: m[k] for k in ("name", "qty", "unit")} for m in miss],
                     "missing_count": len(miss),
                     "similar": subs.get(d.date, []),
@@ -334,17 +381,44 @@ class MealPlanService:
             "budget": self.budget(missing),
             "short_by": plan.short_by,
             "hint": hint,
-            "partner": self.cook_name("partner") if self.partner else None,
+            "partner": self.cook_name("partner") if self.partner or self.store.partner else None,
+            "shared": self.store.shared,
             "can_ask": self.can_ask(plan),
             "asks_left": max(0, self.cfg.ask_max - self.store.asks_in(plan.week)),
         }
 
+    def _option_view(self, o: dict[str, Any]) -> dict[str, Any]:
+        d = Day.from_json(o["day"])
+        r = self._recipe(d.recipe_id)
+        by = str(o.get("by") or "")
+        title = r.title if r is not None else (d.reasons[0] if d.kind == "free" and d.reasons else "")
+        return {"id": o["id"], "kind": d.kind, "title": title, "by": self.members.get(by) or by.capitalize()}
+
     # ---- changes -----------------------------------------------------------------------------
+    @_atomic
+    def choose(self, iso: str, option: str) -> Plan:
+        """Two dinners were planned for one evening: take `option` ("" keeps the one shown). The others go."""
+        plan = self.plan_for(iso)
+        day = plan.day(iso)
+        if not option:
+            day.options = []
+            return self.store.save(plan)
+        hit = next((o for o in day.options if o["id"] == option), None)
+        if hit is None:
+            raise LookupError("that choice is no longer there")
+        raw = {**hit["day"], "date": iso, "options": []}
+        picked = Day.from_json(day_from_shared(raw, self.store.me) if self.store.shared else raw)
+        plan.days = [picked if d.date == iso else d for d in plan.days]
+        return self.store.save(plan)
+
+    @_atomic
     def accept(self, plan: Plan, add_missing: bool = False) -> tuple[Plan, list[str]]:
+        plan = self.store.get(plan.week) or plan
         plan.status = "accepted"
         self.store.save(plan)
         return plan, (self.add_missing(plan) if add_missing else [])
 
+    @_atomic
     def add_missing(self, plan: Plan) -> list[str]:
         """Put the plan's missing items on the shopping list, skipping what is already on it."""
         added = []
@@ -375,6 +449,7 @@ class MealPlanService:
             for r in picks
         ]
 
+    @_atomic
     def set_recipe(self, iso: str, recipe_id: int) -> Plan:
         plan = self.plan_for(iso)
         r = self.kstore.recipe(int(recipe_id))
@@ -388,6 +463,7 @@ class MealPlanService:
         day.partner = None if day.partner in ("yes", "no") else day.partner
         return self.store.save(plan)
 
+    @_atomic
     def swap(self, iso: str) -> tuple[Plan, str]:
         """The next best recipe for the day; returns the plan and a line saying what changed."""
         alts = self.alternatives(iso, 1)
@@ -396,6 +472,7 @@ class MealPlanService:
         plan = self.set_recipe(iso, alts[0]["recipe"]["id"])
         return plan, f"{weekday_name(iso)}: {alts[0]['recipe']['title']}."
 
+    @_atomic
     def swap_days(self, a: str, b: str) -> Plan:
         plan = self.plan_for(a)
         da, db = plan.day(a), plan.day(b)
@@ -410,6 +487,7 @@ class MealPlanService:
         wd = WEEKDAYS[date.fromisoformat(iso).weekday()]
         return dict(self.cfg.cooks).get(wd, self.cfg.default_cook)  # type: ignore[call-overload]
 
+    @_atomic
     def set_cook(self, iso: str, cook: str) -> Plan:
         if cook not in COOKS:
             raise ValueError(f"cook must be one of {', '.join(COOKS)}")
@@ -422,6 +500,7 @@ class MealPlanService:
             day.kind, day.reasons = "free", []
         return self.store.save(plan)
 
+    @_atomic
     def set_kind(self, iso: str, kind: str) -> Plan:
         """Mark a day as out / leftovers / free (a recipe day comes from `set_recipe`)."""
         if kind not in KINDS or kind == "recipe":
@@ -439,6 +518,7 @@ class MealPlanService:
             day.cook = self._usual_cook(iso)
         return self.store.save(plan)
 
+    @_atomic
     def mark_cooked(self, iso: str) -> tuple[Plan, list[tuple[str, float, str]]]:
         """The day's recipe was cooked: stock goes down like `/kitchen/recipes/{id}/cooked`."""
         plan = self.plan_for(iso)
@@ -464,6 +544,7 @@ class MealPlanService:
         )
         return f"{what} on {weekday_name(day.date)}?"
 
+    @_atomic
     def ask(self, iso: str) -> tuple[Plan, str]:
         """One tap: the partner's Jarvis shows "<recipe> on <weekday>?" (Yes / Something else / Not home)."""
         plan = self.plan_for(iso)
@@ -505,23 +586,31 @@ class MealPlanService:
             if not replies:
                 continue
             state = ANSWER.get(replies[0].text.strip(), "yes")
-            self.store.answer(mid, state)
-            plan = self.store.get(week)
-            if plan is None:
+            hit = self._apply_answer(mid, week, iso, state)
+            if hit is None:
                 continue
-            try:
-                day = plan.day(iso)
-            except LookupError:
-                continue
-            day.partner = state
-            if state == "away":
-                day.servings = 1 if day.kind == "recipe" else day.servings
-                if day.cook in ("partner", "together"):
-                    day.cook = "admin"
-            self.store.save(plan)
             n += 1
-            await self._after_answer(plan, day, state)
+            await self._after_answer(*hit, state)
         return n
+
+    @_atomic
+    def _apply_answer(self, mid: int, week: str, iso: str, state: str) -> tuple[Plan, Day] | None:
+        self.store.answer(mid, state)
+        plan = self.store.get(week)
+        if plan is None:
+            return None
+        try:
+            day = plan.day(iso)
+        except LookupError:
+            return None
+        if self.store.shared and day.ask_id != mid:
+            return None  # the evening was changed since: the answer is about another dinner
+        day.partner = state
+        if state == "away":
+            day.servings = 1 if day.kind == "recipe" else day.servings
+            if day.cook in ("partner", "together"):
+                day.cook = "admin"
+        return self.store.save(plan), day
 
     async def _after_answer(self, plan: Plan, day: Day, state: str) -> None:
         if self.post is None or state == "yes":
@@ -619,7 +708,7 @@ class MealPlanService:
         text, card, actions = self.card(plan)
         ids = await self._post(text, actions, card=card, kind=kind, tier=tier)
         plan.posted = True
-        self.store.save(plan)
+        self.store.mark_posted(plan.week)
         return ids
 
     async def post_missing_confirm(self, plan: Plan) -> bool:
@@ -712,6 +801,8 @@ class MealPlanService:
             day = plan.day(now.date().isoformat())
         except LookupError:
             return False
+        if self.store.shared:
+            return await self._nudge_me(plan, day)
         if day.nudged:
             return False
         d = next(x for x in self.view(plan)["days"] if x["date"] == day.date)
@@ -729,6 +820,16 @@ class MealPlanService:
                 log.warning("mealplan: could not nudge the partner")
         return True
 
+    async def _nudge_me(self, plan: Plan, day: Day) -> bool:
+        """Shared plan: every member's own Jarvis nudges its own person, so nobody gets it twice."""
+        if day.cook not in ("admin", "together") or not self.store.claim(f"nudged:{self.store.me}", day.date):
+            return False
+        text = self._nudge_text(next(x for x in self.view(plan)["days"] if x["date"] == day.date))
+        if text is None:
+            return False
+        await self._post(text, kind="nudge", tier="for_you")
+        return True
+
     # ---- the loop ----------------------------------------------------------------------------
     def proposal_due(self, now: datetime) -> bool:
         h, m = (int(x) for x in self.cfg.propose_time.split(":"))
@@ -738,8 +839,7 @@ class MealPlanService:
 
     async def tick(self, now: datetime | None = None) -> None:
         now = now or self.now()
-        if self.proposal_due(now):
-            self.store.set_meta("proposed_on", now.date().isoformat())
+        if self.proposal_due(now) and self.store.claim("proposed_on", now.date().isoformat()):
             monday = monday_of(now.date()) + timedelta(days=7)
             existing = self.store.get(monday.isoformat())
             if existing is None:

@@ -37,22 +37,37 @@ class MealPlanController(
     private val onError: (Exception) -> Unit,
     private val onShopping: () -> Unit = {},
     private val onStock: () -> Unit = {},
+    /** The live refresh waits while a change of this phone is on its way. */
+    private val live: () -> LiveReload? = { null },
 ) {
     private val _state = MutableStateFlow(MealPlanUi())
     val state: StateFlow<MealPlanUi> = _state
 
+    /** Counts the changes made here: a plan asked for before one of them must not replace its answer. */
+    private var changes = 0
+
     fun refresh() {
         val a = api() ?: return
+        val before = changes
         _state.update { it.copy(loading = true) }
         scope.launch {
             try {
                 val r = a.mealPlan()
-                _state.update { it.copy(plan = r.plan, loaded = true, loading = false) }
+                _state.update { it.copy(plan = if (changes == before) r.plan else it.plan, loaded = true, loading = false) }
             } catch (e: Exception) {
                 _state.update { it.copy(loading = false, loaded = true) }
                 onError(e)
             }
         }
+    }
+
+    /** The plan as the server has it now, without spinner or error (the other person changed it). */
+    suspend fun reloadQuietly() {
+        val a = api() ?: return
+        val before = changes
+        val r = if (_state.value.busy) null else runCatching { a.mealPlan() }.getOrNull() ?: return
+        if (r != null && changes == before) _state.update { it.copy(plan = r.plan) }
+        else live()?.again("mealplan") // an own change is on its way or crossed this answer: look again after it
     }
 
     fun propose(regenerate: Boolean = false) = act { a ->
@@ -110,6 +125,9 @@ class MealPlanController(
 
     fun cooked(date: String) = day(date, JSONObject().put("action", "cooked")) { onStock() }
 
+    /** Two dinners planned for one evening: take [option], or null to keep the one shown; the others go. */
+    fun choose(date: String, option: String?) = day(date, JSONObject().put("action", "choose").put("option", option.orEmpty()))
+
     fun ask(date: String) = day(date, JSONObject().put("action", "ask"))
 
     private fun day(date: String, body: JSONObject, reopen: Boolean = false, close: Boolean = false, after: () -> Unit = {}) = act { a ->
@@ -126,10 +144,11 @@ class MealPlanController(
     private fun act(block: suspend (Api) -> Unit) {
         val a = api() ?: return
         if (_state.value.busy) return
+        changes++
         _state.update { it.copy(busy = true) }
         scope.launch {
             try {
-                block(a)
+                live()?.writing { block(a) } ?: block(a)
             } catch (e: Exception) {
                 onError(e)
             } finally {

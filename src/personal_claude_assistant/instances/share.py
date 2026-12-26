@@ -19,6 +19,10 @@ every touched file to ``<root>/backups/`` first):
   so the shared file works from the first message. Members need not be stopped; a restart lets their
   workspace guard allow the shared file (the store also merges a leftover own file on its first start).
 
+- mealplan: the members' own ``data/mealplan.db`` are merged into ``<root>/shared/mealplan/mealplan.db``
+  (``mealplan/merge.py``: an evening both planned keeps both dinners until one is chosen), then renamed
+  ``*.pre-share``. Needs the kitchen shared by the same members (the plan names its recipes).
+
 An existing shared file is kept (then every member's own copy is renamed). Members must be stopped, or
 ``--restart`` stops them, migrates and starts them again. Dry run unless ``apply``."""
 
@@ -32,6 +36,7 @@ import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from ..ideas.store import merge_legacy
@@ -50,12 +55,15 @@ JOKES_DB = "jokes.db"
 EXPENSES_DB = "expenses.db"
 US_DB = "us.db"
 CONTRACTS_DB = "contracts.db"
+MEALPLAN_DB = "mealplan.db"
 IDEAS = "ideas.md"
 IDEAS_HEADER = "# Ideas\n\n"
 NO_DATA = ("messages", "car", "jokes", "expenses", "us", "contracts")
 """Share points without per-instance data to bring along (registry entry + folder only)."""
 NO_STOP = ("messages", "ideas", "car", "jokes", "expenses", "us", "contracts")
 """Share points whose members may keep running during the migration (restart to turn them on)."""
+WITH_WAL = ("kitchen", "mealplan")
+"""SQLite share points whose files are moved or renamed: their ``-wal``/``-shm`` go along."""
 
 
 @dataclass
@@ -74,7 +82,8 @@ class SharePlan:
     legacy: list[Path] = field(default_factory=list)
     """ideas: members' own inbox files (``workspace/ideas.md``) folded into the shared file."""
     root: Path | None = None
-    """contracts: the instances root (to find every member's ``contracts.db``, library and paperwork)."""
+    """contracts, mealplan: the instances root (to find every member's own db)."""
+    notes: list[str] = field(default_factory=list)
 
     @property
     def touched(self) -> list[Path]:
@@ -84,7 +93,7 @@ class SharePlan:
             files.append(self.target)
         out: list[Path] = []
         for f in files:
-            out += [f, *_sidecars(f)] if self.feature == "kitchen" else [f]
+            out += [f, *_sidecars(f)] if self.feature in WITH_WAL else [f]
         return [f for f in dict.fromkeys(out) if f.exists()]
 
     def describe(self) -> list[str]:
@@ -107,6 +116,9 @@ class SharePlan:
                 "  merge the members' contracts.db into the shared one (backups first, originals kept):"
             )
             lines += [f"  {x}" for x in run_contracts_merge(self, dry_run=True).lines()]
+        if self.feature == "mealplan":
+            lines += [f"  {x}" for x in run_mealplan_merge(self, dry_run=True).lines()]
+        lines += [f"  note: {x}" for x in self.notes]
         return lines
 
 
@@ -139,6 +151,8 @@ def plan(feature: str, names: list[str], root: Path) -> SharePlan:
             "contracts": CONTRACTS_DB,
         }.get(feature, MESSAGES_DB)
         return SharePlan(feature, names, feature_dir(feature, root) / db, move=False, root=root)
+    if feature == "mealplan":
+        return _mealplan_plan(names, root)
     rel = {"kitchen": KITCHEN_DB, "ideas": IDEAS}.get(feature, HUE_CREDS)
     target = feature_dir(feature, root) / rel
     p = SharePlan(feature, names, target, move=feature in ("kitchen", "ideas"))
@@ -159,6 +173,81 @@ def plan(feature: str, names: list[str], root: Path) -> SharePlan:
         if f.exists() and f != p.source:
             p.retire.append(f)
     return p
+
+
+def _own_mealplan(name: str, root: Path) -> Path:
+    return instance_dir(name, root) / "data" / MEALPLAN_DB
+
+
+def _mealplan_plan(names: list[str], root: Path) -> SharePlan:
+    if not set(names) <= set(load_shared(root).get("kitchen") or []):
+        raise ValueError(
+            "a shared meal plan needs a shared kitchen (it names the kitchen's recipes); first: "
+            f"jarvis-instances share kitchen {' '.join(names)}"
+        )
+    p = SharePlan("mealplan", names, feature_dir("mealplan", root) / MEALPLAN_DB, move=False, root=root)
+    p.retire = [f for n in names if (f := _own_mealplan(n, root)).is_file()]
+    for n in names:
+        if not _mealplan_on(instance_dir(n, root)):
+            p.notes.append(
+                f"{n}: mealplan.enabled is not on in config.yaml, so {n} will not see the plan yet"
+            )
+    return p
+
+
+def _mealplan_on(base: Path) -> bool:
+    import yaml
+
+    from .overrides import load as load_overrides
+    from .overrides import merge as merge_overrides
+
+    try:
+        cfg = yaml.safe_load((base / "config.yaml").read_text(encoding="utf-8")) or {}
+        cfg = merge_overrides(cfg, load_overrides(base))
+        return bool((cfg.get("mealplan") or {}).get("enabled"))
+    except Exception:  # noqa: BLE001 - only a hint
+        return False
+
+
+def _kitchen_shared_at(root: Path) -> datetime | None:
+    """When the kitchen was shared last (from its backup's name)."""
+    stamps = sorted(f.name[14:29] for f in (root / "backups").glob("share-kitchen-*.tar.gz"))
+    try:
+        return datetime.strptime(stamps[-1], "%Y%m%d-%H%M%S").astimezone() if stamps else None
+    except ValueError:
+        return None
+
+
+def mealplan_sources(names: list[str], root: Path) -> list:
+    from ..mealplan.merge import Source, recipe_map
+
+    kitchen, at = feature_dir("kitchen", root) / KITCHEN_DB, _kitchen_shared_at(root)
+    out = []
+    for n in names:
+        others = [x for x in names if x != n]
+        src = Source(n, _own_mealplan(n, root), others[0] if len(others) == 1 else "")
+        old = member_file("kitchen", n, root)
+        old = old.with_name(old.name + PRE)
+        if old.is_file() and kitchen.is_file():
+            when = at or datetime.fromtimestamp(old.stat().st_mtime).astimezone()
+            src.recipe = recipe_map(old, kitchen, when)
+        out.append(src)
+    return out
+
+
+def run_mealplan_merge(p: SharePlan, *, dry_run: bool):  # noqa: ANN201
+    from ..mealplan.merge import merge
+
+    assert p.root is not None
+    return merge(mealplan_sources(p.names, p.root), p.target, dry_run=dry_run)
+
+
+def _free_name(f: Path) -> Path:
+    """``<f>.pre-share``, or ``.pre-share-2`` ... when an earlier one is there (it is never overwritten)."""
+    out, n = f.with_name(f.name + PRE), 2
+    while out.exists():
+        out, n = f.with_name(f"{f.name}{PRE}-{n}"), n + 1
+    return out
 
 
 def _library_dir(name: str, root: Path) -> Path:
@@ -257,6 +346,7 @@ def backup(p: SharePlan, root: Path) -> Path | None:
     with tarfile.open(out, "w:gz") as tar:
         for f in files:
             tar.add(f, arcname=str(f.relative_to(root)) if f.is_relative_to(root) else f.name)
+    out.chmod(0o600)
     return out
 
 
@@ -273,8 +363,18 @@ def apply(p: SharePlan, root: Path) -> Path | None:
     """Backup, move/copy, rename, then write the registry; returns the backup path."""
     bak = backup(p, root)
     p.target.parent.mkdir(parents=True, exist_ok=True)
+    p.target.parent.chmod(0o700)  # like an instance's own folder: the files in it have the default mode
     if p.feature == "contracts":
         run_contracts_merge(p, dry_run=False)  # timestamped *.bak-<time> copies next to each db
+    if p.feature == "mealplan":
+        for f in p.retire:
+            checkpoint(f)
+        run_mealplan_merge(p, dry_run=False)  # all or nothing: raises before anything is renamed
+        # The entry comes before the renames: stopped in between, everybody already uses the merged plan
+        # (never an empty own one), and running it again only finishes the renames.
+        _register(p, root)
+        for f in p.retire:
+            f.replace(_free_name(f))
     if p.source is not None:
         if p.move:
             if p.feature == "kitchen":
@@ -285,7 +385,7 @@ def apply(p: SharePlan, root: Path) -> Path | None:
                     shutil.move(str(side), str(p.target.with_name(side.name)))
         else:
             shutil.copy2(p.source, p.target)
-    for f in p.retire:
+    for f in p.retire if p.feature != "mealplan" else []:
         if p.feature == "ideas":
             merge_lines(p.target, f)
         if p.feature == "kitchen":
@@ -301,10 +401,14 @@ def apply(p: SharePlan, root: Path) -> Path | None:
             p.target.write_text(IDEAS_HEADER, encoding="utf-8")
         for link in p.links:
             _link(link, p.target)
+    _register(p, root)
+    return bak
+
+
+def _register(p: SharePlan, root: Path) -> None:
     shared = load_shared(root)
     shared[p.feature] = p.names
     save(load(root), root, shared=shared)
-    return bak
 
 
 def run(
@@ -324,7 +428,16 @@ def run(
         echo(f"error: {e}")
         return 2
     running = [n for n in p.names if service(n).loaded()]  # type: ignore[attr-defined]
-    for line in p.describe():
+    try:
+        lines = p.describe()
+    except (
+        sqlite3.Error,
+        ValueError,
+        RuntimeError,
+    ) as e:  # a damaged file, or a merge that would lose something
+        echo(f"error: {e}; nothing was changed")
+        return 1
+    for line in lines:
         echo(line)
     if feature in NO_STOP and not restart:
         if running:
@@ -351,7 +464,14 @@ def run(
     for n in running:
         service(n).stop()  # type: ignore[attr-defined]
         echo(f"{n}: stopped")
-    bak = apply(p, root)
+    try:
+        bak = apply(p, root)
+    except Exception as e:  # noqa: BLE001 - the members must come back up whatever happened
+        echo(f"error: {e}. The backup is in {root / 'backups'}")
+        for n in running:
+            err = service(n).start()  # type: ignore[attr-defined]
+            echo(f"{n}: {err or 'started again'}")
+        return 1
     if bak:
         echo(f"backup: {bak}")
     echo(f"{feature} shared by {', '.join(p.names)}")

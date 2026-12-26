@@ -43,10 +43,12 @@ import io.github.jarvis.companion.data.UsParse
 
 /** Us: private swipe deck (drag right = yes, left = no, or tap), matches, done items and date-night proposals. */
 @Composable
-fun UsScreen(us: UsController) {
+fun UsScreen(us: UsController, household: Boolean = false) {
     val ui by us.state.collectAsState()
     LaunchedEffect(Unit) { us.refresh() }
     var draft by rememberSaveable { mutableStateOf("") }
+    var whoSees by rememberSaveable { mutableStateOf(false) }
+    if (whoSees) WhoSeesWhat(us::privacyPage) { whoSees = false }
     val b = ui.bucket
     var doneFor by remember { mutableStateOf<Pair<Int, String>?>(null) }
     doneFor?.let { (id, title) ->
@@ -67,6 +69,7 @@ fun UsScreen(us: UsController) {
             }
         }
         ui.presence?.let { pres -> item(key = "presence") { PresenceCard(pres, us) } }
+        if (household) item(key = "who-sees") { TextButton({ whoSees = true }) { Text(stringResource(R.string.wsw_title)) } }
         item {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 OutlinedTextField(draft, { draft = it }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.us_add_hint)) })
@@ -142,33 +145,29 @@ private fun kindLabel(kind: String): String = when (kind) {
     else -> kind
 }
 
-/** The partner's coarse state and my own sharing toggle (on = shared, off = paused until resumed). */
+/** The partner's coarse state and my own switch: only this person turns it on; off removes what was shared. */
 @Composable
 private fun PresenceCard(p: PresenceInfo, us: UsController) {
     val ctx = LocalContext.current
     val strings = remember(ctx) { ctx.appStrings() }
+    val partner = p.partnerName ?: stringResource(R.string.us_pres_partner)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.us_presence), style = MaterialTheme.typography.titleSmall)
             UsParse.partnerLine(p, strings)?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
-            if (!p.share) {
-                Text(stringResource(R.string.us_pres_opt_in), style = MaterialTheme.typography.bodySmall)
-                return@Column
-            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.us_pres_share))
-                    val mine = if (p.paused) {
-                        p.pausedUntil?.let { stringResource(R.string.us_pres_paused_until, UsParse.time(it)) } ?: stringResource(R.string.us_pres_paused)
-                    } else {
-                        UsParse.presenceLabel(p.me, strings)
-                    }
-                    Text(mine, style = MaterialTheme.typography.bodySmall)
+                    Text(UsParse.mineLine(p, strings), style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(!p.paused, { on -> if (on) us.resumePresence() else us.pausePresence(null) })
+                if (p.canSwitch) Switch(p.share, us::sharePresence)
             }
-            if (!p.paused) TextButton({ us.pausePresence(2.0) }) { Text(stringResource(R.string.us_pres_pause_2h)) }
-            Text(stringResource(R.string.us_pres_share_hint), style = MaterialTheme.typography.bodySmall)
+            if (p.share) {
+                if (p.paused) TextButton(us::resumePresence) { Text(stringResource(R.string.us_pres_resume)) }
+                else TextButton({ us.pausePresence(2.0) }) { Text(stringResource(R.string.us_pres_pause_2h)) }
+            }
+            if (p.share && !p.location) Text(stringResource(R.string.us_pres_no_location), style = MaterialTheme.typography.bodySmall)
+            if (p.share || p.canSwitch) Text(stringResource(if (p.share) R.string.us_pres_share_hint else R.string.us_pres_off_hint, partner), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

@@ -41,6 +41,10 @@ def register(svc: Any) -> None:
                 ids.append(svc.kstore.shopping_add(m["name"], m["qty"], unit, "recipe").id)
         return {"undo": {"ids": ids}}
 
+    def fill_once(p: dict[str, Any]) -> dict[str, Any]:
+        with svc.store.transaction():  # both accept at once: the second one sees the first one's items
+            return fill(p)
+
     def unfill(p: dict[str, Any]) -> None:
         for i in p.get("ids") or []:
             item = svc.kstore.shop_item(int(i))
@@ -55,7 +59,7 @@ def register(svc: Any) -> None:
             default_level="tell",
             title="Accepted meal plan fills the shopping list",
         ),
-        do=fill,
+        do=fill_once,
         undo=unfill,
     )
 
@@ -68,10 +72,11 @@ def register(svc: Any) -> None:
 
     def unswap(p: dict[str, Any]) -> None:
         iso = str(p["date"])
-        plan = svc.plan_for(iso)
-        old = Day.from_json(p["day"])
-        plan.days = [old if d.date == iso else d for d in plan.days]
-        svc.store.save(plan)
+        with svc.store.transaction():
+            plan = svc.plan_for(iso)
+            old = Day.from_json(p["day"])
+            plan.days = [old if d.date == iso else d for d in plan.days]
+            svc.store.save(plan)
 
     register_kind(
         ActionKind(
@@ -131,7 +136,8 @@ async def use_it_up_check(svc: Any, now: datetime | None = None) -> bool:
         return False
     if day.kind != "recipe" or day.cooked or day.recipe_id is None:
         return False
-    svc.store.set_meta("useitup_on", iso)  # one look per day, whatever the answer
+    if not svc.store.claim("useitup_on", iso):  # one look per day (and household), whatever the answer
+        return False
     st = svc.kstore
     soon = expiring_items(st.stock(), now.date(), SWAP_DAYS)
     tonight = st.recipe(day.recipe_id)

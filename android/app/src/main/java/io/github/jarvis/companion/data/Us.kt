@@ -30,6 +30,10 @@ data class PresenceInfo(
     val pausedUntil: String?,
     val partnerName: String?,
     val partner: PresenceState?,
+    /** The server gets this phone's location; without it there is nothing to share (older servers: assumed). */
+    val location: Boolean = true,
+    /** The server has the person's own switch (not up to 0.8.12: there only pause and resume work). */
+    val canSwitch: Boolean = true,
 )
 
 object UsParse {
@@ -45,6 +49,8 @@ object UsParse {
             pausedUntil = me.optString("paused_until").takeIf { it.isNotEmpty() && it != "null" },
             partnerName = p?.optString("name")?.takeIf { it.isNotEmpty() },
             partner = p?.let { PresenceState(it.optString("state", "unknown"), eta(it)) },
+            location = o.optBoolean("location", true),
+            canSwitch = o.has("location"),
         )
     }
 
@@ -62,6 +68,13 @@ object UsParse {
     fun partnerLine(info: PresenceInfo?, s: Strings): String? {
         val p = info?.partner ?: return null
         return "${info.partnerName ?: s.get(R.string.us_pres_partner)}: ${presenceLabel(p, s)}"
+    }
+
+    /** What the partner gets from me right now: "home", "Paused until 19:00", "not shared". */
+    fun mineLine(p: PresenceInfo, s: Strings): String = when {
+        !p.share -> s.get(R.string.us_pres_off)
+        p.paused -> p.pausedUntil?.let { s.get(R.string.us_pres_paused_until, time(it)) } ?: s.get(R.string.us_pres_paused)
+        else -> presenceLabel(p.me, s)
     }
 
     private fun items(a: JSONArray?): List<BucketItem> = (0 until (a?.length() ?: 0)).map {

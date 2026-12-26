@@ -861,12 +861,18 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
 
     suspend fun usProposals(): List<DateProposal> = UsParse.proposals(call(request("/us/date/proposals").build()))
 
+    /** "Who sees what" (`/household/privacy`, `features.household`) in [lang] (en | de). */
+    suspend fun privacyPage(lang: String): PrivacyPage = PrivacyParse.page(call(request("/household/privacy?lang=$lang").build()))
+
     /** Coarse presence (`/us/presence`): my sharing state and the partner's home / away / on the way. */
     suspend fun usPresence(): PresenceInfo = UsParse.presence(call(request("/us/presence").build()))
 
     /** Pause sharing my presence; [hours] null = until resumed. */
     suspend fun usPresencePause(hours: Double?): PresenceInfo =
         UsParse.presence(call(post("/us/presence/pause", JSONObject().apply { if (hours != null) put("hours", hours) })))
+
+    /** My own switch: off removes what is shared before the server answers. */
+    suspend fun usPresenceShare(on: Boolean): PresenceInfo = UsParse.presence(call(post("/us/presence/share", JSONObject().put("on", on))))
 
     suspend fun usPresenceResume(): PresenceInfo = UsParse.presence(call(post("/us/presence/resume", JSONObject())))
 

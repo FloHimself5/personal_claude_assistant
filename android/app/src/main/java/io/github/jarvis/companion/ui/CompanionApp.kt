@@ -300,7 +300,7 @@ fun CompanionApp(vm: AppViewModel) {
                 onVault = { io.github.jarvis.companion.vault.VaultActivity.open(appCtx) },
             )
             MorePage.INTERESTS -> InterestsScreen(vm.interests)
-            MorePage.US -> UsScreen(vm.us)
+            MorePage.US -> UsScreen(vm.us, household = features?.get("household") == true)
             MorePage.CAR -> CarSection()
             MorePage.SERVER -> ServerScreen(vm)
             MorePage.PAPERWORK -> PaperworkScreen(vm.paperwork)

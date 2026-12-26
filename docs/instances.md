@@ -68,7 +68,7 @@ uv run jarvis-instances new alice [--color "#7c4dff"] [--port N] [--no-service]
 uv run jarvis-instances list
 uv run jarvis-instances start|stop|restart <name|all> [--timeout 600] [--force]
 uv run jarvis-instances remove alice
-uv run jarvis-instances share kitchen|home|messages|ideas|car|jokes|expenses|us alice bob [--apply] [--restart]
+uv run jarvis-instances share kitchen|home|messages|ideas|car|jokes|expenses|us|contracts|mealplan alice bob [--apply] [--restart]
 uv run jarvis-instances role alice admin|user
 .venv/bin/jarvis-instances update [--dry-run] [--to <tag>|main] [--status] [--rollback]
 ```
@@ -276,13 +276,16 @@ shared:
   jokes: [alice, bob]     # inside jokes: <root>/shared/jokes/jokes.db
   expenses: [alice, bob]  # shared ledger: <root>/shared/expenses/expenses.db
   us: [alice, bob]        # a couple: <root>/shared/us/us.db (see "Us")
+  contracts: [alice, bob] # contracts: <root>/shared/contracts/contracts.db + docs/
+  mealplan: [alice, bob]  # one dinner plan: <root>/shared/mealplan/mealplan.db (needs a shared kitchen)
 ```
 
 For a member, `kitchen.db` and `smarthome.hue.credentials` (when relative) resolve under
 `<root>/shared/<feature>/` instead of its own `data/`; non-members keep their own. The kitchen db uses SQLite
 WAL with a 5 s busy timeout, so both processes can write. Shopping, stock and cook-log rows record
 `added_by_instance`; Jarvis says "(added by bob)" and the app shows a "by bob" chip for rows another instance
-added. No notifications when the other instance changes something.
+added. No notifications when the other instance changes something; an open app reloads the shopping list, stock and
+meal plan by itself (`data.changed`, docs/app-api.md).
 
 `jarvis-instances share <feature> <names…>` writes the `shared:` entry and moves the data once (dry run
 unless `--apply`; tar.gz backup of every touched file to `<root>/backups/` first):
@@ -292,6 +295,7 @@ unless `--apply`; tar.gz backup of every touched file to `<root>/backups/` first
 - `home`: the first member's `data/hue/credentials.json` is copied to `shared/home/hue/`; the others' are
   renamed `*.pre-share`.
 
+- `mealplan`: one week plan for the household (docs/app-api.md "Shared plan"); see "Shared meal plan" below.
 - `messages`: nothing to move; registry entry + `shared/messages/` (the db is created on first use).
   Running members need not be stopped; restart them to turn it on (or pass `--restart`).
 - `car`: nothing to move; registry entry + `shared/car/` (`parking.db` is created on first use). Members need
@@ -310,6 +314,41 @@ unless `--apply`; tar.gz backup of every touched file to `<root>/backups/` first
 
 - `jokes`: nothing to move; registry entry + `shared/jokes/` (`jokes.db` is created on first use). Members need
   not be stopped; restart them to turn it on. Enable: `uv run jarvis-instances share jokes alice bob --apply`.
+
+### Shared meal plan
+
+The members' own `data/mealplan.db` are merged into `shared/mealplan/mealplan.db`. An evening both planned differently
+keeps both dinners, and the app asks which one it should be (Kitchen → Week). Personal stays personal: who usually
+cooks, nudge and proposal times and the budget hint come from each `config.yaml`; calendar titles are not stored in the
+shared plan ("busy evening" and "eating out" are). Past weeks are shared too.
+
+Needs, in each member's `config.yaml`: `kitchen: {enabled: true}` and `mealplan: {enabled: true}` (optional
+`mealplan.partner` with more than two members), and `shared.kitchen` with the same members. Until the command below ran
+with `--apply`, everybody keeps an own plan and nothing changes. Update the server first; apps up to 0.8.7 keep working
+with a shared plan, they only do not show the second dinner of an evening and do not refresh by themselves.
+
+```bash
+uv run jarvis-instances share mealplan alice bob --restart           # look: writes nothing
+uv run jarvis-instances share mealplan alice bob --restart --apply   # stops both, backup, merge, starts both
+```
+
+The merge is one transaction: when a dinner would be missing, or it is interrupted, the shared plan stays as it was.
+After it the `shared:` entry is written, then the own files are renamed to `mealplan.db.pre-share`. Whatever step it was
+stopped at, run the same command again: it adds nothing twice and finishes the rest. The backup is
+`<root>/backups/share-mealplan-<time>.tar.gz`.
+
+**Going back** to two separate plans:
+
+1. `jarvis-instances stop alice` and `stop bob`.
+2. Take the `mealplan:` line out of `shared:` in `<root>/instances.yaml`.
+3. For each member: `mv instances/<name>/data/mealplan.db.pre-share instances/<name>/data/mealplan.db`. When there are
+   several (`.pre-share-2`, ...), the highest number is the latest. Without one, take the file from the backup.
+4. `jarvis-instances start alice` and `start bob`.
+
+Both then have the plan they had before sharing. What was planned since then is only in
+`shared/mealplan/mealplan.db`, which stays there. Sharing again later merges into that file and its dinners come first;
+move it away before if you want to start from the two own plans. Go back like this before you return to a server
+version that does not know the shared plan (up to 0.8.12): it would show an empty own plan.
 
 ### Inside jokes
 

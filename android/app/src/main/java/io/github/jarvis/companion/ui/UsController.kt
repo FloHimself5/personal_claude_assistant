@@ -5,6 +5,7 @@ import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.BucketState
 import io.github.jarvis.companion.data.DateProposal
 import io.github.jarvis.companion.data.PresenceInfo
+import io.github.jarvis.companion.data.PrivacyPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +41,22 @@ class UsController(private val scope: CoroutineScope, private val api: () -> Api
         val p = runCatching { a.usProposals() }.getOrDefault(emptyList())
         val pres = runCatching { a.usPresence() }.getOrNull()
         _state.update { it.copy(bucket = b, proposals = p, presence = pres ?: it.presence, error = null) }
+    }
+
+    /** The partner's or my own state changed (`data.changed`): only the presence card, without error text. */
+    fun onPresenceChanged() {
+        val a = api() ?: return
+        if (_state.value.presence == null) return
+        scope.launch { runCatching { a.usPresence() }.onSuccess { p -> _state.update { it.copy(presence = p) } } }
+    }
+
+    /** "Who sees what"; throws when it cannot be loaded. */
+    suspend fun privacyPage(lang: String): PrivacyPage = (api() ?: throw ApiException(401, "Not paired")).privacyPage(lang)
+
+    /** My own switch for sharing my presence. */
+    fun sharePresence(on: Boolean) = run { a ->
+        val pres = a.usPresenceShare(on)
+        _state.update { it.copy(presence = pres, error = null) }
     }
 
     /** Pause sharing my presence ([hours] null = until resumed) or resume it. */

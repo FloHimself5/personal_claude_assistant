@@ -227,7 +227,7 @@ async def test_full_app_boots_and_shuts_down(home, monkeypatch):
     assert any(t.startswith("mcp__tasks__") for t in turn_tools)
     assert "mcp__parking__where_did_i_park" in turn_tools
     assert "parking" in [a.feature.name for a in app.features]  # parking is wired as a Feature
-    assert "learning" in [a.feature.name for a in app.features]
+    assert {"learning", "household"} <= {a.feature.name for a in app.features}
     assert "tts" in [a.feature.name for a in app.features]  # spoken replies are wired as a Feature
     assert "speak" in app.router.commands and "learn" in app.router.commands
     assert "mcp__learning__learn_start" in tools and "learn" in app.router.commands
@@ -268,6 +268,7 @@ async def test_full_app_boots_and_shuts_down(home, monkeypatch):
         "/api/v1/home",
         "/api/v1/today",
         "/api/v1/learn/today",
+        "/api/v1/household/privacy",
     ):
         assert p in paths, p
     assert any(p.startswith("/api/v1/kitchen") for p in paths)
