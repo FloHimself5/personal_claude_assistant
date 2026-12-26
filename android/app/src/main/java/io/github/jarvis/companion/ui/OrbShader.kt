@@ -174,7 +174,7 @@ class OrbUniforms(state: OrbState, hue: Float) {
 @RequiresApi(OrbRender.MIN_SDK)
 class OrbShaderPaint {
     private val shader = RuntimeShader(ORB_AGSL)
-    val paint = Paint().apply { shader = this@OrbShaderPaint.shader }
+    val paint = Paint().also { it.shader = shader }
 
     fun set(u: OrbUniforms, px: Float, time: Float) {
         shader.setFloatUniform("uPx", px)
