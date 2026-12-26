@@ -1,12 +1,5 @@
 # Changelog
 
-## Unreleased
-- **One meal plan for two**: `jarvis-instances share mealplan <names>` merges both plans into one that both can change. An evening both planned keeps both dinners until one is chosen. It looks first and writes only with `--apply`, makes a backup, can be run again after an interruption, and docs/instances.md says how to go back. Without the command everybody keeps an own plan.
-- **Live refresh (app)**: shopping list, stock and meal plan follow within a few seconds when the other person changes them. Own changes that are not sent yet, or can still be undone, stay as they are.
-- **Presence switch (app, Us)**: each person switches their own "home, away, on the way" on or off, also with `/presence on | off`. Off deletes the shared state at once and stays off. `us.presence.share` in the config is only the starting value now.
-- **Who sees what (app: Us, Settings, first start)**: a page that says per area what the other person sees, what lies on the computer, what a display at home shows and what stays on the phone.
-- **Order of updates**: update the server first. Older apps keep working; the new app hides the new parts on an older server.
-
 ## 0.8.12 (2026-12-26) — A dark kiosk, and a TV in standby is off
 - **Dark look (kiosk)**: the page, the idle screen and the room picture stay dark all day; the screen brightness and the weather line still follow the sun. "By the sun" and "Day" are in the settings under "Look".
 - **Standby (kiosk rooms)**: `standby_w` in `room.json` names the power below which a plugged device counts as off. Switching it on cuts its plug for 3 seconds, for devices that start by themselves when power returns; never for a critical plug.

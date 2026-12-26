@@ -101,7 +101,7 @@ tools it needs). Only the emulator is used, never a real phone or your real data
 
 <!-- readme-for: 0.8 -->
 <!-- auto:stats -->
-Version **0.8.12** (Android app 0.8.12) · 54 pluggable built-in features · about 187 MCP tools · about 4064 tests
+Version **0.8.12** (Android app 0.8.12) · 55 pluggable built-in features · about 187 MCP tools · about 4109 tests
 <!-- /auto:stats -->
 
 ```mermaid
@@ -311,6 +311,7 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 | `autonomy` | AutonomyFeature: builds the autonomy service (policy + done-log), the usage gate (A32), the phone API |
 | `overview` | OverviewFeature: `/status all [group]`, overview_get / automation_set_level, `GET /status/overview` |
 | `vault` | Vault feature: the phone API for end-to-end encrypted files (`/api/v1/vault`, docs/app-api.md) |
+| `household` | Household feature: always on, needs no configuration (it only reports on what the other features share) |
 | `files` | Files feature: the unified Files library for the phone app (`/api/v1/library`, docs/app-api.md "Files") and |
 <!-- /auto:features -->
 
