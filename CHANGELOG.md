@@ -1,10 +1,5 @@
 # Changelog
 
-## Unreleased
-- **The app looks like the kiosk**: the same quiet dark surfaces without outlines, one font (Manrope), one set of line icons instead of mixed icons and emoji. Blue is Jarvis and the action to take, amber means "on" or "needs you". Nothing moved and nothing was removed; Classic and the front page both have it.
-- **Always dark (app)**: the app stays dark whatever the phone says, also where the old default "System" was set. Settings > Appearance > Look offers "Follow the phone". Late in the evening the colours are a little calmer, like the kiosk's.
-- **The new orb (app)**: the kiosk's sphere with moving light inside, on Android 13 and newer. Older phones, battery saver and "remove animations" keep the previous orb.
-
 ## 0.8.13 (2026-12-26) — A shared household: one meal plan, live lists
 - **One meal plan for two**: `jarvis-instances share mealplan <names>` merges both plans into one that both can change. An evening both planned keeps both dinners until one is chosen. It looks first and writes only with `--apply`, makes a backup, can be run again after an interruption, and docs/instances.md says how to go back. Without the command everybody keeps an own plan.
 - **Live refresh (app)**: shopping list, stock and meal plan follow within a few seconds when the other person changes them. Own changes that are not sent yet, or can still be undone, stay as they are.
