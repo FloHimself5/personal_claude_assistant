@@ -97,6 +97,8 @@
     }
     return null;
   }
+  /** The light in the room, for the brightness and how bright the idle text is: the sun decides, also with the dark look. */
+  function lightFor(now, sun, override) { return phaseFor(now, sun, override === "day" ? "day" : "auto"); }
   /** Brightness to set now (percent) or null. prev = the phase before (null = page load / night mode just enabled). */
   function planBrightness(prev, phase, o) {
     if (!o || !o.nightMode || !o.available || prev === phase) return null;
@@ -183,7 +185,7 @@
   const STRINGS = {
     en: {
       idle_style: "Idle screen", idle_auto: "Auto (sun)", idle_ember: "Ember", idle_stars: "Stars", idle_clock: "Clock only",
-      idle_dn: "Day / night", idle_dn_auto: "By the sun", idle_dn_day: "Day", idle_dn_night: "Night",
+      idle_dn: "Look", idle_dn_auto: "By the sun", idle_dn_day: "Day", idle_dn_night: "Always dark",
       idle_night: "Night mode", idle_night_hint: "Calmer motion and a dimmer screen after sunset.",
       idle_night_bri: "Night screen brightness", idle_day_bri: "Day screen brightness",
       idle_sky: "Night sky", idle_sky_decor: "Stars only", idle_sky_real: "With constellations", idle_sky_names: "Star names",
@@ -196,7 +198,7 @@
     },
     de: {
       idle_style: "Ruhebildschirm", idle_auto: "Auto (Sonne)", idle_ember: "Glut", idle_stars: "Sterne", idle_clock: "Nur Uhr",
-      idle_dn: "Tag / Nacht", idle_dn_auto: "Nach der Sonne", idle_dn_day: "Tag", idle_dn_night: "Nacht",
+      idle_dn: "Aussehen", idle_dn_auto: "Nach der Sonne", idle_dn_day: "Tag", idle_dn_night: "Immer dunkel",
       idle_night: "Nachtmodus", idle_night_hint: "Ruhigere Bewegung und dunklerer Bildschirm nach Sonnenuntergang.",
       idle_night_bri: "Helligkeit nachts", idle_day_bri: "Helligkeit tagsüber",
       idle_sky: "Nachthimmel", idle_sky_decor: "Nur Sterne", idle_sky_real: "Mit Sternbildern", idle_sky_names: "Sternnamen",
@@ -268,7 +270,7 @@
     const num = (v, list, d) => (list.indexOf(Number(v)) >= 0 ? Number(v) : d);
     const S = {
       style: pick(h.store.get(K + "style"), STYLES, "auto"),
-      daynight: pick(h.store.get(K + "daynight"), DAYNIGHT, "auto"),
+      daynight: pick(h.store.get(K + "look"), DAYNIGHT, "night"), // dark all day unless chosen otherwise
       nightMode: h.store.get(K + "nightmode") !== "0",
       nightPct: num(h.store.get(K + "nightpct"), NIGHT_PCTS, 25),
       dayPct: num(h.store.get(K + "daypct"), DAY_PCTS, 100),
@@ -277,12 +279,13 @@
       names: h.store.get(K + "skynames") === "1",
     };
     const save = () => {
-      h.store.set(K + "style", S.style); h.store.set(K + "daynight", S.daynight);
+      h.store.set(K + "style", S.style); h.store.set(K + "look", S.daynight);
       h.store.set(K + "nightmode", S.nightMode ? "1" : "0"); h.store.set(K + "nightpct", String(S.nightPct));
       h.store.set(K + "daypct", String(S.dayPct)); h.store.set(K + "voice", S.voice ? "1" : "0");
       h.store.set(K + "sky", S.sky); h.store.set(K + "skynames", S.names ? "1" : "0");
     };
-    let phase = null;
+    let phase = null; // the look: dark ("night") or by day
+    let light = null; // the light in the room: "day" | "night"
     let evalAt = 0;
     let sunKey = "";
     let display = null; // null = not known yet, else available (bool)
@@ -323,7 +326,7 @@
     /** Draw once; returns the frames a second this scene needs. */
     function frame(now) {
       if (!ctx || scene === "clock" || !canvas.width) return 1;
-      const night = phase === "night";
+      const night = light === "night";
       const t = (now - t0) / 1000;
       if (scene === "ember") {
         drawEmber(ctx, canvas.width, canvas.height, t, { speed: night ? 0.6 : 1, glare: night ? 0.6 : 0.85, sparks: SPARKS });
@@ -335,7 +338,7 @@
       const st = painter.state;
       if (st !== painted) { // a new minute: text and place follow the sky
         painted = st;
-        idle.classList.toggle("idle-twilight", isTwilight(phase, st.alt));
+        idle.classList.toggle("idle-twilight", isTwilight(light, st.alt));
         $("idle-block").style.setProperty("--ay", Math.round(clockShift(st.body) * idle.clientHeight) + "px");
       }
       return painter.fps(t, o);
@@ -358,23 +361,25 @@
     function applyScene() {
       scene = sceneFor(S.style, phase);
       ["sky", "ember", "stars", "clock"].forEach((s) => idle.classList.toggle("scene-" + s, s === scene));
-      idle.classList.toggle("idle-night", phase === "night");
+      idle.classList.toggle("idle-night", light === "night");
       canvas.hidden = scene === "clock";
       painted = null; // text and place are set again with the next frame
       if (scene === "clock" || scene === "ember") { idle.classList.remove("idle-twilight"); $("idle-block").style.setProperty("--ay", "0px"); }
       run();
     }
+    const darkPage = () => S.daynight === "night" || (phase === "night" && S.nightMode);
     function evaluate(force) {
       const g = h.getGlance();
       const sun = (g && g.sun) || null;
       sunKey = JSON.stringify(sun);
       evalAt = Date.now();
-      const prev = force ? null : phase;
+      const prev = force ? null : light;
       phase = phaseFor(new Date(), sun, S.daynight);
-      h.setNight(phase === "night" && S.nightMode);
+      light = lightFor(new Date(), sun, S.daynight);
+      h.setNight(darkPage());
       applyScene();
       if (display) {
-        const p = planBrightness(prev, phase, { nightMode: S.nightMode, available: true, nightPct: S.nightPct, dayPct: S.dayPct });
+        const p = planBrightness(prev, light, { nightMode: S.nightMode, available: true, nightPct: S.nightPct, dayPct: S.dayPct });
         if (p != null) h.postScreen(p);
       }
     }
@@ -515,13 +520,13 @@
         box.appendChild(segRow(t("idle_sky"), [["decor", t("idle_sky_decor")], ["real", t("idle_sky_real")]], S.sky, (v) => { S.sky = v; run(); }));
         if (S.sky === "real") box.appendChild(switchRow(t("idle_sky_names"), t("idle_sky_hint"), S.names, () => { S.names = !S.names; save(); run(); renderSettings(); }));
       }
-      box.appendChild(segRow(t("idle_dn"), [["auto", t("idle_dn_auto")], ["day", t("idle_dn_day")], ["night", t("idle_dn_night")]],
-        S.daynight, (v) => { S.daynight = v; evaluate(false); }));
+      box.appendChild(segRow(t("idle_dn"), [["night", t("idle_dn_night")], ["auto", t("idle_dn_auto")], ["day", t("idle_dn_day")]],
+        S.daynight, (v) => { S.daynight = v; evaluate(false); if (h.lookChanged) h.lookChanged(); }));
       box.appendChild(switchRow(t("idle_night"), t("idle_night_hint"), S.nightMode, () => {
         S.nightMode = !S.nightMode; save(); evaluate(S.nightMode); renderSettings();
       }));
       if (display && S.nightMode) {
-        const setPct = (which) => (v) => { S[which] = v; if ((which === "nightPct") === (phase === "night")) h.postScreen(v); };
+        const setPct = (which) => (v) => { S[which] = v; if ((which === "nightPct") === (light === "night")) h.postScreen(v); };
         box.appendChild(segRow(t("idle_night_bri"), NIGHT_PCTS.map((p) => [p, p + " %"]), S.nightPct, setPct("nightPct")));
         box.appendChild(segRow(t("idle_day_bri"), DAY_PCTS.map((p) => [p, p + " %"]), S.dayPct, setPct("dayPct")));
       }
@@ -542,7 +547,7 @@
       tick() {
         const g = h.getGlance();
         if (Date.now() - evalAt >= EVAL_MS || JSON.stringify((g && g.sun) || null) !== sunKey) evaluate(false);
-        else if (document.body.classList.contains("night") !== (phase === "night" && S.nightMode)) h.setNight(phase === "night" && S.nightMode);
+        else if (document.body.classList.contains("night") !== darkPage()) h.setNight(darkPage());
         syncListening();
       },
       /** app.js's loadScreen: whether the host display control is there; the first answer applies the schedule. */
@@ -555,10 +560,11 @@
       ownsScreen() { return S.nightMode; },
       renderSettings,
       get phase() { return phase; },
+      get dark() { return S.daynight === "night"; },
     };
   }
 
-  const api = { isDay, phaseFor, sceneFor, forcedAlt, isTwilight, clockShift, pickLine, planBrightness, WakeDetector, UtteranceWatch, STRINGS, FALLBACK, NIGHT_PCTS, DAY_PCTS, create };
+  const api = { isDay, phaseFor, lightFor, sceneFor, forcedAlt, isTwilight, clockShift, pickLine, planBrightness, WakeDetector, UtteranceWatch, STRINGS, FALLBACK, NIGHT_PCTS, DAY_PCTS, create };
   root.JarvisIdle = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

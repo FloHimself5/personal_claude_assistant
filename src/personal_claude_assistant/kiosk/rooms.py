@@ -47,12 +47,17 @@ class Lamp(Layer):
 
     light: Name | None = None
     plug: Name | None = None
+    standby_w: float | None = Field(
+        default=None, gt=0, le=1000
+    )  # plug only: below this power the device is off
     name: Name | None = None  # label on the switch; default: the light's or plug's own name
 
     @model_validator(mode="after")
     def _one_target(self) -> Lamp:
         if (self.light is None) == (self.plug is None):
             raise ValueError("a lamp needs exactly one of light and plug")
+        if self.standby_w is not None and self.plug is None:
+            raise ValueError("standby_w is for a plug")
         return self
 
 
@@ -85,6 +90,7 @@ class Room(_Strict):
                     "kind": "plug" if x.plug else "light",
                     "target": x.plug or x.light,
                     "name": x.name or x.plug or x.light,
+                    "standby_w": x.standby_w,
                 }
                 for x in self.lamps
             ],

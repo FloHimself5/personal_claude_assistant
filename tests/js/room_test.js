@@ -41,6 +41,39 @@ test("lampState: on, off, dimmed, critical, unreachable and unknown", () => {
   assert.equal(R.lampState(lamp("plug", "Toaster"), HOME, PLUGS).known, false);
   assert.equal(R.lampState(lamp("light", "Star"), null, null).reachable, false);
 });
+test("a TV in standby is off although its plug is on; without a reading or a limit the plug decides", () => {
+  const tv = Object.assign(lamp("plug", "TV"), { standby_w: 10 });
+  const at = (w, l) => R.lampState(l || tv, HOME, [{ name: "TV", on: true, reachable: true, power_w: w }]);
+  assert.deepEqual([at(0).on, at(0).standby, at(0).level, at(0).reachable], [false, true, 0, true]);
+  assert.equal(at(80).on, true);
+  assert.equal(at(null).on, true);
+  assert.equal(at(0, lamp("plug", "TV")).on, true);
+});
+test("All on restarts a TV in standby in one press; an old state is forgotten when the room opens", async () => {
+  const lamps = [Object.assign(lamp("plug", "TV"), { standby_w: 10 }), lamp("plug", "Tree")];
+  const calls = [];
+  const wait = global.setTimeout;
+  const now = Date.now;
+  global.setTimeout = (fn) => wait(fn, 0);
+  try {
+    const room = R.create({
+      api: async () => ({ ok: true, json: async () => ({ rooms: [{ id: "r", dusk: "d.webp", lamps }] }) }), t: (k) => k, sun: () => null,
+      plugSet: async (name, on) => { calls.push(name + (on ? " on" : " off")); }, lightSet: async () => {}, fail: assert.fail, refresh() {},
+    });
+    await room.load();
+    assert.equal(room.waiting(), true);
+    room.feed(null, [{ name: "TV", on: true, reachable: true, power_w: 0 }, { name: "Tree", on: false, reachable: true }]);
+    assert.equal(room.anyOn("r"), false);
+    await room.all("r");
+    assert.deepEqual(calls.filter((c) => c.startsWith("TV")), ["TV off", "TV on"]);
+    assert.deepEqual(calls.filter((c) => c.startsWith("Tree")), ["Tree on"]);
+    room.open();
+    assert.equal(room.waiting(), false);
+    Date.now = () => now() + 60000;
+    room.open();
+    assert.equal(room.waiting(), true);
+  } finally { global.setTimeout = wait; Date.now = now; }
+});
 test("a tapped lamp shows the wanted state until the device reports it or the wait is over", () => {
   const off = R.lampState(lamp("light", "Globe"), HOME, PLUGS);
   assert.equal(R.withPending(off, { on: true, until: 100 }, 50).on, true);
@@ -79,9 +112,11 @@ test("orb: the frame watch reports slow only after a whole slow window, and igno
   assert.equal(w.tick(16.7), "ok");
 });
 
-let failed = 0;
-for (const [name, fn] of tests) {
-  try { fn(); console.log("ok  ", name); } catch (e) { failed++; console.log("FAIL", name, "\n", e && e.message); }
-}
-console.log(tests.length - failed + "/" + tests.length + " passed");
-process.exit(failed ? 1 : 0);
+(async () => {
+  let failed = 0;
+  for (const [name, fn] of tests) {
+    try { await fn(); console.log("ok  ", name); } catch (e) { failed++; console.log("FAIL", name, "\n", e && e.message); }
+  }
+  console.log(tests.length - failed + "/" + tests.length + " passed");
+  process.exit(failed ? 1 : 0);
+})();
