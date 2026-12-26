@@ -4,5 +4,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity android:name=".OrbGalleryActivity" android:exported="true" />
+        <!-- the talk overlay in one fixed state, for pictures (extra "state": LISTENING, THINKING or SPEAKING) -->
+        <activity android:name=".widget.TalkStatesActivity" android:exported="true" />
     </application>
 </manifest>
