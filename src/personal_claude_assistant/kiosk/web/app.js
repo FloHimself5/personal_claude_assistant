@@ -776,10 +776,11 @@
   }
   function paintAll() { // "All off" beside the picture
     const b = $("drawer-all");
-    b.hidden = !roomView;
+    b.hidden = !roomView || ROOM.waiting(); // no button before the devices answered
     if (roomView) b.textContent = t(ROOM.anyOn(roomView) ? "room_alloff" : "room_allon");
   }
   async function pRoom(body) {
+    ROOM.open();
     ROOM.show(body, roomView);
     paintAll();
     const tick = async () => { if (panel === "lights" && roomView) await roomFeeds(); };
@@ -796,10 +797,11 @@
     renderTiles();
   }
   const ROOM = window.JarvisRoom.create({
-    api, t, sun: () => glance && glance.sun,
+    api, t, sun: () => (IDLE.dark ? { is_day: false } : glance && glance.sun),
     plugSet: (name, on, confirm) => plugPost({ name }, on, confirm),
     lightSet: async (payload) => { const r = await post("/home", payload); if (!r.ok) throw new Error("light " + r.status); },
     fail: () => { if (token) banner(t("unavailable")); setTimeout(() => banner(""), 5000); },
+    painted: () => paintAll(),
     refresh: () => { paintAll(); setTimeout(roomFeeds, 700); setTimeout(roomFeeds, 3000); },
   });
   $("drawer-all").addEventListener("click", () => { if (roomView) ROOM.all(roomView); });
@@ -1549,7 +1551,7 @@
     startRecording(g);
     return { stop: (send) => { if (gesture === g) { if (send) gestureUp(); else gestureAbort(); } } };
   }
-  const IDLE = window.JarvisIdle.create({ t, store, calm, setNight, wake, autoRecord, postScreen: (p) => postScreen(p), getGlance: () => glance, weatherNow });
+  const IDLE = window.JarvisIdle.create({ t, store, calm, setNight, wake, autoRecord, postScreen: (p) => postScreen(p), getGlance: () => glance, weatherNow, lookChanged: () => ROOM.paint() });
   // "Hey Jarvis" (wakehook.js): the server's kiosk.wake event wakes the screen and records until silence
   const WAKEHOOK = window.JarvisWake.create({
     wake, autoRecord, voiceLevel: VOICE_LEVEL,

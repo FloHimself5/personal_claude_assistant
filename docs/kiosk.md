@@ -145,10 +145,15 @@ folder is private data of the instance, never part of the repo, and is read on e
   transparency. `always` = lights without a switch. `day_opacity` = how strong a layer is by day.
 - `light` = a Hue room, zone, alias or single lamp, `plug` = a plug, each by its name in Jarvis (upper/lower case does not
   matter). `name` is the label; without it the device's name is used.
+- `standby_w` (plugs only): a TV whose plug is on but which draws less than this many watts counts as off. Switching it on
+  cuts its plug for 3 seconds, so only use it for a device that starts by itself when power returns. A critical plug is
+  never cut this way.
 - The switches use the ordinary `POST /home` and `POST /plugs/{name}` with the kiosk's rights. They show what the devices
   report, refreshed every 10 s while open and after each tap, so a lamp switched elsewhere changes here too; an unreachable
   or unknown device is dark, dashed and cannot be tapped. A critical plug asks for a second tap, "All off" leaves it alone.
-- Day or dusk follows the glance's sun, without a location 7:00 to 19:00.
+- The state from an earlier visit is not shown: until the devices answer, the switches rest and "All off / All on" is hidden.
+- With the look "Always dark" (default) the dusk picture shows all day; else day or dusk follows the glance's sun, without
+  a location 7:00 to 19:00.
 - Routes: `GET /kiosk/rooms` and `GET /kiosk/rooms/{room}/{picture}`, for kiosk devices only (`403` for others). Only
   pictures a valid manifest lists are served; paths, links and other files answer `404`. A broken room is skipped with one
   log line. The page fetches the pictures with its token and shows them as `blob:` images.
@@ -218,6 +223,8 @@ address defaults to `unix:path=$XDG_RUNTIME_DIR/bus`. No root. Routes: `GET/POST
 by touch. If the call fails (not Linux, no `gdbus`, no PowerDevil) the button stays hidden.
 
 ## Idle screen (`kiosk/web/idle.js`, `scene.js`, `idle.css`)
+- **Look** (Settings): "Always dark" (default) keeps the dark page, the night sky and the dusk room picture all day, while
+  the screen brightness and the weather line still follow the sun. "By the sun" and "Day" bring back the day look.
 - **Day / night** by the sun: `glance.sun` (`sunrise`/`sunset` as times of day, else `is_day`), re-checked every
   minute; without a home location or on polar day / night (`sun: null`) a fixed 07:00-20:00 is day. The times are
   the server's local clock, compared with the kiosk's clock (same machine on the Deck). Settings `Day / night` can

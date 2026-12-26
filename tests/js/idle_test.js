@@ -47,6 +47,11 @@ test("isDay handles a window across midnight (sunset after midnight, custom fall
   assert.equal(I.isDay(at(5, 59), null, fb), true);
   assert.equal(I.isDay(at(6, 0), null, fb), false);
 });
+test("lightFor: the dark look keeps the brightness of the day", () => {
+  assert.equal(I.lightFor(at(12, 0), SUN, "night"), "day");
+  assert.equal(I.lightFor(at(23, 0), SUN, "night"), "night");
+  assert.equal(I.lightFor(at(23, 0), SUN, "day"), "day");
+});
 test("phaseFor: auto follows the sun, the manual override wins", () => {
   assert.equal(I.phaseFor(at(12, 0), SUN, "auto"), "day");
   assert.equal(I.phaseFor(at(18, 0), SUN, "auto"), "night");

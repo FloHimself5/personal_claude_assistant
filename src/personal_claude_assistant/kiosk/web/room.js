@@ -6,6 +6,9 @@
 // state the devices report. Pure logic (state lookup, opacity, day or night) runs under node: tests/js/room_test.js.
 (function (root) {
   const PENDING_MS = 6000; // after a tap the wanted state shows until the device reports it, at most this long
+  const RESTART_MS = 3000; // a device in standby is started by cutting its plug for this long
+  const START_MS = 25000; // and may take this long until it draws power
+  const FRESH_MS = 15000; // an older state is not shown when the room opens again
   const STRINGS = {
     en: { room_alt: "Picture of the room: %s", room_alloff: "All off", room_allon: "All on", room_lights: "Lights", room_plugs: "Plugs", room_wait: "Loading the picture ...", room_nopic: "The picture cannot be shown right now." },
     de: { room_alt: "Bild des Raums: %s", room_alloff: "Alles aus", room_allon: "Alles an", room_lights: "Licht", room_plugs: "Steckdosen", room_wait: "Das Bild lädt ...", room_nopic: "Das Bild kann gerade nicht gezeigt werden." },
@@ -29,6 +32,9 @@
       const p = (plugs || []).find((x) => x && norm(x.name) === norm(lamp.target));
       if (!p) return none;
       const ok = p.reachable !== false;
+      if (ok && p.on && lamp.standby_w > 0 && p.power_w != null && p.power_w < lamp.standby_w) {
+        return { known: true, reachable: true, on: false, level: 0, critical: !!p.critical, plug: p.name, standby: true };
+      }
       return { known: true, reachable: ok, on: ok && !!p.on, level: ok && p.on ? 1 : 0, critical: !!p.critical, plug: p.name };
     }
     const l = findLight(home, lamp.target);
@@ -52,6 +58,8 @@
   function create(h) {
     let rooms = [];
     let feeds = { home: undefined, plugs: undefined };
+    let fedAt = 0; // when the devices last answered
+    const starting = new Set(); // plugs being restarted right now
     let view = null; // {id, box, layers, switches, day, dusk}
     const wants = new Map(); // "room/index" -> {on, until}
     const pictures = new Map(); // "room/file" -> Promise<object URL>
@@ -85,6 +93,7 @@
       }
       return pictures.get(key);
     }
+    const isWaiting = () => feeds.home === undefined && feeds.plugs === undefined;
     const stateOf = (room, i) => withPending(lampState(room.lamps[i], feeds.home, feeds.plugs), wants.get(room.id + "/" + i), Date.now());
 
     function paint() {
@@ -94,7 +103,7 @@
       if (view.day) view.day.style.opacity = day ? "1" : "0";
       view.dusk.style.opacity = day ? "0" : "1";
       view.always.forEach((x) => { x.img.style.opacity = String(layerOpacity(x.layer, 1, day)); });
-      const waiting = feeds.home === undefined && feeds.plugs === undefined;
+      const waiting = isWaiting();
       room.lamps.forEach((lamp, i) => {
         const st = stateOf(room, i);
         const s = switches[i];
@@ -106,15 +115,26 @@
         if (!st.on || !st.critical) delete s.b.dataset.sure;
         s.sub.textContent = waiting ? "" : !st.reachable ? h.t("unreachDev") : s.b.dataset.sure ? h.t("confirmOff") : st.on ? h.t("on") : h.t("off");
       });
+      if (h.painted) h.painted(); // the "All off / All on" label says at once what the next press does
     }
     async function set(room, i, on, sure) {
       const st = stateOf(room, i);
-      if (!st.reachable || st.on === on) return;
+      if (!st.reachable || st.on === on || (st.plug && starting.has(st.plug))) return;
+      const restart = on && st.standby;
+      if (restart && st.critical) return; // never cut a critical plug on the way
       const key = room.id + "/" + i;
-      wants.set(key, { on, until: Date.now() + PENDING_MS });
+      const slow = on && st.plug && room.lamps[i].standby_w > 0; // it draws power only some seconds later
+      wants.set(key, { on, until: Date.now() + (slow ? START_MS : PENDING_MS) });
       paint();
       try {
-        if (st.plug) await h.plugSet(st.plug, on, !!sure);
+        if (restart) {
+          starting.add(st.plug);
+          try {
+            await h.plugSet(st.plug, false, false);
+            await new Promise((done) => setTimeout(done, RESTART_MS));
+            await h.plugSet(st.plug, true, false);
+          } finally { starting.delete(st.plug); }
+        } else if (st.plug) await h.plugSet(st.plug, on, !!sure);
         else await h.lightSet({ action: "light", type: st.light.type, id: st.light.id, on });
       } catch (e) {
         wants.delete(key);
@@ -174,7 +194,10 @@
       load, show, paint, all,
       list: () => rooms.map((r) => ({ id: r.id, name: r.name })),
       anyOn(id) { const r = rooms.find((x) => x.id === id); return !!r && anyOn(r); },
-      feed(home, plugs) { if (home !== undefined) feeds.home = home; if (plugs !== undefined) feeds.plugs = plugs; paint(); },
+      waiting: isWaiting,
+      /** The room is opened: forget a state from an earlier visit, so a button never acts on it. */
+      open() { if (Date.now() - fedAt > FRESH_MS) feeds = { home: undefined, plugs: undefined }; },
+      feed(home, plugs) { if (home !== undefined || plugs !== undefined) fedAt = Date.now(); if (home !== undefined) feeds.home = home; if (plugs !== undefined) feeds.plugs = plugs; paint(); },
       close() { view = null; },
     };
   }

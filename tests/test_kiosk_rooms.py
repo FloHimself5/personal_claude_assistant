@@ -60,6 +60,13 @@ def test_a_room_is_described_with_kind_target_and_label(tmp_path):
     assert str(tmp_path) not in json.dumps(room)
 
 
+def test_a_plug_can_name_the_power_below_which_its_device_is_off(tmp_path):
+    lamps = [{"plug": "TV", "image": "bench.webp", "standby_w": 10}]
+    make_room(tmp_path, manifest={**MANIFEST, "lamps": lamps})
+    (room,) = RoomStore(tmp_path).rooms()
+    assert room["lamps"][0]["standby_w"] == 10
+
+
 def test_no_folder_means_no_rooms_and_new_rooms_need_no_restart(tmp_path):
     store = RoomStore(tmp_path)
     assert store.rooms() == []
@@ -72,6 +79,7 @@ def test_no_folder_means_no_rooms_and_new_rooms_need_no_restart(tmp_path):
     [
         "not json",
         {**MANIFEST, "dusk": "../../config.yaml"},
+        {**MANIFEST, "lamps": [{"light": "Workbench", "image": "bench.webp", "standby_w": 5}]},
         {**MANIFEST, "dusk": "/etc/passwd"},
         {**MANIFEST, "dusk": "room.json"},
         {**MANIFEST, "dusk": "missing.webp"},
