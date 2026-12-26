@@ -26,12 +26,50 @@ ACTIONS = (
 )  # fmt: skip
 
 
+def shared_members(settings: Any) -> tuple[str, dict[str, str]]:
+    """(this instance, {member: person}) of the ``mealplan`` share point; ("", {}) when the plan is not
+    shared. A shared plan names the recipes of the shared kitchen, so all its members must share that too."""
+    from ..instances.registry import load
+    from ..instances.shared import members, shared_dir
+
+    if not getattr(getattr(settings, "instance", None), "managed", False):
+        return "", {}
+    me = settings.base_dir.name
+    if shared_dir("mealplan", me) is None:
+        return "", {}
+    names = members("mealplan")
+    if not set(names) <= set(members("kitchen")):
+        log.warning(
+            "mealplan: shared, but not every member shares the kitchen; using this instance's own plan"
+        )
+        return "", {}
+    try:
+        people = {i.name: i.display_name for i in load()}
+    except Exception:  # noqa: BLE001 - a broken registry must not stop the instance
+        people = {}
+    return me, {n: people.get(n) or n.capitalize() for n in names}
+
+
+def open_store(data_dir: Any, me: str, people: dict[str, str], partner: str = "") -> Any:
+    from ..instances.shared import feature_dir
+    from .store import MealPlanStore
+
+    if not me:
+        return MealPlanStore(data_dir / DB_NAME)
+    others = [n for n in people if n != me]
+    want = partner.strip().casefold()
+    named = [n for n in others if want and want in (n.casefold(), people[n].casefold())]
+    other = named[0] if named else others[0] if len(others) == 1 else ""
+    return MealPlanStore(feature_dir("mealplan") / DB_NAME, me, other)
+
+
 class MealPlanFeature(Feature):
     name = "mealplan"
     config_model = MealPlanConfig
     config_section = "mealplan"
     after = ("kitchen",)
     app_capability = "mealplan"
+    share_point = "mealplan"
 
     def __init__(self) -> None:
         self.svc: Any = None
@@ -42,7 +80,6 @@ class MealPlanFeature(Feature):
             return None
         from ..core.quiet import QuietHours
         from .service import MealPlanService
-        from .store import MealPlanStore
 
         notify = ctx.notify
 
@@ -53,16 +90,18 @@ class MealPlanFeature(Feature):
 
         q = getattr(getattr(ctx.settings, "notify", None), "quiet_hours", None)
         inst = getattr(ctx.settings, "instance", None)
+        me, people = shared_members(ctx.settings)
         self.svc = MealPlanService(
             cfg,
             kitchen,
-            MealPlanStore(ctx.data_dir / DB_NAME),
+            open_store(ctx.data_dir, me, people, cfg.partner),
             calendar=ctx.get("calendar"),
             messages=ctx.get("messages"),
             post=post,
             tz=ctx.tz,
             quiet=QuietHours(q.start, q.end) if q is not None else None,
             names={"admin": getattr(inst, "person", "") or "You"},
+            members=people,
         )
         register(self.svc)
         register_automations(self.svc)
@@ -337,8 +376,7 @@ def add_routes(router: APIRouter, svc: Any, auth: Any) -> None:
         res = await svc.propose(w, regenerate=bool(data.get("regenerate")))
         if isinstance(res, str):
             return out(None, hint=res)
-        res.posted = True  # seen in the app: the Sunday loop does not post it again
-        svc.store.save(res)
+        svc.store.mark_posted(res.week)  # seen in the app: the Sunday loop does not post it again
         return out(res)
 
     @router.post("/kitchen/mealplan/accept")
@@ -365,7 +403,7 @@ def add_routes(router: APIRouter, svc: Any, auth: Any) -> None:
     @router.post("/kitchen/mealplan/days/{day}")
     async def post_day(day: str, request: Request, device: Authed) -> dict[str, Any]:
         """{action: swap | recipe (recipe_id) | swap_with (with) | cook (cook) | kind (kind) | cooked
-        | ask}."""
+        | ask | choose (option: one of the day's `options`, "" keeps the dinner shown)}."""
         data = await body(request)
         iso, action = _iso(day), str(data.get("action") or "")
         text = ""
@@ -384,6 +422,8 @@ def add_routes(router: APIRouter, svc: Any, auth: Any) -> None:
             text = f"Cooked: {len(used)} ingredient(s) taken from stock."
         elif action == "ask":
             plan, text = _err(lambda: svc.ask(iso))
+        elif action == "choose":
+            plan = _err(lambda: svc.choose(iso, str(data.get("option") or "")))
         else:
             raise HTTPException(400, "unknown action")
         return out(plan, text=text)

@@ -91,6 +91,13 @@ class Day:
     leftovers_of: str | None = None
     servings: int | None = None
     nudged: bool = False
+    cook_who: str = ""
+    """Shared plan only: the instance name behind `cook` admin/partner (`admin` is always the reader)."""
+    asked_by: str = ""
+    """Shared plan only: whose question `partner` answers (instance name)."""
+    options: list[dict[str, Any]] = field(default_factory=list)
+    """Other dinners planned for the same evening when two plans were merged: [{id, by, day}]; they stay until
+    somebody chooses."""
 
     def json(self) -> dict[str, Any]:
         return dict(self.__dict__)

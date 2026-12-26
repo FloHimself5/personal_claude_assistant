@@ -51,6 +51,10 @@ fun OnboardingScreen(vm: AppViewModel, done: () -> Unit) {
     var ticked by remember { mutableStateOf(Onboarding.ITEMS.map { it.first }.toSet()) }
     var queue by remember { mutableStateOf<List<String>>(emptyList()) }
     var running by remember { mutableStateOf(false) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    val household = state.status?.features?.get("household") == true
+    var whoSees by remember { mutableStateOf(false) }
+    if (whoSees) WhoSeesWhat(vm.us::privacyPage) { whoSees = false }
 
     fun next() { queue = queue.drop(1) }
     val calL = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { next() }
@@ -126,6 +130,10 @@ fun OnboardingScreen(vm: AppViewModel, done: () -> Unit) {
                 if (todo.isEmpty()) { vm.finishOnboarding(); done() }
             }
             Pill(stringResource(R.string.ob_skip)) { vm.finishOnboarding() }
+        }
+        if (household) {
+            Text(stringResource(R.string.wsw_onboarding), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+            Pill(stringResource(R.string.wsw_title)) { whoSees = true }
         }
     }
 }

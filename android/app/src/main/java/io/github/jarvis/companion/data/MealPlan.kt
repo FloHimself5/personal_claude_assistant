@@ -26,7 +26,12 @@ data class MealDay(
     val missing: List<MealMissing>,
     /** Ingredients a similar stocked product stands in for (want -> have); older servers send none. */
     val similar: List<MealSimilar> = emptyList(),
+    /** Other dinners planned for this evening (two plans were merged); they stay until somebody chooses. */
+    val options: List<MealOption> = emptyList(),
 )
+
+/** The other dinner of an evening both planned: [kind] and [title] like the day's own, [by] = who planned it. */
+data class MealOption(val id: String, val kind: String, val title: String, val by: String)
 
 data class MealSimilar(val want: String, val have: String)
 
@@ -83,6 +88,7 @@ object MealPlanParse {
         servings = o.iOrNull("servings"),
         missing = o.optJSONArray("missing").each(::missing),
         similar = o.optJSONArray("similar").each { MealSimilar(it.s("want"), it.s("have")) },
+        options = o.optJSONArray("options").each { MealOption(it.s("id"), it.s("kind"), it.s("title"), it.s("by")) }.filter { it.id.isNotEmpty() },
     )
 
     fun plan(o: JSONObject?): MealPlan? {

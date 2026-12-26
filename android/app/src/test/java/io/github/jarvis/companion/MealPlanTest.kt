@@ -55,6 +55,15 @@ class MealPlanTest {
     }
 
     @Test
+    fun theOtherDinnerOfAnEveningPlannedTwice() {
+        val d = JSONObject(day("2026-12-14", "mon"))
+        assertTrue(MealPlanParse.day(d).options.isEmpty()) // older servers send none
+        d.put("options", org.json.JSONArray("""[{"id": "recipe-5", "kind": "recipe", "title": "Curry", "by": "Sam"}, {"kind": "out"}]"""))
+        val o = MealPlanParse.day(d).options.single()
+        assertEquals(listOf("recipe-5", "recipe", "Curry", "Sam"), listOf(o.id, o.kind, o.title, o.by))
+    }
+
+    @Test
     fun similarStandIns() {
         val p = MealPlanParse.result(JSONObject(json)).plan!!
         assertTrue(p.days[0].similar.isEmpty()) // older servers send none

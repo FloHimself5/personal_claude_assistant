@@ -251,7 +251,7 @@ def create_us_server(svc: UsService) -> tuple[McpSdkServerConfig, list[str]]:
     @tool(
         "us_presence",
         "The partner's coarse presence (home / away / on the way with a rough ETA / paused / unknown) and what "
-        "the user shares. Pause or resume with /presence.",
+        "the user shares. Only the user switches sharing on or off (app: Us, or /presence on | off | pause).",
         {"type": "object", "properties": {}},
     )
     async def us_presence(_a: dict[str, Any]) -> dict[str, Any]:

@@ -6,8 +6,10 @@ ETA in whole 5-minute steps when it is clearly heading home or to the partner's 
 in the shared us store. Coordinates, zone names (other than the word "home"), places and history never leave
 this module: the store only accepts the state enum, the rounded minutes and timestamps.
 
-Per person: opt-in (`us.presence.share`), pause with an optional duration (`/presence pause 2h`, the app's
-toggle); a paused person shows as "paused", not as a stale state. A state older than `stale_hours` shows as
+Per person: off until the person switches it on (the app's Us screen, `/presence on`); the choice is kept in the
+instance's own ``data/us_private.db``. `us.presence.share` in the config is only the starting value: it is taken
+over once, afterwards nobody can switch the person's sharing on from the config. Switching off deletes the
+shared row at once. Pause with an optional duration (`/presence pause 2h`, the app); a paused person shows as "paused", not as a stale state. A state older than `stale_hours` shows as
 "unknown". Every change (own or the partner's) is published on the core bus as ``us.presence_changed``."""
 
 from __future__ import annotations
@@ -21,12 +23,13 @@ from datetime import datetime, timedelta
 from typing import Any, ClassVar
 
 from ..core import events as core_events
-from .store import UsStore
+from .store import PrivateStore, UsStore
 
 log = logging.getLogger(__name__)
 
 TOPIC = "us.presence_changed"
 PAUSE_KEY = "presence_paused_until"
+SHARE_KEY = "presence_share"
 FOREVER = "forever"
 WINDOW_S = 20 * 60
 """Recent points looked at to tell moving from standing and approaching from not."""
@@ -100,7 +103,15 @@ class Presence:
         now_fn: Callable[[], datetime] | None = None,
         bus: core_events.EventBus | None = None,
         names: dict[str, str] | None = None,
+        private: PrivateStore | None = None,
     ) -> None:
+        """`private`: the instance's own store, where the person's choice to share is kept."""
+        self.private = private
+        self._share = bool(cfg.share)
+        if private is not None:
+            if private.setting(SHARE_KEY) is None:
+                private.set_setting(SHARE_KEY, "1" if cfg.share else "0")
+            self._share = private.setting(SHARE_KEY) == "1"
         self.store, self.me, self.partner, self.cfg = store, me, partner, cfg
         self.names = dict(names or {})
         """Instance name -> person name."""
@@ -118,6 +129,25 @@ class Presence:
 
     def now(self) -> datetime:
         return self._now()
+
+    # -- on / off ------------------------------------------------------------------------------
+    @property
+    def share(self) -> bool:
+        return self._share
+
+    async def set_share(self, on: bool) -> str:
+        """The person's own switch. Off: the shared row is gone before this returns, and a running update cannot
+        write it again; an old pause is forgotten."""
+        self._share = bool(on)
+        if self.private is not None:
+            self.private.set_setting(SHARE_KEY, "1" if on else "0")
+        self.store.set_setting(PAUSE_KEY, "")
+        if not on:
+            self.store.clear_presence()
+            self._route = None
+            return f"Presence is off. {self.partner_name()} sees nothing from you."
+        await self.update(force=True)
+        return f"Presence is on: {self.partner_name()} sees home, away or on the way, never places."
 
     # -- pause ---------------------------------------------------------------------------------
     def paused_until(self) -> datetime | float | None:
@@ -151,8 +181,8 @@ class Presence:
         await self.update(force=True)
         return (
             "Presence sharing resumed."
-            if self.cfg.share
-            else "Presence is not shared (us.presence.share is off)."
+            if self.share
+            else "Presence is not shared. Switch it on in the app (Us) or with /presence on."
         )
 
     # -- own state -----------------------------------------------------------------------------
@@ -222,7 +252,7 @@ class Presence:
 
     def mine(self) -> dict[str, Any]:
         """What the partner currently gets from me (own row)."""
-        if not self.cfg.share:
+        if not self.share:
             return {"state": "off", "eta_min": None, "paused": False, "paused_until": None}
         row = self.store.presence(self.me)
         pu = self.paused_until()
@@ -235,7 +265,7 @@ class Presence:
 
     async def update(self, force: bool = False) -> str | None:
         """Write the current coarse state (or remove it when not shared); returns the state written."""
-        if not self.cfg.share:
+        if not self.share:
             self.store.clear_presence()
             return None
         now = self.now()
@@ -247,6 +277,10 @@ class Presence:
         else:
             until = None
             new = await self.compute()
+            if not self.share:
+                return None  # switched off while the route was looked up
+            if self.paused_until() is not None:
+                return await self.update(force)
         if new is None:
             return None  # nothing fresh: the old row goes stale on its own
         state, eta = new
@@ -312,13 +346,18 @@ class Presence:
         partner = None
         if self.partner:
             partner = {"name": self.partner_name(), **self.view()}
-        return {"share": bool(self.cfg.share), "me": self.mine(), "partner": partner}
+        return {
+            "share": self.share,
+            "location": self.location is not None,
+            "me": self.mine(),
+            "partner": partner,
+        }
 
     # -- /presence -----------------------------------------------------------------------------
     def status(self) -> str:
         m = self.mine()
         if m["state"] == "off":
-            mine = "not shared (set us.presence.share: true to opt in)"
+            mine = "not shared (switch it on in the app under Us, or /presence on)"
         elif m["paused"]:
             mine = "paused" + (
                 f" until {m['paused_until'][:16].replace('T', ' ')}" if m["paused_until"] else ""
@@ -329,7 +368,11 @@ class Presence:
 
     async def command(self, _msg: object, arg: str) -> str:
         verb, _, rest = arg.strip().partition(" ")
+        if verb in ("on", "off"):
+            return await self.set_share(verb == "on")
         if verb == "pause":
+            if not self.share:
+                return self.status()
             try:
                 return await self.pause(parse_duration(rest))
             except ValueError as e:
@@ -338,4 +381,4 @@ class Presence:
             return await self.resume()
         if verb in ("", "status"):
             return self.status()
-        return "/presence status | pause [2h|30m|1d] | resume"
+        return "/presence status | on | off | pause [2h|30m|1d] | resume"

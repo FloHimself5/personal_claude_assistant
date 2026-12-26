@@ -88,6 +88,7 @@ class KitchenController(
     private val str: Strings,
     private val offerEnabled: () -> Boolean = { false },
     private val cache: OfflineCache? = null,
+    liveGapMs: Long = LiveReload.GAP_MS,
     private val me: () -> String = { "" },
 ) {
     private val _state = MutableStateFlow(KitchenUi(purchases = cache?.getJson(PURCHASES)?.let(KitchenParse::purchases).orEmpty()))
@@ -100,10 +101,34 @@ class KitchenController(
     val fridge = FridgeController(scope, api, str) { refresh() }
 
     /** Kitchen → Week: the meal plan (`features.mealplan`); shopping/stock reload after it changed them. */
-    val week = MealPlanController(scope, api, str, onError, onShopping = { refresh() }, onStock = { refresh() })
+    val week = MealPlanController(scope, api, str, onError, onShopping = { refresh() }, onStock = { refresh() }, live = { live })
 
     /** Add recipe (Link · Photo · Text · Manual) and the draft review. */
     val recipeAdd = RecipeAddController(scope, api, str) { reloadRecipes() }
+
+    /** Reloads what the other person (or a chat) changed while the app is open (`data.changed`). */
+    val live = LiveReload(scope, ::reloadQuietly, gapMs = liveGapMs)
+
+    /**
+     * Without spinner or error text: a failed quiet reload leaves the page as it is. The list goes through [setShopping],
+     * so this phone's unsent changes (also deletes inside their undo time) stay on top of it; an answer that crossed a
+     * change on its way to the server may be older than that change, so it is dropped and asked for again.
+     */
+    private suspend fun reloadQuietly(areas: Set<String>) {
+        val a = api() ?: return
+        if (_state.value.offline) refresh() // the page still shows the kept copy: load all of it
+        else if (_state.value.loaded) {
+            if ("shopping" in areas) {
+                val stamp = live.stamp()
+                runCatching { a.kitchenShopping() }.onSuccess { l -> if (live.unchangedSince(stamp)) setShopping(l) else live.again("shopping") }
+            }
+            if ("stock" in areas) {
+                runCatching { reloadStock(a) }
+                fridge.reloadQuietly()
+            }
+        }
+        if (week.state.value.loaded) week.reloadQuietly() // missing items depend on list and stock too
+    }
 
     /** Recipes, cookable and pending drafts after a draft was made, saved or discarded. */
     fun reloadRecipes() {
@@ -136,7 +161,17 @@ class KitchenController(
     }
 
     /** Runs a write whose answer is the new list. */
-    private suspend fun writeShopping(call: suspend () -> List<ShopEntry>): List<ShopEntry> = call().also { writes++; setShopping(it) }
+    private suspend fun writeShopping(call: suspend () -> List<ShopEntry>): List<ShopEntry> =
+        live.writing { call().also { writes++; setShopping(it) } }
+
+    /** Like [writes], for the stock. */
+    private var stockWrites = 0
+
+    /** The stock as a write answered it. */
+    private fun setStock(rows: List<StockRow>, locations: List<String>) {
+        stockWrites++
+        _state.update { it.copy(stock = rows, locations = locations) }
+    }
 
     /** The last good copies of all tabs, shown until the server answers; [failed] = it did not (no connection). */
     private fun showCached(failed: Boolean) {
@@ -167,6 +202,7 @@ class KitchenController(
         if (!_state.value.loaded) showCached(failed = false)
         _state.update { it.copy(loading = true) }
         val before = writes
+        val stockBefore = stockWrites
         scope.launch {
             try {
                 // coroutineScope: a failing async child must throw here (caught below), not cancel the launch and crash
@@ -184,7 +220,7 @@ class KitchenController(
                 val (rows, locs) = stock.await()
                 _state.update {
                     it.copy(
-                        stock = rows,
+                        stock = if (stockWrites == stockBefore) rows else it.stock,
                         locations = locs,
                         expiringIds = exp.await().map { r -> r.id }.toSet(),
                         recipes = rec.await(),
@@ -343,7 +379,7 @@ class KitchenController(
     /** Moves one stock row (all of it) to another place; the stock reloads from the server's answer. */
     fun moveStock(row: StockRow, to: String) = run { a ->
         val (rows, locs) = a.kitchenStockMove(row.name, to, row.location)
-        _state.update { it.copy(stock = rows, locations = locs) }
+        setStock(rows, locs)
         reloadStock(a)
     }
 
@@ -360,7 +396,7 @@ class KitchenController(
 
     private fun stock(body: JSONObject) = run { a ->
         val (rows, locs) = a.kitchenStockAction(body)
-        _state.update { it.copy(stock = rows, locations = locs) }
+        setStock(rows, locs)
         reloadShopping(a) // falling below min_qty can add an auto entry
     }
 
@@ -480,7 +516,7 @@ class KitchenController(
         scope.launch {
             try {
                 // The confirm sheet always sends a name, so `unknown` stays empty (the name teaches the barcode).
-                val (text, _) = a.kitchenPurchases(items)
+                val (text, _) = live.writing { a.kitchenPurchases(items) }
                 setPurchases(_state.value.purchases.drop(items.size)) // what was scanned meanwhile stays
                 _state.update { it.copy(sending = false, notice = text) }
                 reloadStock(a)
@@ -493,11 +529,12 @@ class KitchenController(
     }
 
     private suspend fun reloadStock(a: Api) {
+        val before = stockWrites
         val (rows, locs) = a.kitchenStock()
         val exp = a.kitchenExpiring().map { it.id }.toSet()
         val cook = a.kitchenCookable().associateBy { it.recipeId }
         val useUp = runCatching { a.kitchenUseItUp() }.getOrNull()
-        _state.update { it.copy(stock = rows, locations = locs, expiringIds = exp, cookable = cook, useItUp = useUp) }
+        _state.update { it.copy(stock = if (stockWrites == before) rows else it.stock, locations = locs, expiringIds = exp, cookable = cook, useItUp = useUp) }
     }
 
     private suspend fun reloadShopping(a: Api) {
@@ -510,7 +547,7 @@ class KitchenController(
         val a = api() ?: return
         scope.launch {
             try {
-                block(a)
+                live.writing { block(a) }
             } catch (e: Exception) {
                 onError(e)
                 refresh() // undo optimistic changes

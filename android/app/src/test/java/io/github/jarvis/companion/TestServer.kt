@@ -4,8 +4,9 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import kotlin.concurrent.thread
 
-/** A tiny HTTP server for controller tests: [answer] gets "METHOD /path" and returns status and JSON body. */
-class TestServer(private val answer: (String) -> Pair<Int, String>) : AutoCloseable {
+/** A tiny HTTP server for controller tests: [answer] gets "METHOD /path" and returns status and JSON body.
+ * [parallel]: a request that is held does not keep the others waiting. */
+class TestServer(private val parallel: Boolean = false, private val answer: (String) -> Pair<Int, String>) : AutoCloseable {
     private val socket = ServerSocket(0, 20, InetAddress.getLoopbackAddress())
     val url = "http://127.0.0.1:${socket.localPort}"
 
@@ -13,7 +14,7 @@ class TestServer(private val answer: (String) -> Pair<Int, String>) : AutoClosea
         thread(isDaemon = true) {
             while (!socket.isClosed) {
                 val s = runCatching { socket.accept() }.getOrNull() ?: break
-                runCatching {
+                serve {
                     s.use {
                         val input = it.getInputStream().bufferedReader()
                         val request = input.readLine().split(' ')
@@ -35,6 +36,10 @@ class TestServer(private val answer: (String) -> Pair<Int, String>) : AutoClosea
                 }
             }
         }
+    }
+
+    private fun serve(block: () -> Unit) {
+        if (parallel) thread(isDaemon = true) { runCatching(block) } else runCatching(block)
     }
 
     override fun close() = socket.close()

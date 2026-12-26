@@ -78,8 +78,21 @@ class FridgeController(
         }
     }
 
+    /** Counts this phone's own actions: a list asked for before one of them is older than its answer. */
+    private var acts = 0
+
+    /** The open list again, without error text (the other person changed the stock). */
+    suspend fun reloadQuietly() {
+        val a = api() ?: return
+        if (!_state.value.open || _state.value.busy) return // the action's answer is the new list
+        val before = acts
+        val rows = runCatching { a.kitchenFridge() }.getOrNull() ?: return
+        if (acts == before) _state.update { it.copy(rows = rows) }
+    }
+
     fun act(row: FridgeRow, action: String) {
         val a = api() ?: return
+        acts++
         _state.update { it.copy(busy = true) }
         scope.launch {
             runCatching { a.kitchenFridgeAction(row.id, action) }
@@ -99,6 +112,7 @@ class FridgeController(
 
     fun undo(done: JSONObject) {
         val a = api() ?: return
+        acts++
         scope.launch {
             runCatching { a.kitchenFridgeUndo(done) }
                 .onSuccess { rows -> _state.update { it.copy(rows = rows) }; onChanged() }

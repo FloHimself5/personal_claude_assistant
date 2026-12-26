@@ -68,7 +68,7 @@ uv run jarvis-instances new alice [--color "#7c4dff"] [--port N] [--no-service]
 uv run jarvis-instances list
 uv run jarvis-instances start|stop|restart <name|all> [--timeout 600] [--force]
 uv run jarvis-instances remove alice
-uv run jarvis-instances share kitchen|home|messages|ideas|car|jokes|expenses|us alice bob [--apply] [--restart]
+uv run jarvis-instances share kitchen|home|messages|ideas|car|jokes|expenses|us|contracts|mealplan alice bob [--apply] [--restart]
 uv run jarvis-instances role alice admin|user
 .venv/bin/jarvis-instances update [--dry-run] [--to <tag>|main] [--status] [--rollback]
 ```
@@ -276,13 +276,16 @@ shared:
   jokes: [alice, bob]     # inside jokes: <root>/shared/jokes/jokes.db
   expenses: [alice, bob]  # shared ledger: <root>/shared/expenses/expenses.db
   us: [alice, bob]        # a couple: <root>/shared/us/us.db (see "Us")
+  contracts: [alice, bob] # contracts: <root>/shared/contracts/contracts.db + docs/
+  mealplan: [alice, bob]  # one dinner plan: <root>/shared/mealplan/mealplan.db (needs a shared kitchen)
 ```
 
 For a member, `kitchen.db` and `smarthome.hue.credentials` (when relative) resolve under
 `<root>/shared/<feature>/` instead of its own `data/`; non-members keep their own. The kitchen db uses SQLite
 WAL with a 5 s busy timeout, so both processes can write. Shopping, stock and cook-log rows record
 `added_by_instance`; Jarvis says "(added by bob)" and the app shows a "by bob" chip for rows another instance
-added. No notifications when the other instance changes something.
+added. No notifications when the other instance changes something; an open app reloads the shopping list, stock and
+meal plan by itself (`data.changed`, docs/app-api.md).
 
 `jarvis-instances share <feature> <names…>` writes the `shared:` entry and moves the data once (dry run
 unless `--apply`; tar.gz backup of every touched file to `<root>/backups/` first):
@@ -292,6 +295,15 @@ unless `--apply`; tar.gz backup of every touched file to `<root>/backups/` first
 - `home`: the first member's `data/hue/credentials.json` is copied to `shared/home/hue/`; the others' are
   renamed `*.pre-share`.
 
+- `mealplan`: one week plan for the household (docs/app-api.md "Shared plan"). The members' own `data/mealplan.db` are
+  merged into `shared/mealplan/mealplan.db`; an evening both planned differently keeps both dinners, and the app
+  asks which one it should be (Kitchen → Week). All or nothing: when a dinner would be missing afterwards nothing is
+  written. The own files stay as `mealplan.db.pre-share`. Personal stays personal: who usually cooks, nudge and
+  proposal times and the budget hint come from each `config.yaml`; calendar titles are not stored in the shared plan.
+  Needs `shared.kitchen` with the same members and `mealplan.enabled: true` on each. Look first, then do it:
+  `jarvis-instances share mealplan alice bob --restart`, then the same with `--apply`.
+  Going back: stop both, take `mealplan` out of `shared:`, rename each `mealplan.db.pre-share` to `mealplan.db`, start
+  (changes made to the shared plan since then stay in the shared file only).
 - `messages`: nothing to move; registry entry + `shared/messages/` (the db is created on first use).
   Running members need not be stopped; restart them to turn it on (or pass `--restart`).
 - `car`: nothing to move; registry entry + `shared/car/` (`parking.db` is created on first use). Members need

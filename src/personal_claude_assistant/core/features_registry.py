@@ -72,6 +72,7 @@ BUILTIN: list[str] = [
     "autonomy.feature:AutonomyFeature",  # autonomy policy, "Jarvis did" feed + undo, usage gate (A32)
     "overview.feature:OverviewFeature",  # /status all, overview_get, automation_set_level
     "library.vault_feature:VaultFeature",  # E2E encrypted vault: ciphertext + names only (docs/vault.md)
+    "household.feature:HouseholdFeature",  # live refresh of shared lists and plans, "who sees what"
     "library.files_feature:FilesFeature",  # unified Files library API + files_* tools (docs/app-api.md)
 ]
 """Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""

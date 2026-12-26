@@ -223,6 +223,8 @@ object ShoppingOffline {
                 QueuedOp.SHOP_EDIT -> rows = if (o.str("action") == CANCEL) rows.filterNot { it.text.equals(o.str("name"), ignoreCase = true) }
                 else rows.filter { it.id != o.optInt("id") }
                 QueuedOp.SHOPPING -> rows = if (o.optBoolean(BOUGHT)) rows.filterNot { it.text.equals(o.str("name"), ignoreCase = true) }
+                // sent without an answer: the server may have it, then its row is this one and not a second
+                else if (op.tried && rows.any { it.text.equals(o.str("name"), ignoreCase = true) }) rows
                 else rows + ShopEntry(ListsLogic.localId(op.id), o.str("name"), o.dbl("qty"), o.strOrNull("unit"), "user")
             }
         }
