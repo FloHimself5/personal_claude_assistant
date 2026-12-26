@@ -61,7 +61,7 @@ Tiles refresh every 30 s while home is on screen (not on the idle clock), at onc
 opening one updates its tile. A feed that is refused or missing hides its tile quietly (quiet calls: a `403`
 never unpairs). **Tap a tile and it grows into its panel in place** (the panel covers the tiles and the buttons above
 them, so the orb and Talk stay usable); the close button (or the same tile) shrinks it back. The page fits 1280x800,
-stays usable at 1024x640 and 800x600 (smaller type) and grows on large screens (from 1700x950); the orb is fitted to the
+stays usable at 1024x640 (smaller type), has its own layout on a small screen (next section) and grows on large screens (from 1700x950); the orb is fitted to the
 room left on the stage. With the on-screen keyboard open the lower tiles are covered, not squashed.
 
 **Motion** (calm, transform/opacity only; `prefers-reduced-motion` turns all of it off): press = the button sinks
@@ -122,6 +122,23 @@ app's own colour morph (orb.js, unchanged). `setNight(true)` in app.js sets `bod
   it calls `location.reload()` once the idle clock is showing and nothing is recording, speaking, ringing or
   waiting for a reply. `reload` keeps the single history entry, so Exit (`window.close()`) still works.
 - Only routes on the server allow-list are used; nothing else is reachable.
+
+## Small screens (800x480, e.g. the 7 inch Raspberry Pi display)
+A window at most 860 px wide or 620 px high gets the small layout by itself (the last media blocks of `style.css`; there is
+no setting). It also covers 1024x600, 800x600 and 720x1280 (upright: orb above, tiles below). Fewer words, not smaller ones:
+- **Large from across the room:** clock 68 px, next departure 50 px, a running timer 38 px, Jarvis's line 24 px. Nothing is
+  below 16 px; touch targets are at least 48 px (9 mm on that display), 8 px apart.
+- **All six tiles stay.** The three small ones show one figure ("2 on", "145 W", "Set one") without the line below it, the
+  timer has no ring, Weather leaves out the rain chance on a low screen. The panels have the rest.
+- **Panels:** the shopping input stands beside the close button and stays in view while the list scrolls; Remove is a cross;
+  Lights and Plugs in the room's header are icons (their names stay as labels); the room's switches are three in a row;
+  Weather does not repeat high and low.
+- **Keyboard:** 236 px high, without the echo line, because the input itself stays visible (with two to three shopping
+  items). The message to Jarvis lies over the keyboard in full width and goes away with it.
+- The orb takes the room his line leaves, from 84 px up, and its canvas has exactly that size. While he has a line on screen
+  the state label under the orb is left out.
+
+`tests/test_kiosk_small.py` checks these rules, and that no small-screen rule applies at 1280x720 and above.
 
 ## Room picture in the lights panel (optional, `kiosk/rooms.py`, `kiosk/web/room.js`)
 With a room folder the Lights tile opens a picture of the room whose lamps can be tapped; the panel's header switches
@@ -318,8 +335,8 @@ the diagnostics bundle (`<set>`). The page shows it from Settings, see "Tiles" b
 ## On-screen keyboard (`kiosk/web/keyboard.js`)
 
 The kiosk window is full screen, so a system keyboard (Steam's) would open behind it. The page has its own touch
-keyboard, docked at the bottom (40 % of the height, 46 % below 1100x700; keys >= 56 px at 1280x800, >= 44 px at
-1024x640 and 800x600), full width, in the Fjord tokens, with an echo line on top that mirrors the text and caret.
+keyboard, docked at the bottom (40 % of the height, 48 % below 1100x700, 236 px on a small screen; keys >= 56 px at
+1280x800, >= 44 px at 1024x640, >= 48 px on a small screen), full width, in the Fjord tokens, with an echo line on top that mirrors the text and caret (not on a small screen).
 - **Opens** when Type is pressed or a text input/textarea gets focus from a pointer (touch or mouse; not Tab, not
   code; never for buttons, sliders or checkboxes). **Closes** on the chevron key, on Enter (the form is submitted
   with `requestSubmit`, so the page's own handlers run), on a tap outside the keyboard and inputs, when the panel of
