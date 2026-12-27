@@ -336,7 +336,7 @@
       return Math.round(Math.max(72, room));
     }
     document.querySelector(".orbbox").classList.remove("off");
-    return Math.round(Math.max(130, room));
+    return Math.round(Math.max(h < 420 ? 84 : 130, room)); // on a small screen the words come first
   }
   let orbSize = 0;
   function fitOrb() {
@@ -721,6 +721,7 @@
   function openPanel(name) {
     clearInterval(timerView);
     const d = $("drawer");
+    d.dataset.panel = name;
     const opening = d.hidden || d.classList.contains("shrink") || panel !== name;
     TILES.endEdit();
     panel = name;
@@ -761,12 +762,13 @@
       const here = panel === name && roomView === id;
       const b = button(label, "seg" + (here ? " on" : ""), () => { if (panel !== name || roomView !== id) showView(name, id); });
       b.setAttribute("aria-pressed", String(here));
-      box.appendChild(b);
+      box.appendChild(id ? b : shortFor(b, name)); // the room's name needs the width of a small screen
     });
   }
   function showView(name, id) {
     clearInterval(timerView);
     panel = name;
+    $("drawer").dataset.panel = name;
     roomView = id;
     renderTiles();
     drawViews();
@@ -805,6 +807,15 @@
     refresh: () => { paintAll(); setTimeout(roomFeeds, 700); setTimeout(roomFeeds, 3000); },
   });
   $("drawer-all").addEventListener("click", () => { if (roomView) ROOM.all(roomView); });
+  function shortFor(b, icon) { // on a small screen (style.css, .short) this icon stands for the button's word
+    const svg = $("drawer-close").firstElementChild.cloneNode(true);
+    svg.classList.add("sm");
+    svg.firstElementChild.setAttribute("href", "#i-" + icon);
+    b.setAttribute("aria-label", b.textContent);
+    b.classList.add("short");
+    b.appendChild(svg);
+    return b;
+  }
   function fill(body) { body.textContent = ""; return body; }
   function unavailable(body) { fill(body).appendChild(el("p", "muted", t("unavailable"))); }
 
@@ -838,7 +849,7 @@
       const label = el("span", "grow", (it.qty && it.unit !== "pcs" ? it.qty + " " + (it.unit || "") + " " : "") + (it.text || it.name || ""));
       row.append(label);
       if (!it.checked) row.append(button(t("done"), "", () => { row.classList.add("done"); shopAct(body, { action: "check", id: it.id }, 450); }));
-      row.append(button(t("remove"), "", () => shopAct(body, { action: "remove", id: it.id })));
+      row.append(shortFor(button(t("remove"), "", () => shopAct(body, { action: "remove", id: it.id })), "close"));
       body.appendChild(row);
     });
     if (items.some((i) => i.checked)) body.appendChild(button(t("clearDone"), "", () => shopAct(body, { action: "clear" })));
@@ -1849,10 +1860,13 @@
   });
   // the on-screen keyboard follows a pointer focusing a text box (not Tab or code), and closes on a tap elsewhere
   let lastPointerAt = 0;
+  function smallScreen() { return getComputedStyle($("chat-form")).position === "fixed"; } // the small layout of style.css
+  document.addEventListener("submit", () => { if (KB.isOpen() && smallScreen()) KB.hide(); });
   document.addEventListener("pointerdown", (ev) => {
     lastPointerAt = Date.now();
     if (!KB.isOpen()) return;
     const n = ev.target;
+    if (smallScreen() && n.type === "submit" && n.form === KB.active().form) return; // the button would move away under the finger
     if (KB.owns(n) || n === $("kbd-toggle") || window.JarvisKeyboard.isTextInput(n)) return;
     KB.hide();
   }, true);

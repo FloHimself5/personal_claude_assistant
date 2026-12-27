@@ -104,6 +104,7 @@ form { display: flex; gap: 12px; }
 .talk.rec { background: var(--rec); color: #2a0007; }
 .kbd { min-height: 76px; min-width: 76px; padding: 0; border-radius: 20px; background: var(--b1); color: var(--m); display: grid; place-items: center; }
 .kbd .i { font-size: 30px; }
+.sm { display: none; } /* an icon that stands for the word on a small screen */
 #chat-form { flex: none; width: calc(100% - 10px); margin-bottom: 5px; } /* room for the focus ring */
 #chat-send { background: var(--t); color: var(--b0); }
 
@@ -407,14 +408,13 @@ body.night .heard, body.night .banner { animation-duration: .6s; }
 @keyframes fadein { from { opacity: 0; } }
 @keyframes fadeout { to { opacity: 0; } }
 
-/* smaller windows (1024x640 and 800x600) must stay usable */
+/* smaller windows (1024x640) must stay usable; a small screen (800x480) has its own section at the end */
 @media (max-width: 1100px), (max-height: 700px) {
   :root { --edge: 18px; --topl: 100px; --topr: 58px; }
   #home > .top { top: 16px; }
   .hclock { font-size: 52px; line-height: 48px; }
   .hdate { margin-top: 2px; font-size: 17px; line-height: 22px; }
   .pill { font-size: 16px; padding: 3px 12px; margin-top: 4px; }
-  .tools { gap: 4px; }
   button { min-height: 52px; min-width: 52px; }
   button.icon { width: 52px; }
   #board { gap: 22px; }
@@ -428,7 +428,7 @@ body.night .heard, body.night .banner { animation-duration: .6s; }
   .tile .big { font-size: 42px; line-height: 45px; margin-top: 5px; }
   .s-small .big { font-size: 24px; line-height: 29px; margin: 0; }
   .tile .mid, .tile .ln, .tile .foot { font-size: 17px; line-height: 23px; }
-  .s-small .mid, .s-small .foot, .s-small .ln { font-size: 15px; line-height: 20px; }
+  .s-small .mid, .s-small .foot, .s-small .ln { font-size: 16px; line-height: 21px; }
   .tile .tl { margin-top: 6px; }
   .tile .ln { min-height: 25px; }
   .tile .foot .ln { min-height: 22px; }
@@ -449,7 +449,7 @@ body.night .heard, body.night .banner { animation-duration: .6s; }
   .wxbig .wxmin { font-size: 32px; }
   .wxgrid { gap: 8px; }
   .wxv { font-size: 20px; }
-  .wxl { font-size: 15px; }
+  .wxl { font-size: 16px; }
   .wxh .wxv { font-size: 18px; }
   .bar.v { height: 40px; }
   .wifi-net { font-size: 30px; }
@@ -469,28 +469,13 @@ body.night .heard, body.night .banner { animation-duration: .6s; }
   .row button, .lp button { font-size: 18px; }
   .count { font-size: 80px; padding: 10px 0; }
   .rsw { min-height: 64px; font-size: 17px; line-height: 22px; padding: 8px 13px; }
-  .rsw .sub { font-size: 15px; min-height: 20px; line-height: 20px; }
+  .rsw .sub { font-size: 16px; min-height: 21px; line-height: 21px; }
   #banners { width: calc((100% - 2 * var(--edge) - 22px) * .431 - 8px); }
   .banner { padding: 10px 14px; font-size: 18px; }
   .wrow { font-size: 17px; gap: 10px; }
   .tile .wxi.k-partly { margin: 3px 0 0 4px; }
   #idle .clock { font-size: 130px; }
   #idle .lines { font-size: 24px; }
-}
-@media (max-width: 860px) {
-  #board { gap: 14px; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
-  .tile { padding: 11px 13px; }
-  .tile .big { font-size: 34px; line-height: 38px; }
-  .s-small .big { font-size: 20px; line-height: 25px; }
-  .wxi { width: 38px; height: 38px; }
-  .wxbig { gap: 16px; }
-  .wxbig .wxi { width: 90px; height: 90px; }
-  .wxgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .row { padding: 6px 8px 6px 14px; gap: 8px; }
-  .row button { min-width: 72px; padding: 8px 10px; }
-  .talk { min-width: 0; padding: 0 18px; font-size: 18px; }
-  .views .seg, .dall { font-size: 15px; padding: 0 9px; }
-  .roomsw { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* a large screen across the room: everything a third bigger */
 @media (min-width: 1700px) and (min-height: 950px) {
@@ -577,17 +562,190 @@ body.kb-open #pair { justify-content: flex-start; padding-top: 24px; padding-bot
 body.night #kb { transition: opacity .3s ease; transform: none; }
 body.night #kb:not(.up) { opacity: 0; }
 @media (max-width: 1100px), (max-height: 700px) {
-  :root { --kbh: 46vh; }
+  :root { --kbh: 48vh; }
   #kb { padding: 8px 10px 10px; gap: 6px; }
   .kb-lab { display: none; }
   .kb-echo { min-height: 36px; }
   .kb-txt { font-size: 22px; line-height: 32px; }
   .kb-caret { height: 24px; }
-  .kb-keys, .kb-row { gap: 6px; }
+  .kb-keys, .kb-row { gap: 8px; }
+  .k.close { min-height: 44px; }
   .k { font-size: 24px; border-radius: 10px; }
   .k.sp { font-size: 17px; }
   .ki { width: 26px; height: 26px; }
   #kb.num .k { font-size: 28px; }
+}
+/* a small screen (the 7 inch Raspberry Pi display: 800x480, about 5 px per mm). Fewer words instead of small ones: the
+   clock, his line, the next departure and the timer stay large, nothing is below 16 px, touch targets are 48 px with 8 px
+   between them. A small tile shows one figure, the shopping list has its input beside the close button, and while typing
+   to Jarvis the input lies over the keyboard in full width. Also for 1024x600, 800x600 and 720x1280 (upright) */
+@media (max-width: 860px), (max-height: 620px) {
+  :root { --edge: 14px; --topl: 104px; --topr: 56px; --kbh: 236px; }
+  #home > .top { top: 10px; left: calc(var(--edge) + 2px); }
+  .hclock { font-size: 68px; line-height: 62px; }
+  .hdate { margin-top: 2px; font-size: 19px; line-height: 24px; }
+  .pill { max-width: 290px; padding: 4px 14px; border-radius: 14px; font-size: 16px; line-height: 21px; white-space: normal; }
+  #home > .top:has(~ #banners > #banner:not([hidden])) .pill { display: none; } /* the banner says the same */
+  button, input { min-height: 48px; min-width: 48px; }
+  button { padding: 4px 14px; border-radius: 14px; }
+  button.icon { width: 48px; }
+  #board { gap: 14px; grid-template-columns: minmax(0, 290fr) minmax(0, 468fr); }
+  #stage { margin-left: 0; gap: 8px; }
+  .orbbox { margin-bottom: -6px; }
+  .orb-state { font-size: 19px; line-height: 24px; }
+  .orb-state:has(~ .say:not(:empty)) { display: none; } /* the orb shows it; the room goes to the answer */
+  .say { font-size: 24px; line-height: 30px; max-height: 180px; }
+  .heard { padding: 6px 14px 8px; }
+  .you { font-size: 20px; line-height: 25px; -webkit-line-clamp: 2; line-clamp: 2; }
+  .talkrow { align-self: stretch; padding-top: 4px; gap: 8px; }
+  .talk { flex: 1; min-width: 0; min-height: 60px; padding: 0 8px; gap: 7px; font-size: 17px; }
+  .talk .i { font-size: 22px; }
+  .kbd { min-width: 60px; min-height: 60px; }
+  #chat-form { position: fixed; left: 0; right: 0; bottom: var(--kbh); z-index: 36; width: auto; margin: 0; padding: 10px var(--edge); background: var(--b0); }
+  #chat-text { font-size: 22px; min-height: 52px; }
+  #chat-send { min-width: 104px; font-size: 20px; }
+  body:not(.kb-open) #chat-form { opacity: 0; pointer-events: none; } /* shown with the keyboard only, but focusable */
+  #banners { left: var(--edge); width: calc((100% - 2 * var(--edge) - 14px) * .3826); }
+  .banner { font-size: 18px; padding: 12px 14px; }
+
+  .done-pill { min-width: 104px; min-height: 48px; font-size: 20px; }
+  #tiles { gap: 8px; }
+  .tile { padding: 9px 14px; border-radius: 16px; }
+  .h, .lab { font-size: 17px; line-height: 22px; }
+  .h .i { font-size: 20px; }
+  .tile .big { font-size: 50px; line-height: 52px; margin-top: 4px; }
+  .tile .mid, .tile .ln, .tile .foot, .wrow, .wxmin { font-size: 19px; line-height: 25px; }
+  .tile .tl { margin-top: 4px; }
+  .tile .ln, #tile-today .tl .ln, #tile-today:not(.s-wide) .tl .ln, #tile-today.s-small .tl .ln { min-height: 26px; }
+  .tile .foot .ln { min-height: 25px; }
+  #tile-today { gap: 18px; }
+  .wxi { width: 46px; height: 46px; }
+  .wxrow { margin-top: 7px; }
+  .s-small { padding: 9px 12px; }
+  .s-small .big { font-size: 25px; line-height: 32px; }
+  .s-small .mid { display: none; }
+  .s-small .wxi { width: 30px; height: 30px; }
+  .s-small .wxrow { gap: 8px; }
+  .s-small .tring { display: none !important; }
+  .s-small.run .big { font-size: 38px; line-height: 40px; letter-spacing: -.03em; }
+
+  #drawer { padding: 8px 10px 10px 12px; gap: 8px; border-radius: 18px; }
+  #drawer .top { min-height: 48px; gap: 8px; }
+  h1, h2 { font-size: 24px; }
+  button.close, #drawer .close { width: 48px; min-height: 48px; border-radius: 14px; }
+  #drawer input { font-size: 20px; padding: 4px 14px; }
+  #drawer input:focus-visible { outline-offset: -3px; }
+  #drawer form button { font-size: 18px; }
+  input::-webkit-inner-spin-button { display: none; }
+  #drawer-body { gap: 8px; }
+  #drawer-body > p { margin: 6px 4px; font-size: 20px; }
+  .short { font-size: 0; line-height: 0; }
+  .short .sm { display: block; font-size: 24px; margin: auto; }
+  .views { padding: 0; gap: 8px; background: transparent; }
+  .views .seg { flex: 0 1 auto; padding: 0 12px; background: var(--b0); font-size: 18px; overflow: hidden; text-overflow: ellipsis; }
+  .views .seg.short { flex: none; padding: 0; width: 56px; font-size: 0; }
+  .dall { min-height: 48px; padding: 0 12px; font-size: 18px; }
+  .row { min-height: 52px; padding: 2px 2px 2px 14px; gap: 8px; border-radius: 14px; font-size: 20px; line-height: 24px; }
+  .row .sub { font-size: 16px; line-height: 20px; }
+  .row button { min-width: 88px; padding: 4px 10px; font-size: 18px; }
+  .row button.short { min-width: 48px; padding: 0; font-size: 0; line-height: 0; }
+  .row.todo { padding: 10px 14px; }
+  .row.light { padding: 8px 10px 10px 14px; }
+  .lp.sweep { gap: 8px; padding: 0; }
+  .lp.sweep button { min-height: 48px; }
+  .lp .hl { top: 0; bottom: 0; }
+  .lp button { min-height: 48px; font-size: 18px; }
+
+  #drawer[data-panel="shopping"] .top { position: absolute; top: 8px; right: 10px; z-index: 2; }
+  #drawer[data-panel="shopping"] .top h2 { display: none; }
+  #drawer[data-panel="shopping"] #drawer-body > form { position: sticky; top: 0; z-index: 1; gap: 8px; padding-right: 56px; background: var(--b1); box-shadow: 0 6px 0 var(--b1); }
+
+  #drawer-body.room { gap: 8px; }
+  .roomsw { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; } /* three in a row, a last row without a hole */
+  .rsw { grid-column: span 2; min-height: 54px; padding: 6px 10px 6px 12px; border-radius: 14px; font-size: 18px; line-height: 22px; }
+  .rsw .sub { letter-spacing: -.02em; font-size: 16px; line-height: 20px; min-height: 20px; }
+  .rsw:nth-child(3n + 1):nth-last-child(2), .rsw:nth-child(3n + 2):last-child { grid-column: span 3; }
+  .rsw:nth-child(3n + 1):last-child { grid-column: span 6; }
+  .rsw:first-child:nth-last-child(4), .rsw:first-child:nth-last-child(4) ~ .rsw { grid-column: span 3; }
+
+  #drawer[data-panel="timer"] #drawer-body { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); align-content: start; }
+  #drawer[data-panel="timer"] #drawer-body > form, #drawer[data-panel="timer"] #drawer-body > button { grid-column: 1 / -1; }
+  .count { align-self: center; padding: 0; font-size: 82px; letter-spacing: -.05em; }
+  .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .presets button { min-height: 48px; padding: 0; font-size: 20px; }
+
+  .wxarrow { min-width: 56px; min-height: 48px; font-size: 34px; }
+  .wxdaybox { gap: 6px; }
+  .wxslide { gap: 8px; }
+  .wxbig { gap: 18px; }
+  .wxbig .wxi, .wxnav ~ .wxpage .wxbig .wxi { width: 76px; height: 76px; }
+  .wxmax, .wxnav ~ .wxpage .wxmax { font-size: 68px; }
+  .wxgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .wxgrid .wxf:nth-child(-n + 2) { display: none; } /* high and low stand above */
+  .wxf { padding: 6px 14px 8px; border-radius: 14px; gap: 0; }
+  .wxhours { gap: 6px; }
+  .wxh { gap: 4px; padding: 6px 2px; border-radius: 12px; }
+  .wxh .bar.v, .wxh .bar.v i { border-radius: 8px; }
+  .wxh .bar.v { height: 34px; }
+  .lab.head { padding: 2px 4px 0; }
+
+  #settings { padding: 10px var(--edge); gap: 8px; }
+  #settings .top { min-height: 48px; }
+  #settings-body, #settings-body #set-idle { gap: 8px; }
+  #set-about { padding-right: 14px; }
+  .srow { min-height: 56px; padding: 4px 4px 4px 16px; border-radius: 14px; font-size: 19px; line-height: 24px; }
+  .srow.col { padding: 10px; }
+  .srow.col > .lbl { padding-left: 6px; }
+  .srow button, .segs.wrap .seg { min-height: 48px; font-size: 18px; }
+  .segs { gap: 8px; }
+  .shead { font-size: 18px; margin: 6px 4px 0; }
+  #settings-exit { padding: 0; gap: 6px; }
+  #settings-exit .warn { min-height: 48px; font-size: 19px; }
+  .leave-box { padding: 24px 28px; gap: 14px; }
+  #leave-msg { margin: 0; }
+  #leave-msg:empty { display: none; }
+  .leave-btns { gap: 16px; }
+  .leave-btns button { min-width: 180px; min-height: 72px; font-size: 24px; }
+  #screen .seg { min-width: 92px; min-height: 64px; font-size: 22px; }
+  #wifi .wifi-box { gap: 24px; padding: 20px 24px; }
+  .wifi-side { gap: 10px; }
+  .wifi-side button { min-height: 52px; font-size: 20px; }
+  .wifi-net { font-size: 26px; gap: 2px; }
+  .wifi-pass { font-size: 22px; }
+
+  #kb { padding: 10px; gap: 0; }
+  .kb-echo { display: none; } /* the input itself stays in view */
+  .k { min-height: 48px; border-radius: 12px; font-size: 26px; }
+  .k.sp { font-size: 18px; }
+  .k.sp.enter { font-size: 17px; }
+  body.kb-open .say, body.kb-open .heard { display: none; }
+  body.kb-open #home { padding-bottom: var(--kbh); }
+  body.kb-open .talkrow { margin-bottom: 10px; }
+  body.kb-open #drawer { padding-bottom: 4px; }
+  body.kb-open #pair-lang { visibility: hidden; }
+  #pair, body.kb-open #pair { justify-content: flex-start; gap: 12px; padding-top: 22px; padding-bottom: var(--kbh); } /* the same place with and without the keyboard */
+  #pair p { margin: 0; }
+  button.ghost { margin-top: 0; }
+  .exit-corner { min-width: 0; min-height: 0; width: 36px; height: 36px; }
+  .exit-corner::after { right: 4px; bottom: 4px; width: 6px; height: 6px; } /* in the margin, clear of the timer */
+
+  #idle .clock { font-size: 156px; }
+  #idle .date { font-size: 30px; line-height: 38px; }
+  #idle .lines { font-size: 26px; }
+  #idle-block { max-width: 84vw; gap: 6px; } /* the block drifts: it must not touch the edge */
+}
+/* a low one: what does not fit is in the panel */
+@media (max-height: 560px) {
+  .s-half #tile-weather-pct { display: none; }
+}
+/* upright: the orb above, the tiles below */
+@media (max-width: 860px) and (orientation: portrait) {
+  :root { --topr: 0px; }
+  #board { grid-template: minmax(0, 5fr) minmax(0, 6fr) / minmax(0, 1fr); }
+  .talkrow { align-self: center; width: min(440px, 100%); }
+  .say { max-width: 600px; }
+  #banners { width: calc(100% - 2 * var(--edge)); }
+  body.kb-open #tiles { height: calc((100vh - 42px) * 6 / 11); } /* as without the keyboard: covered, not squashed */
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

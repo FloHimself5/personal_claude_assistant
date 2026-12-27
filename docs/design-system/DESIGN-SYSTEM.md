@@ -21,7 +21,8 @@ Android/admin mapping: `MAPPING.md`.
 ## Layout
 
 - **Board.** Stage (500 parts) and tiles (660 parts), 48 px apart, 32 px page edge. Clock and date above the orb, buttons above
-  the tiles. Compact at max-width 1100 px or max-height 700 px, narrow at 860 px, large from 1700 x 950.
+  the tiles. Compact at max-width 1100 px or max-height 700 px, small at 860 px or 620 px (800 x 480:
+  fewer words, 48 px targets 8 px apart, nothing below 16 px; docs/kiosk.md "Small screens"), large from 1700 x 950.
 - **Tiles.** Six columns, 12 px gap; places are wide (6), half (3) or small (2). 20 px radius, 20/24 px padding: a label with its
   icon, one figure, one or two muted lines at the bottom.
 - **Panel.** A tile grows in place into its panel (24 px radius, `elevation.panel`, 420 ms in, 300 ms out; at night only a
@@ -47,7 +48,7 @@ Android/admin mapping: `MAPPING.md`.
 | Level bar | dark track, amber highlight slides to the level; "Off" is neutral |
 | Room switch | 84 px, name and state; amber when on, dashed when not reachable |
 | Room picture | base picture plus one layer of light per lamp, 500 ms fade |
-| Keyboard | 40 vh (46 vh compact); keys 44 px min, 12 px radius, special keys on `bg3`, Send in `text` fill |
+| Keyboard | 40 vh (48 vh compact, 236 px small); keys 44 px min, 12 px radius, special keys on `bg3`, Send in `text` fill |
 | QR overlay | white square (min(64vh, 500px)), 18 px radius; always the only focus |
 
 ### Orb states
