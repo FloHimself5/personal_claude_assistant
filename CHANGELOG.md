@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.15 (2026-12-27) — The kiosk on a small screen
+- **Small screens (kiosk)**: the page now fits the 7 inch Raspberry Pi display (800x480), by itself and without a setting. The clock, Jarvis's line, the next departure and the timer stay large, all six tiles stay, and every button is big enough for a finger. Small tiles show one figure instead of two lines. Also for 1024x600, 800x600 and upright 720x1280. Screens from 1280x720 look as before.
+- **Typing on a small screen (kiosk)**: the input stays visible above the keyboard, with the first items of the shopping list below it.
+
 ## 0.8.14 (2026-12-26) — The app looks like the kiosk
 - **The app looks like the kiosk**: the same quiet dark surfaces without outlines, one font (Manrope), one set of line icons instead of mixed icons and emoji. Blue is Jarvis and the action to take, amber means "on" or "needs you". Nothing moved and nothing was removed; Classic and the front page both have it.
 - **Always dark (app)**: the app stays dark whatever the phone says, also where the old default "System" was set. Settings > Appearance > Look offers "Follow the phone". Late in the evening the colours are a little calmer, like the kiosk's.
