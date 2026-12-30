@@ -946,6 +946,8 @@ class OffsiteConfig(BaseModel):
     """Download argv with ``{name}`` and ``{out}``."""
     prune_command: list[str] | None = None
     """Delete argv with ``{name}``."""
+    documents: bool = True
+    """Include the documents of the local backup; each kept copy is complete and holds all of them again."""
     keep_daily: int = Field(7, ge=1)
     keep_weekly: int = Field(4, ge=0)
 
@@ -967,6 +969,9 @@ class BackupConfig(BaseModel):
     workspace_max_file_mb: float = Field(50, gt=0)
     workspace_max_total_mb: float = Field(500, gt=0)
     """Size guard per backup day: bigger files are left out and listed in the day's BACKUP.json."""
+    documents: bool = True
+    """Also back up the library and the receipt files. An unchanged file takes space once for all days; new
+    ones are left out (with an alert) when less than 1 GB would stay free."""
     smoke_test: bool = True
     smoke_delay_seconds: float = Field(20, ge=0)
     disk_min_gb: float = Field(5, ge=0)

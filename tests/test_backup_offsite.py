@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import sqlite3
 import subprocess
 import tarfile
@@ -14,9 +15,11 @@ from personal_claude_assistant.backup.offsite import SUFFIX, Offsite, expired
 from personal_claude_assistant.backup.service import BackupService
 from personal_claude_assistant.config import BackupConfig, KeychainItem, OffsiteConfig
 
+AGE = b"age-encryption.org/v1\n"
+
 
 class FakeRun:
-    """Fake age (copy + XOR-free marker) and fake remote command; records argv."""
+    """Fake age (header + the bytes as they are) and fake remote command; records argv."""
 
     def __init__(self, remote: Path, fail_age: bool = False) -> None:
         self.calls: list[list[str]] = []
@@ -29,7 +32,8 @@ class FakeRun:
             if self.fail_age:
                 return subprocess.CompletedProcess(argv, 1, "", "boom")
             src, out = Path(argv[-1]), Path(argv[argv.index("-o") + 1])
-            out.write_bytes(src.read_bytes())
+            data = src.read_bytes()
+            out.write_bytes(data.removeprefix(AGE) if "-d" in argv else AGE + data)
             return ok
         if argv[0] == "put":
             self.remote.mkdir(exist_ok=True)
@@ -220,6 +224,7 @@ def test_offsite_copy_holds_the_workspace_and_verifies_with_a_foreign_db_file(tm
     (ws / "thumbs.db").write_bytes(b"not sqlite")
     svc.workspace = ws
     assert "backup ok" in svc.run_sync()
-    with tarfile.open(next((tmp_path / "disk").glob("backup-*"))) as tf:
+    data = next((tmp_path / "disk").glob("backup-*")).read_bytes().removeprefix(AGE)
+    with tarfile.open(fileobj=io.BytesIO(data)) as tf:
         assert "backup/workspace/MEMORY.md" in tf.getnames()
     assert svc.verify_offsite()["ok"]

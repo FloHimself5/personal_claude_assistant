@@ -4,6 +4,8 @@ one big download from filling the disk. Whatever was left out is listed in the r
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -19,6 +21,8 @@ WORKSPACE = "workspace"
 CONFIG = "config"
 REPORT = "BACKUP.json"
 """Written into every dated folder: what was skipped, masked and linked."""
+DOCUMENTS = "DOCUMENTS.json"
+"""Size, times and sha256 of every document in the dated folder (documents.py)."""
 
 SKIP_DIRS = {
     ".venv", "venv", "node_modules", "__pycache__", ".cache", "cache", ".trash", ".mypy_cache", ".ruff_cache",
@@ -52,16 +56,36 @@ class Report:
     skipped: list[dict[str, Any]] = field(default_factory=list)
     masked: list[str] = field(default_factory=list)
     links: dict[str, str] = field(default_factory=dict)
+    documents: dict[str, int] = field(default_factory=dict)
+    """files, bytes and new_bytes (what this day really added) of the documents; empty: none wanted."""
 
     def skip(self, path: str, why: str, size: int = 0) -> None:
         self.skipped.append({"path": path, "why": why, "bytes": size})
 
     def as_dict(self) -> dict[str, Any]:
-        return {"skipped": self.skipped, "masked": self.masked, "links": self.links}
+        out = {"skipped": self.skipped, "masked": self.masked, "links": self.links}
+        return {**out, "documents": self.documents} if self.documents else out
 
     def notable(self) -> list[dict[str, Any]]:
         """Skipped things the owner may miss after a restore (not the caches)."""
         return [s for s in self.skipped if s["why"] != "can be regenerated"]
+
+
+def sha256(p: Path) -> str:
+    h = hashlib.sha256()
+    with p.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def documents(folder: Path) -> dict[str, dict[str, Any]]:
+    """{path in the dated folder: {size, mtime_ns, ctime_ns, sha256}} of its documents; {} without any."""
+    try:
+        found = json.loads((folder / DOCUMENTS).read_text(encoding="utf-8"))["files"]
+        return {str(rel): m for rel, m in found.items() if isinstance(m["sha256"], str)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
 
 
 def is_sqlite(p: Path) -> bool:
@@ -74,11 +98,14 @@ def is_sqlite(p: Path) -> bool:
 
 def databases(folder: Path) -> list[Path]:
     """The databases of a backup folder a restore test must open. A `*.db` of the workspace that never was a
-    SQLite file (copied as it is) does not count; in the data folder it does, there it means damage."""
+    SQLite file (copied as it is) does not count, nor does such a document; elsewhere in the data folder it
+    does, there it means damage."""
+    docs = documents(folder)
     return [
         p
         for p in sorted(folder.rglob("*.db"))
-        if p.relative_to(folder).parts[0] != WORKSPACE or p.stat().st_size == 0 or is_sqlite(p)
+        if p.relative_to(folder).as_posix() not in docs
+        and (p.relative_to(folder).parts[0] != WORKSPACE or p.stat().st_size == 0 or is_sqlite(p))
     ]
 
 
@@ -110,7 +137,7 @@ def copy_config(src: Path, dst: Path, rel: str, report: Report) -> None:
     dst.chmod(0o600)
 
 
-def _is_secret(p: Path, size: int) -> bool:
+def is_secret(p: Path, size: int) -> bool:
     if is_secret_file(p) or (p.suffix.lower() in ("", ".txt") and _SECRET_TXT.search(p.name)):
         return True
     if size > _TEXT_MAX:
@@ -163,7 +190,7 @@ def workspace_files(root: Path, exclude: list[Path], report: Report) -> list[tup
                 if not p.is_file():
                     continue
                 size = p.stat().st_size
-                if _is_secret(p, size):
+                if is_secret(p, size):
                     report.skip(rel, "holds a secret", size)
                     continue
             except OSError:

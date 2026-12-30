@@ -75,6 +75,7 @@ class BackupFeature(Feature):
                 s.base_dir / OVERRIDES_FILE,
                 s.delegation.registry,
             ],
+            library=(s.library.dir or ctx.data_dir / "library") if cfg.documents else None,
         )
         self._build_tidy(cfg, dest, instance)
         log.info("backup on (%s, to %s)", cfg.time, dest)

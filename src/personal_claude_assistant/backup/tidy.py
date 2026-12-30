@@ -33,9 +33,10 @@ def human(n: float) -> str:
 
 
 def _size(p: Path) -> int:
+    """What removing `p` frees: documents a newer backup still links to do not count."""
     if p.is_file():
         return p.stat().st_size
-    return sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+    return sum(f.stat().st_size for f in p.rglob("*") if f.is_file() and f.stat().st_nlink <= 1)
 
 
 class DiskTidy:

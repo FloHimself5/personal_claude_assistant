@@ -569,6 +569,7 @@ backup:                       # nightly local backup of all *.db (sqlite backup 
   workspace: true             # memory and files too (no caches, worktrees or secrets); docs/restore.md
   workspace_max_file_mb: 50   # bigger files are left out and listed in the day's BACKUP.json
   workspace_max_total_mb: 500
+  documents: true             # library and receipt files too; unchanged files take space only once
   # offsite:                  # encrypted off-machine copy (needs `age`; docs/backup-offsite.md); /backup verify
   #   recipient: "age1..."    # public key; or recipient_keychain: {service: ..., account: ...}
   #   identity_file: "~/path/to/key.txt"   # only for /backup verify; or identity_keychain
@@ -577,6 +578,7 @@ backup:                       # nightly local backup of all *.db (sqlite backup 
   #   list_command: ["rclone", "lsf", "remote:bucket"]
   #   fetch_command: ["rclone", "copyto", "remote:bucket/{name}", "{out}"]
   #   prune_command: ["rclone", "deletefile", "remote:bucket/{name}"]
+  #   documents: true         # every kept copy holds all documents again; false = leave them out
   smoke_test: true           # quick self-check after start; one quiet line only on failure
   disk_min_gb: 5              # alert below this free space (max once per 12 h); 0 = off
   disk_check_minutes: 30

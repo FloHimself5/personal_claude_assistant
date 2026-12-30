@@ -1,6 +1,7 @@
 """Backup service: sqlite3 backup API for every *.db, small JSON/YAML state files (never secrets), vault
-ciphertext blobs (*.vblob, copied as stored), the workspace and the config files (files.py), rotation,
-monthly restore test. Optionally followed by an encrypted off-machine copy (offsite.py)."""
+ciphertext blobs (*.vblob, copied as stored), the workspace and the config files (files.py), the library and
+receipt files (documents.py), rotation, monthly restore test. Optionally followed by an encrypted
+off-machine copy (offsite.py)."""
 
 from __future__ import annotations
 
@@ -19,8 +20,10 @@ from ..library.vault import BLOB_SUFFIX as VAULT_BLOB
 from ..security.scan import is_secret_file
 from ..util.clock import missed, seconds_until
 from ..util.db import read_only_uri, snapshot_uri
+from . import documents as D
 from . import files as F
 from .offsite import Offsite, OffsiteError
+from .tidy import human
 
 log = logging.getLogger("assistant")
 
@@ -78,8 +81,14 @@ class BackupService:
         offsite: Offsite | None = None,
         workspace: Path | None = None,
         config_files: list[Path] | None = None,
+        library: Path | None = None,
+        usage: Callable[[Path], Any] = shutil.disk_usage,
     ) -> None:
         self.offsite = offsite
+        if offsite is not None:
+            offsite.work_dir = dest
+        self.library, self.usage = library, usage
+        """The library root; None = no documents at all (the small backup before an update)."""
         self.workspace, self.config_files = workspace, list(config_files or [])
         self.report = F.Report()
         """What the last run of this process skipped or masked."""
@@ -123,11 +132,12 @@ class BackupService:
         day = final.with_name(final.name + PARTIAL)
         _ensure_dir(day, self.dest)
         self.report = report = F.Report()
+        docs = D.folders(self.sources, self.library, report) if self.library is not None else []
         for label, root in self.sources:
             if not root.is_dir():
                 continue
             for p in sorted(root.rglob("*")):
-                if not p.is_file() or self.dest in p.parents:
+                if not p.is_file() or self.dest in p.parents or D.is_document(p, docs):
                     continue
                 rel = p.relative_to(root)
                 if p.suffix == ".db":
@@ -151,6 +161,8 @@ class BackupService:
                     target.chmod(0o600)
         self._copy_config(day, report)
         self._copy_workspace(day, report)
+        if self.library is not None:  # last: they get the space that everything else leaves
+            self._copy_documents(docs, day, report)
         note = day / F.REPORT
         note.write_text(json.dumps(report.as_dict(), indent=1, ensure_ascii=False), encoding="utf-8")
         note.chmod(0o600)
@@ -178,12 +190,28 @@ class BackupService:
         F.copy_workspace(
             self.workspace,
             day / F.WORKSPACE,
-            exclude=[self.dest, self.data_dir, *(root for _label, root in self.sources)],
+            exclude=[
+                self.dest,
+                self.data_dir,
+                *(root for _label, root in self.sources),
+                *([self.library] if self.library is not None else []),
+            ],
             max_file=int(self.cfg.workspace_max_file_mb * 1024**2),
             max_total=int(self.cfg.workspace_max_total_mb * 1024**2),
             ensure_dir=lambda d: _ensure_dir(d, self.dest),
             sqlite_copy=_sqlite_copy,
             report=report,
+        )
+
+    def _copy_documents(self, docs: list[tuple[str, Path]], day: Path, report: F.Report) -> None:
+        D.copy_documents(
+            docs,
+            day,
+            [self.dest / d.isoformat() for d in self._days()],
+            ensure_dir=lambda d: _ensure_dir(d, self.dest),
+            report=report,
+            usage=self.usage,
+            check=not self.state.get("restore", {}).get("ok", True),
         )
 
     def _days(self) -> list[date]:
@@ -216,7 +244,8 @@ class BackupService:
 
     # ---- restore test ----
     def restore_test(self, folder: Path | None = None) -> dict[str, Any]:
-        """Open each backed-up db read-only: integrity_check + row counts of the tables."""
+        """Open each backed-up db read-only: integrity_check + row counts of the tables; read every document
+        and compare its sha256."""
         days = self._days()
         folder = folder or (self.dest / days[0].isoformat() if days else None)
         problems: list[str] = []
@@ -244,8 +273,10 @@ class BackupService:
                 problems.append(f"{p.name}: {type(e).__name__}")
         if folder is None or n == 0:
             problems.append("no backup to test")
+        docs, damaged = D.check_copies(folder) if folder else (0, [])
+        problems = damaged + problems
         ok = not problems
-        detail = f"{n} db(s), {rows} rows" if ok else "; ".join(problems[:3])
+        detail = f"{n} db(s), {rows} rows, {docs} document(s)" if ok else "; ".join(problems[:3])
         return {"at": self.clock().isoformat(), "ok": ok, "detail": detail}
 
     # ---- one run ----
@@ -283,9 +314,12 @@ class BackupService:
             if force_restore or last.get("at", "")[:7] != now.strftime("%Y-%m") or not last.get("ok"):
                 self.state["restore"] = self.restore_test(folder)
                 if not self.state["restore"]["ok"]:
-                    self.state["failing"] = True
-                    self.state["error"] = "restore test: " + self.state["restore"]["detail"]
+                    self._fail("restore test: " + self.state["restore"]["detail"])
             msg = f"backup ok: {folder.name}"
+            self.state["documents"] = {**self.report.documents, "missing": D.missing(self.report)}
+            if gap := self.state["documents"]["missing"]:  # the rest is safe, but the owner must hear of it
+                self._fail(gap)
+                msg += f" ({gap})"
             msg += self._push_offsite(folder, now)
             if was_failing and not self.state["failing"]:
                 self.state["recovered"] = True
@@ -299,6 +333,11 @@ class BackupService:
         self._track_problem(now)
         self._save()
         return msg
+
+    def _fail(self, error: str) -> None:
+        """This run has a problem (one run can have several)."""
+        before = self.state.get("error") if self.state.get("failing") else ""
+        self.state.update(failing=True, error=f"{before}; {error}" if before else error)
 
     # ---- alerts ----
     def _track_problem(self, now: datetime) -> None:
@@ -344,18 +383,21 @@ class BackupService:
         try:
             notes = self.offsite.push(folder)
             self.state["offsite"] = {"at": now.isoformat(), "ok": True, "detail": ", ".join(notes)}
+            if self.offsite.missing:
+                self._fail(f"off-machine copy: {self.offsite.missing}")
             return f" (off-machine: {', '.join(notes)})"
         except (OffsiteError, OSError) as e:
             detail = str(e)[:120] if isinstance(e, OffsiteError) else type(e).__name__
             self.state["offsite"] = {"at": now.isoformat(), "ok": False, "detail": detail}
-            self.state.update(failing=True, error=f"off-machine copy: {detail}")
+            self._fail(f"off-machine copy: {detail}")
             return f" (off-machine FAILED: {detail})"
 
     def verify_offsite(self) -> dict[str, Any]:
         """Restore test of the newest off-machine copy (`/backup verify`)."""
         if self.offsite is None or not self.offsite.configured():
             return {"ok": False, "detail": "off-machine copy not set up"}
-        res = self.offsite.verify()
+        with self._running:  # a backup starting now would clear away the folder it works in
+            res = self.offsite.verify()
         self.state["offsite_verify"] = {"at": self.clock().isoformat(), **res}
         if not res["ok"]:
             self.state.update(failing=True, error="off-machine restore test: " + res["detail"])
@@ -383,6 +425,13 @@ class BackupService:
         )
         if n := self.state.get("left_out"):
             lines.append(f"Left out: {n} file(s) (too big, unreadable or secret), listed in {F.REPORT}")
+        if (d := self.state.get("documents", {})).get("files") is not None:
+            lines.append(
+                f"Documents: {d['files']} file(s), {human(d['bytes'])}, new in the last run: "
+                f"{human(d['new_bytes'])}"
+            )
+        if d.get("missing"):
+            lines.append(f"Missing: {d['missing']}; listed in {F.REPORT}")
         o = self.state.get("offsite")
         if self.offsite is None or not self.offsite.configured():
             lines.append("Off-machine copy: not set up (backup.offsite)")

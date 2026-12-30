@@ -8,7 +8,6 @@ Everything external goes through `run`, so tests inject a fake."""
 
 from __future__ import annotations
 
-import hashlib
 import json
 import shutil
 import sqlite3
@@ -16,7 +15,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -24,10 +23,13 @@ from typing import Any
 from ..config import OffsiteConfig
 from ..util import secrets
 from ..util.db import snapshot_uri
-from .files import databases
+from .files import databases, documents, sha256
 
 MANIFEST = "MANIFEST.json"
 SUFFIX = ".tar.gz.age"
+AGE_HEADERS = (b"age-encryption.org/", b"-----BEGIN AGE ENCRYPTED FILE-----")
+SPARE = 1024**3
+"""Free space packing and checking never use."""
 Runner = Callable[[list[str]], "subprocess.CompletedProcess[str]"]
 
 
@@ -111,32 +113,67 @@ def expired(names: list[str], keep_daily: int, keep_weekly: int) -> list[str]:
     return [days[d] for d in order if d not in keep]
 
 
-def _sha(p: Path) -> str:
-    h = hashlib.sha256()
+def is_encrypted(p: Path) -> bool:
+    """Does the file start like the output of `age`?"""
     with p.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+        return f.read(64).startswith(AGE_HEADERS)
 
 
-def pack(folder: Path, out: Path) -> int:
-    """tar.gz of `folder` plus MANIFEST.json (relative path -> sha256). Returns the file count.
+def pack(folder: Path, out: Path, skip: Collection[str] = ()) -> int:
+    """tar.gz of `folder` without `skip`, plus MANIFEST.json (path -> sha256). Returns the file count.
     Manifest paths use forward slashes on every OS, so a copy made on Windows verifies on Linux or macOS."""
-    files = {p.relative_to(folder).as_posix(): _sha(p) for p in sorted(folder.rglob("*")) if p.is_file()}
+    found = {p.relative_to(folder).as_posix(): p for p in sorted(folder.rglob("*")) if p.is_file()}
+    files = {rel: sha256(p) for rel, p in found.items() if rel not in skip}
+    gone = {f"backup/{rel}" for rel in skip}
     manifest = Path(str(out) + ".manifest")
     manifest.write_text(json.dumps({"day": folder.name, "files": files}), encoding="utf-8")
     try:
         with tarfile.open(out, "w:gz") as tf:
             tf.add(manifest, arcname=MANIFEST)
-            tf.add(folder, arcname="backup")
+            tf.add(folder, arcname="backup", filter=lambda m: None if m.name in gone else m)
     finally:
         manifest.unlink(missing_ok=True)
     return len(files)
 
 
 class Offsite:
-    def __init__(self, cfg: OffsiteConfig, run: Runner = default_run, keychain: Any = keychain_get) -> None:
-        self.cfg, self.run, self.keychain = cfg, run, keychain
+    def __init__(
+        self,
+        cfg: OffsiteConfig,
+        run: Runner = default_run,
+        keychain: Any = keychain_get,
+        usage: Callable[[Path], Any] = shutil.disk_usage,
+    ) -> None:
+        self.cfg, self.run, self.keychain, self.usage = cfg, run, keychain, usage
+        self.work_dir: Path | None = None
+        """Where archives are packed and checked: the private backup folder, because the system's temp folder
+        is often in memory and too small for documents. None or missing: the system's."""
+        self.missing = ""
+        """What the last push had to leave out, in words."""
+
+    def _temp(self) -> tempfile.TemporaryDirectory[str]:
+        """Private (0700); one that a crash leaves behind is removed by the next backup (`*.partial`)."""
+        at = self.work_dir if self.work_dir is not None and self.work_dir.is_dir() else None
+        return tempfile.TemporaryDirectory(prefix="offsite-", suffix=".partial", dir=at)
+
+    def _left_out(self, folder: Path, tmp: Path) -> set[str]:
+        """Documents that stay out of the archive: all when they are not wanted, or when the archive would not
+        fit with them (the databases must still get out). Sets `missing` in the second case."""
+        self.missing = ""
+        docs = documents(folder)
+        if not docs or not self.cfg.documents:
+            return set(docs)
+        total = sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
+        d = self._disk()
+        why = ""
+        if self.usage(tmp).free < 2 * total + SPARE:  # the archive and its encrypted twin
+            why = "not enough free space to pack them"
+        elif d is not None and self.usage(d).free < total:
+            why = "not enough space on the external disk"
+        if not why:
+            return set()
+        self.missing = f"{len(docs)} document(s) left out, {why}"
+        return set(docs)
 
     def configured(self) -> bool:
         return bool(self.cfg.recipient or self.cfg.recipient_keychain) and bool(
@@ -195,14 +232,18 @@ class Offsite:
             raise OffsiteError("offsite: set recipient and a destination")
         name = f"backup-{folder.name}{SUFFIX}"
         notes: list[str] = []
-        with tempfile.TemporaryDirectory(prefix="offsite-") as t:
+        with self._temp() as t:
             tmp = Path(t)
             plain, enc = tmp / "b.tar.gz", tmp / name
-            pack(folder, plain)
+            pack(folder, plain, self._left_out(folder, tmp))
+            if self.missing:
+                notes.append(self.missing)
             r = self.run(["age", "-r", self._recipient(), "-o", str(enc), str(plain)])
             plain.unlink(missing_ok=True)
             if r.returncode != 0 or not enc.is_file():
                 raise OffsiteError("age encryption failed")
+            if not is_encrypted(enc):  # whatever `age` on this PATH is: nothing readable leaves the machine
+                raise OffsiteError("the archive is not encrypted, nothing was sent")
             sent = 0
             if self.cfg.disk_path:
                 d = self._disk()
@@ -210,8 +251,11 @@ class Offsite:
                     notes.append("external disk not mounted: skipped")
                 else:
                     part = d / (name + ".part")
-                    shutil.copyfile(enc, part)
-                    part.replace(d / name)
+                    try:
+                        shutil.copyfile(enc, part)
+                        part.replace(d / name)
+                    finally:
+                        part.unlink(missing_ok=True)
                     sent += 1
                     notes.append("external disk ok")
             if self.cfg.command:
@@ -249,7 +293,8 @@ class Offsite:
         if not names:
             raise OffsiteError("no off-machine copy found (disk not mounted?)")
         name = names[-1]
-        with tempfile.TemporaryDirectory(prefix="offsite-verify-") as t:
+        # the key gets its own folder in the system's temp: never next to the backups
+        with self._temp() as t, tempfile.TemporaryDirectory(prefix="offsite-key-") as k:
             tmp = Path(t)
             enc = tmp / name
             d = self._disk()
@@ -262,9 +307,12 @@ class Offsite:
             else:
                 raise OffsiteError("copy not reachable")
             plain = tmp / "b.tar.gz"
-            r = self.run(["age", "-d", "-i", str(self._identity_file(tmp)), "-o", str(plain), str(enc)])
+            r = self.run(["age", "-d", "-i", str(self._identity_file(Path(k))), "-o", str(plain), str(enc)])
             if r.returncode != 0 or not plain.is_file():
                 raise OffsiteError("decryption failed (wrong identity?)")
+            enc.unlink()
+            if self.usage(tmp).free < plain.stat().st_size + SPARE:
+                raise OffsiteError("not enough free disk space to unpack the copy")
             out = tmp / "x"
             out.mkdir()
             with tarfile.open(plain) as tf:
@@ -273,7 +321,7 @@ class Offsite:
             bad = [
                 rel
                 for rel, sha in manifest.items()
-                if not (out / "backup" / rel).is_file() or _sha(out / "backup" / rel) != sha
+                if not (out / "backup" / rel).is_file() or sha256(out / "backup" / rel) != sha
             ]
             if bad:
                 raise OffsiteError(f"checksum mismatch: {len(bad)} file(s)")
