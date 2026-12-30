@@ -36,6 +36,7 @@ def build_features(app: App) -> None:
 
     from ..core.features_registry import feature_config, load_features
     from ..instances.household import FEATURES as HOUSEHOLD_FEATURES
+    from ..instances.household import tailor
 
     settings = app.settings
     tz = ZoneInfo(settings.routines.timezone) if settings.routines.timezone else None
@@ -68,6 +69,8 @@ def build_features(app: App) -> None:
             if not f.enabled(cfg):
                 continue
             svc = f.build(fctx, cfg)
+            if household and svc is not None:
+                tailor(f.name, svc, settings.data_dir)
         except Exception:
             log.exception("feature %s: could not be built: skipped", f.name)
             continue

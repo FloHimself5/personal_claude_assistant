@@ -218,7 +218,7 @@ def test_no_setting_can_add_to_the_profile(root, home, monkeypatch):
     }
     assert on <= {
         "dashboard", "app", "kitchen", "smarthome", "transit", "plugs", "party", "media", "tts",
-        "device_actions",
+        "device_actions", "backup",
     }  # fmt: skip
     assert s.agent.builtin_tools == [] and not s.agent.web.enabled and not s.app.app_update.enabled
     assert not s.plugs.alerts and not s.smarthome.auto.enabled and s.messages.db is None
@@ -770,3 +770,28 @@ async def test_the_kiosk_can_do_the_same_as_on_the_persons_instance(root, monkey
             assert seen[0] == seen[1], path
             if path == "/kiosk/glance":
                 assert seen[1]["weather"]["max"] == 6 and seen[1]["departures"]["items"]
+
+
+async def test_the_nightly_backup_has_its_own_things_and_nobody_elses(root, home, monkeypatch, offline):
+    from personal_claude_assistant.instances.update.probe import report
+
+    money = root / "shared" / "expenses"
+    money.mkdir(parents=True)
+    sqlite3.connect(money / "expenses.db").execute("CREATE TABLE entries (id)").connection.close()
+    picture = home / "data" / "kiosk_rooms" / "living" / "day.webp"
+    picture.write_bytes(b"picture")
+    file_of(root, "alex").parent.mkdir(parents=True, exist_ok=True)
+    file_of(root, "alex").write_text('{"due": [{"text": "Water the plants"}]}')
+    run = Running(home, monkeypatch)
+    assert report(run.settings)["start_check"] is True  # the updater waits for "start check ok" in its log
+    svc = next(a.service for a in run.app.features if a.feature.name == "backup")
+    assert svc.dest.name == "home" and svc.dest.is_relative_to(root)
+    day = svc.backup()
+    names = {p.relative_to(day).as_posix() for p in day.rglob("*") if p.is_file()}
+    assert {"data/state.db", "data/app.db", "config/config.yaml", "data/kiosk_rooms/living/day.webp"} <= names
+    assert not any("expenses" in n or n.startswith("shared") or "todos-" in n for n in names)
+    assert svc.restore_test(day)["ok"]
+    async with run:
+        checks = next(a.feature for a in run.app.features if a.feature.name == "backup")._checks()
+        assert set(checks) == {"db", "healthz", "agent"}
+        assert await checks["db"]() is None and await checks["agent"]() is None

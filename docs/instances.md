@@ -156,7 +156,7 @@ profile (`instances/household.py`), not a list of switches:
 - **Has:** the shared shopping list, lights, plugs (switching), room pictures, weather, departures, timers, guest Wi-Fi, the party,
   spoken questions with a chat of its own, everybody's published to-dos.
 - **Has not:** mail, calendar, health, location, notes, memory, learning, briefing, reminders, routines, sub-agents, files,
-  messages, money, "Us", a meal plan, a phone app, backups. Neither its `config.yaml` nor the admin console can add them: settings
+  messages, money, "Us", a meal plan, a phone app. Neither its `config.yaml` nor the admin console can add them: settings
   outside the profile are ignored, only the features on its list are built, every session has the kiosk's tools and
   rules, and every path but the display's answers 404 (also the dashboard). A phone cannot be paired with it.
 - **Is nobody:** no admin rights, no role change, no app release. It is not counted among the people, and the only shares it
@@ -166,7 +166,11 @@ profile (`instances/household.py`), not a list of switches:
 - Rules, alerts and the power log of plugs, and lights that follow somebody, stay with the instance that has them.
 - **Memory:** about 120 MB when it runs, more during a question (Claude Code) and, with local speech recognition, the speech
   model from the first voice message on. Its questions count into the shared run slots.
-- It has no backup: nothing in it belongs to anybody, and it is made again with one command. Keep the room pictures elsewhere.
+- **Backup and update** as for the others: a nightly copy in `~/Jarvis/backups/<name>/` of its own folder with the room pictures (not of
+  the shared folder, which is in every person's backup), and `jarvis-instances update` restarts it, waits for its start check and
+  takes it back with the rest. A failed backup shows up for the admin. The copy outside the machine is not taken over by `--like`: add
+  `backup.offsite` to its config if you want one. Before going back to a version older than this role
+  (`update --rollback`), stop it: the old version does not know it.
 
 ## Admin console (Mac admin app)
 

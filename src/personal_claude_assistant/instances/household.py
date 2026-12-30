@@ -48,13 +48,24 @@ KEEP: dict[str, tuple[str, ...] | None] = {
     "kiosk": None,
     "kitchen": ("open_food_facts", "nonfood_keywords"),
     "party": None,
+    "backup": ("dir", "time", "keep_daily", "keep_weekly", "offsite", "smoke_delay_seconds"),
     "media": None,
     "tts": None,
 }  # fmt: skip
 """Config section -> the keys that count (None: all of it). Everything else is ignored."""
 
 FEATURES = frozenset(
-    {"tts", "kiosk_wake", "kiosk_rooms", "device_actions", "smarthome_groups", "plugs", "party", "wall_todos"}
+    {
+        "tts",
+        "kiosk_wake",
+        "kiosk_rooms",
+        "device_actions",
+        "smarthome_groups",
+        "plugs",
+        "party",
+        "wall_todos",
+        "backup",
+    }  # fmt: skip
 )
 """Registered features a household instance may build."""
 
@@ -90,6 +101,7 @@ def profile(raw: dict[str, Any], sections: dict[str, Any]) -> dict[str, Any]:
         "kitchen": True,
         "smarthome": True,
         "device_actions": True,
+        "backup": True,  # the nightly copy, and the start check the updater waits for
         "transit": bool(stop) and transit.get("enabled") is not False,
         "plugs": bool(plugs.get("devices")),
     }
@@ -114,6 +126,17 @@ def profile(raw: dict[str, Any], sections: dict[str, Any]) -> dict[str, Any]:
     out["plugs"] |= {"readings_interval_seconds": 0, "weekly_line": False}
     out["logging"] = {**(out.get("logging") or {}), "notify_errors": False}
     return out
+
+
+def tailor(name: str, service: Any, data_dir: Path) -> None:
+    """Narrow a feature that was just built. The backup normally takes the whole shared folder along (money,
+    contracts, "Us"): here only this instance's own folder, with the room pictures as its documents. The
+    shared folder is in the backup of every person."""
+    if name == "backup":
+        from ..kiosk.rooms import FOLDER
+
+        service.sources = [("data", data_dir)]
+        service.library = data_dir / FOLDER
 
 
 # ---- web: which paths it answers -----------------------------------------------------------------------

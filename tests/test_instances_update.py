@@ -522,6 +522,43 @@ def test_installed_extras_ignore_default_and_other_platform_packages():
     assert deps.installed_extras(text, {"httpx", "one", "two"}) == ["a", "mac"]
 
 
+def add_household(world) -> None:
+    (world.root / "instances.yaml").write_text(
+        "instances:\n- {name: alice, port: 18787}\n- {name: bob, port: 18788}\n"
+        "- {name: home, port: 18789, role: household}\n"
+    )
+    (world.home("home") / "data").mkdir(parents=True)
+    (world.home("home") / "config.yaml").write_text(f"logging: {{dir: {world.log_dir('home')}}}\n")
+    with sqlite3.connect(world.db("home")) as con:
+        con.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT)")
+    con.close()
+    world.running.add("home")
+    world.app_starts("home")
+    world.started.clear()
+
+
+def test_the_households_instance_is_updated_like_the_others(world):
+    add_household(world)
+    info, err = world.real_probe(world.host(), "home")
+    assert err == "" and info["start_check"] is True and info["port"] == 18789
+    world.release("1.1.0")
+    result, text = world.run()
+    assert result == "ok", text
+    assert world.started == ["alice 1.1.0", "bob 1.1.0", "home 1.1.0"] and "home: start check ok" in text
+    copies = list((world.root / "updates").glob("*/backup/home/*/data/state.db"))
+    assert copies
+
+
+def test_the_household_failing_its_start_check_takes_everybody_back(world):
+    add_household(world)
+    world.release("1.1.0")
+    world.on_start["1.1.0"] = lambda name: world.broken.add("1.1.0") if name == "home" else None
+    result, text = world.run()
+    assert result == "rolled_back", text
+    assert {f"{n} 1.0.0" for n in ("alice", "bob", "home")} <= set(world.started)
+    assert world.version() == "1.0.0"
+
+
 # --- rollback --------------------------------------------------------------------------------------
 
 
