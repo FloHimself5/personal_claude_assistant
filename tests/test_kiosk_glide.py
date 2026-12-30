@@ -10,12 +10,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-
-from personal_claude_assistant.app_api.kiosk_routes import KIOSK_ROUTES
-from personal_claude_assistant.core.kiosk import KIOSK_PROMPT
-from personal_claude_assistant.instances import cli
-from personal_claude_assistant.kiosk.web import ASSETS, WEB
-from tests.test_household_instance import (  # noqa: F401
+from test_household_instance import (  # noqa: F401
     ALEX,
     Running,
     _say,
@@ -24,6 +19,11 @@ from tests.test_household_instance import (  # noqa: F401
     offline,
     root,
 )
+
+from personal_claude_assistant.app_api.kiosk_routes import KIOSK_ROUTES
+from personal_claude_assistant.core.kiosk import KIOSK_PROMPT
+from personal_claude_assistant.instances import cli
+from personal_claude_assistant.kiosk.web import ASSETS, WEB
 
 GLIDE = "mcp__kiosk_glide__colour_glide"
 PARTY = "mcp__kiosk_party__party"

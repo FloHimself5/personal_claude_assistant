@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from test_household_instance import Running, _say, _until, home, offline, root  # noqa: F401
 
 from personal_claude_assistant.app_api.kiosk_routes import HOUSEHOLD_ROUTES
 from personal_claude_assistant.connections.commands import CommandQueue
@@ -32,7 +33,6 @@ from personal_claude_assistant.findphone.service import REFUSED, FindPhoneServic
 from personal_claude_assistant.household import privacy
 from personal_claude_assistant.instances import cli, registry
 from personal_claude_assistant.kiosk.web import ASSETS, WEB
-from tests.test_household_instance import Running, _say, _until, home, offline, root  # noqa: F401
 
 PEOPLE = [("alex", "Alex"), ("sam", "Sam")]
 

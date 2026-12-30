@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 import httpx
 import pytest
 import yaml
+from test_app_boot import FakeUvicornServer, route_paths
 
 from personal_claude_assistant.app_api.devices import DeviceStore
 from personal_claude_assistant.config import Settings, load_settings
@@ -35,7 +36,6 @@ from personal_claude_assistant.wiring.assemble import build_agent
 from personal_claude_assistant.wiring.core import build_core
 from personal_claude_assistant.wiring.run import run_app
 from personal_claude_assistant.wiring.tools import build_tools
-from tests.test_app_boot import FakeUvicornServer, route_paths
 
 NOW = datetime.now().replace(hour=10, minute=0, second=0, microsecond=0)
 ALEX = {
