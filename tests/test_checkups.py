@@ -157,6 +157,14 @@ async def test_learns_the_last_visit_from_the_calendar(env):
     assert row["kind"] == S.LEARN and row["level"] == "silent"
 
 
+async def test_no_calendar_connected_is_not_an_error(env, caplog):
+    env.svc.add("Dentist", 6, "2026-01-10")
+    env.cal.available = lambda: False
+    env.cal.events = None  # must not be asked
+    assert await env.svc.learn_from_calendar() == 0
+    assert not caplog.records
+
+
 def test_today_and_week_items(env):
     svc = env.svc
     svc.add("Dentist", 6, "2026-06-20")  # due in 9 days

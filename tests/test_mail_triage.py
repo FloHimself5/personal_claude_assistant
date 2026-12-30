@@ -115,8 +115,8 @@ def test_known_stores_hashes_only():
 
 LETTER = """Sehr geehrte Frau Muster,
 
-Hallo Alex, bitte rufen Sie 0151 2345678 oder +49 211 123456 an, Mail an hv@hv-beispiel.example.
-Wohnung Musterstraße 12, 40210 Beispielstadt, IBAN DE89 3704 0044 0532 0130 00.
+Hallo Alex, bitte rufen Sie 0151 2345678 oder +49 999 123456 an, Mail an hv@hv-beispiel.example.
+Wohnung Musterstraße 12, 99999 Beispielstadt, IBAN DE89 3704 0044 0532 0130 00.
 Details: https://hv-beispiel.example/termin?id=7
 Termin am 18.12. von 10 bis 12 Uhr.
 
@@ -131,10 +131,10 @@ def test_redaction_round_trip():
         "Muster",
         "Alex",
         "0151",
-        "+49 211",
+        "+49 999",
         "hv@",
         "Musterstraße",
-        "40210",
+        "99999",
         "DE89",
         "https://",
         "Jonas",
@@ -261,7 +261,7 @@ def test_redaction_keeps_a_date_in_front_of_a_postcode():
         ("Ruf an: +49 (0)30 1234567, danke", "TEL", "1234567"),
         ("Ruf an: +49 (0) 30 1234567, danke", "TEL", "1234567"),
         ("Tel.: (030) 1234567 ab 9 Uhr", "TEL", "1234567"),
-        ("Tel. (0211) 12 34 56.", "TEL", "12 34"),
+        ("Tel. (0999) 12 34 56.", "TEL", "12 34"),
         ("Siehe www.shop.example/kunde/4711 dort", "LINK", "4711"),
         ("Portal: www.shop.example", "LINK", "shop.example"),
     ],
@@ -323,7 +323,7 @@ def test_redaction_finds_a_name_in_capitals_and_in_another_case():
 
 
 def test_redaction_finds_phone_numbers_with_the_area_code_in_brackets():
-    for number in ("(0211) 123456", "+49 (0) 211 123456", "+49 (211) 123456", "(0151) 234 56 78"):
+    for number in ("(0999) 123456", "+49 (0) 999 123456", "+49 (999) 123456", "(0151) 234 56 78"):
         text = f"Rückruf unter {number} bis 17 Uhr."
         r = redact(text)
         assert r.text == "Rückruf unter [TEL_1] bis 17 Uhr.", number

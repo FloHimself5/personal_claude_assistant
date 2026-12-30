@@ -51,7 +51,7 @@ Disconnecting (app, or `DELETE /api/v1/connections/lidl`) deletes the token and 
 - `/lidl status`, `/lidl pending` (post unanswered expense cards again, e.g. after a restart). The `/lidl`
   commands also work on user instances.
 - **Sync now:** the Lidl Plus card in the app has a button (`POST /api/v1/connections/lidl/sync`, 60 s cooldown).
-- `lidl.first_sync_days` (default 0): on a fresh connection older receipts get no expense card. A discarded
+- `lidl.first_days` (14): the first sync imports receipts of the last 14 days. `lidl.first_sync_days` (default 0): on a fresh connection older receipts get no expense card. A discarded
   receipt is not saved again from an old card.
 
 ## When it breaks

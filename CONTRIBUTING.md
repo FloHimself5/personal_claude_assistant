@@ -21,4 +21,5 @@ CI runs all of these on every pull request (see `docs/ci.md`).
   and plugins depend only on `core/interfaces.py`.
 - Every change comes with tests for the new behavior, ruff clean, tests green.
 - Python type hints, small modules, no new dependencies without a stated reason.
-- Add a line under "Unreleased" in `CHANGELOG.md`.
+- Say in the pull request what changes for the user; the `CHANGELOG.md` entry is written at the release.
+- Change the page in `docs/` that describes what you touched ([docs/README.md](docs/README.md) lists them).

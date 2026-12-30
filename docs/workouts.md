@@ -15,9 +15,9 @@ backed up nightly with the other databases.
 - **Tools:** `workout_log`, `workout_start`, `workout_finish`, `workout_last` ("what did I bench last time?"),
   `workout_progress` (top set, est. 1RM, PRs over 4w/3m/1y/all), `workout_week`, `workout_templates`,
   `workout_exercise_add`, `workout_undo`. `/workout` shows the state; `/workout undo`, `/workout finish`.
-- **App:** the Health page (More → Connections → Health) → Training: active workout with ghost values, steppers, a mic per exercise (same
-  parser via `POST /workouts/{id}/log`), rest timer with notification, history and charts (API in
-  `docs/app-api.md`, "Workouts").
+- **App:** its own Training section with Today, Plan and History: the running workout is one list with set tables, last
+  time's values, a mic per exercise (same parser via `POST /workouts/{id}/log`) and a rest timer with notification; plans
+  with rules, and a summary with proposals at the end (API in `docs/app-api.md`, "Workouts").
 
 A set logged by chat while no workout is open starts one; a workout idle for `stale_hours` closes at its last set.
 

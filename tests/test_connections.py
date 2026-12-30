@@ -470,13 +470,13 @@ async def test_set_home_overrides_config(rig, tmp_path):
     svc, _, settings = rig
 
     async def nearest(lat, lon):
-        return ("de:05315:18235", "Alexanderplatz")
+        return ("de:99999:18235", "Example Square")
 
     svc.nearest_stop = nearest
     out = await svc.set_home({"lat": 51.5, "lon": 7.1, "label": "Flat"})
-    assert out["transit_stop"] == {"id": "de:05315:18235", "name": "Alexanderplatz"}
+    assert out["transit_stop"] == {"id": "de:99999:18235", "name": "Example Square"}
     assert settings.routines.weather.lat == 51.5 and settings.warnings.lon == 7.1
-    assert settings.transit.home_stop_id == "de:05315:18235"
+    assert settings.transit.home_stop_id == "de:99999:18235"
     fresh = Settings(data_dir=tmp_path)
     assert apply_home_override(fresh) and fresh.routines.weather.city == "Flat"
     with pytest.raises(ValueError):

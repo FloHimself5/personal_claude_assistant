@@ -1,5 +1,6 @@
 Bundled fonts (android/app/src/main/res/font), all under the SIL Open Font License 1.1
 (https://openfontlicense.org): Manrope (Copyright 2018 The Manrope Project Authors,
 https://github.com/googlefonts/manrope), static instances 500, 600 and 700 made with fonttools from the variable font on
-Google Fonts; JetBrains Mono (The JetBrains Mono Project Authors), from Google Fonts. The licence text of Manrope is in
-src/personal_claude_assistant/kiosk/web/manrope-OFL.txt.
+Google Fonts; JetBrains Mono (Copyright 2020 The JetBrains Mono Project Authors,
+https://github.com/JetBrains/JetBrainsMono), from Google Fonts. Licence texts: android/OFL-JetBrainsMono.txt and, for
+Manrope, src/personal_claude_assistant/kiosk/web/manrope-OFL.txt.

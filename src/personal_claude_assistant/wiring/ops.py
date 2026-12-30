@@ -67,6 +67,7 @@ def _make_notify(settings, ctx, app_parts):
         return out
 
     notify = Notify(ctx.channels, settings.notify.target, chats, direct=frozenset({"discord"}))
+    notify.awaits_pairing = app_parts is not None
     notify.role = settings.instance.role
     notify.gate = _make_gate(settings)
     notify.counter = _make_counter(settings)

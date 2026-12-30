@@ -1108,7 +1108,7 @@ class TransitConfig(BaseModel):
     home: str = ""
     """Home address or stop name (resolved once and cached)."""
     home_stop_id: str | None = None
-    """Stop id of the chosen provider (EFA e.g. de:05315:18235); overrides the resolved home."""
+    """Stop id of the chosen provider (EFA e.g. de:99999:1234); overrides the resolved home."""
     products: list[str] = Field(default_factory=list)
     """Allowed products (e.g. [suburban, regional, bus]); empty = all."""
     buffer_minutes: int = Field(10, ge=0)

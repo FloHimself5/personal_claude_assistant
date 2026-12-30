@@ -4,6 +4,12 @@ A kiosk is a full-screen browser page served by the Jarvis server at `/kiosk`. T
 kiosk token may do (docs/app-api.md "Kiosk"); the page itself holds no secrets and makes no external requests
 (strict CSP, same-origin only).
 
+![The kiosk page: clock and orb on the left, tiles for to-dos, weather, shopping, lights, plugs and timer on the right (demo data)](images/kiosk.webp)
+
+**In short:** [pair a browser](#pair-a-kiosk), start it full screen ([commands](#browser-in-kiosk-mode-linux)), done. The rest
+is optional: [wake word](#wake-word-hey-jarvis), [another machine](#screen-on-another-machine-than-the-server-kiosk_screen-kioskscreenspy),
+[room picture](#room-picture-in-the-lights-panel-optional-kioskroomspy-kioskwebroomjs), [guest Wi-Fi](#guest-wi-fi-qr-optional-off-by-default).
+
 ## Pair a kiosk
 1. On the server: `uv run assistant kiosk create <name>` prints a one-time code (and QR code). With several
    instances on the machine select one through the environment, not `--instance`:
@@ -89,7 +95,7 @@ app's own colour morph (orb.js, unchanged). `setNight(true)` in app.js sets `bod
   `lang`. Your words and the reply show as text; the spoken `audio` of the reply (arrives as `message.edited`)
   plays when the speaker toggle (top right, always visible, remembered) is on. If the browser refuses autoplay
   a one-time "Tap to enable sound" bar appears. A blocked or missing microphone gives a clear message; **Type**
-  opens a small text box and the on-screen keyboard (see below). No wake word, no person chips (anonymous guest).
+  opens a small text box and the on-screen keyboard (see below). No person chips (anonymous guest).
 - **Tiles** open their panel: Shopping (add, done, remove, clear ticked), Lights (every room and "All lights" get a
   row of big buttons Off / 25% / 50% / 75% / 100% (`LIGHT_PRESETS` in app.js; the nearest one is highlighted, the row
   updates at once and is reconciled with `GET /home` every 30 s while open; rooms without brightness get Off / On;
@@ -102,9 +108,9 @@ app's own colour morph (orb.js, unchanged). `setNight(true)` in app.js sets `bod
 - **Idle:** after 2 minutes without touch the page shows a dim clock with date, weather line, the next 3
   departures (`GET /kiosk/glance`, every 5 min) and the to-do count (both only with "Idle screen: departures and
   to-dos" on in Settings); any touch wakes it (so does a timer ring or an incoming reply). Missing data
-  (no weather or stop, todos refused or empty) hides its block; a failed fetch keeps the last data. The block shifts a
-  few pixels every 5 minutes against burn-in. Departures on the idle clock obey the Settings "Departures" section below.
-  few pixels every 5 minutes and drifts slowly against burn-in; behind it runs the idle scene (the sky
+  (no weather or stop, todos refused or empty) hides its block; a failed fetch keeps the last data. Departures on the idle
+  clock obey the Settings "Departures" section below. The block shifts a few pixels every 5 minutes and drifts slowly
+  against burn-in; behind it runs the idle scene (the sky
   outside, see "Idle screen" below); at night only the clock, the date and the one line show. The Today panel shows the same with weather min/max/rain, up to 6
   departures with delay and up to 10 todos.
 - **DE/EN** switch on screen (also on the pairing screen), remembered, sent as `lang` on chat and upload.
@@ -349,7 +355,7 @@ Setup on the Deck:
 3. In `config.yaml`: `kiosk.wake_word.enabled: true` (see `config.example.yaml`), then restart the server.
 
 If it stays off, the server log has one line saying why (not Linux, no `pw-record`, extra missing, model missing
-and offline). `uv run assistant doctor` also notes a missing capture command or extra.
+and offline). `/doctor` also notes a missing capture command or extra.
 
 Privacy: the microphone is read on the machine the server runs on, frame by frame (80 ms) in memory. Audio never
 leaves the machine, nothing is recorded, stored or logged; only a detection and its score are logged. PipeWire

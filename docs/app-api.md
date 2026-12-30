@@ -576,6 +576,11 @@ Shelly smart plugs (`plugs.enabled`; routes exist only then). `GET` returns
 toggle) and returns the new state of that plug; `{"confirm": true}` is required to switch a `critical` plug off
 (`409` otherwise). `404` unknown plug, `400` bad `on`, `502` device unreachable.
 
+### `GET /plugs/energy?plug=&days=7`
+
+`{"energy": ...}`: kWh per plug and day and the standby share, from the stored readings (`days` 1 to 366). Only when
+readings are kept (`plugs.readings_interval_seconds`).
+
 ### `GET /plugs/readings`
 
 Every stored electricity reading (`plugs.readings_interval_seconds`, default 60 s, 0 = off; kept forever in
@@ -870,6 +875,12 @@ in full form); product `{"id", "name", "default_unit", "category", "barcode", "m
   defaults by category: dairy/meat/fresh → fridge, frozen → freezer, else storage),
   `{"action": "remove", "id"}` or `{"action": "clear"}` (drop ticked-off) → `{"ok": true, "items": [...]}`.
   `id` may also be a name.
+- `GET /kitchen/fridge?location=fridge` → `{"items": [{id, product_id, product, qty, unit, best_before, days_left,
+  expired}]}`, soonest first. `POST /kitchen/fridge {action: "ate"|"used_up"|"thrown", id, qty?}` → `{ok, done, items}`;
+  `{action: "undo", done: <a previous done>}` takes it back.
+- `GET /kitchen/waste?days=90` → `{"items": [{id, product_id, product, qty, unit, date, added_by_instance}]}` (thrown away).
+- `POST /kitchen/products/family {ids: [..], family: "<name>"|null}` → `{"products": [..]}`: similar products that stand in
+  for each other in recipes; `null` clears it.
 - `GET /kitchen/stock?location=` → `{"items": [stock row], "locations": ["storage", "fridge", "freezer", …]}`.
 - `POST /kitchen/stock` with `{"action": "add|remove|set", "name", "qty"?, "unit"?, "location"?,
   "best_before"?, "category"?, "min_qty"?}` → `{"ok": true, "items", "locations"}`. `remove` without `qty`
@@ -1163,6 +1174,11 @@ in `detail`.
 
 Pause body (optional): `{"hours": 2}`; without `hours` it pauses until resumed. While paused the server drops
 incoming points. Both return `{"ok": true, "text": "...", "paused": bool, "paused_until": <epoch> | null}`.
+
+### `POST /help-request`
+
+On a user instance: `{topic, text}` (at most 1000 characters) goes to the admin as one message with the app and server
+version → `{ok, message}`; an empty body sends the versions only. `404` without an admin to ask.
 
 ### `GET /files/<id>?exp=…&sig=…`
 

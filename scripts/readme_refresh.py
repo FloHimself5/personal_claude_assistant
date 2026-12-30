@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Regenerate the auto blocks in README.md (features table, stats, readme-for marker).
+"""Regenerate the auto blocks in README.md (stats, readme-for marker) and docs/features.md (features table).
 
-uv run python scripts/readme_refresh.py          # rewrite README.md
+uv run python scripts/readme_refresh.py          # rewrite both files
 uv run python scripts/readme_refresh.py --check  # exit 1 when the blocks are stale
 """
 
@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 FEATURES = ("<!-- auto:features -->", "<!-- /auto:features -->")
 STATS = ("<!-- auto:stats -->", "<!-- /auto:stats -->")
+FEATURES_DOC = ROOT / "docs/features.md"
 MARKER = re.compile(r"<!-- readme-for: [^>]*-->")
 
 
@@ -47,11 +48,11 @@ def app_version(root: Path = ROOT) -> str:
     return m.group(1) if m else "?"
 
 
-def _first_line(doc: str | None) -> str:
-    for line in (doc or "").strip().splitlines():
-        if line.strip():
-            return line.strip().rstrip(".").replace("|", "/")
-    return ""
+def _first_sentence(doc: str | None) -> str:
+    """The first sentence of a docstring, also when it runs over several lines."""
+    first = " ".join((doc or "").strip().split("\n\n")[0].split())
+    first = re.split(r"(?<=[^.\s][.!?])\s+(?=[A-Z`])", first, maxsplit=1)[0]
+    return first.rstrip(".").replace("``", "`").replace("|", "/")
 
 
 def builtin_features() -> list[tuple[str, str]]:
@@ -64,7 +65,7 @@ def builtin_features() -> list[tuple[str, str]]:
         mod = import_module(f"personal_claude_assistant.{module}")
         cls = getattr(mod, attr)
         own = cls.__doc__ if "__doc__" in vars(cls) else None
-        rows.append((cls.name, _first_line(own) or _first_line(mod.__doc__)))
+        rows.append((cls.name, _first_sentence(own) or _first_sentence(mod.__doc__)))
     return rows
 
 
@@ -127,7 +128,8 @@ def _replace(text: str, markers: tuple[str, str], body: str) -> str:
 def refresh_text(text: str, root: Path = ROOT, rows: list[tuple[str, str]] | None = None) -> str:
     rows = builtin_features() if rows is None else rows
     text = _replace(text, FEATURES, features_block(rows))
-    text = _replace(text, STATS, stats_block(root, len(rows)))
+    if STATS[0] in text:  # counting the tests takes a while
+        text = _replace(text, STATS, stats_block(root, len(rows)))
     marker = f"<!-- readme-for: {major_minor(project_version(root))} -->"
     return MARKER.sub(marker, text, count=1)
 
@@ -135,19 +137,21 @@ def refresh_text(text: str, root: Path = ROOT, rows: list[tuple[str, str]] | Non
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--check", action="store_true", help="exit 1 if the auto blocks are stale")
-    ap.add_argument("--readme", type=Path, default=ROOT / "README.md")
+    ap.add_argument("--readme", type=Path, default=None, help="only this file (default: README + docs)")
     args = ap.parse_args(argv)
-    old = args.readme.read_text(encoding="utf-8")
-    new = refresh_text(old)
-    if args.check:
-        if new != old:
-            print("README auto blocks are stale: run scripts/readme_refresh.py", file=sys.stderr)
-            return 1
-        return 0
-    if new != old:
-        args.readme.write_text(new, encoding="utf-8")
-        print(f"updated {args.readme}")
-    return 0
+    stale = 0
+    for path in [args.readme] if args.readme else [ROOT / "README.md", FEATURES_DOC]:
+        old = path.read_text(encoding="utf-8")
+        new = refresh_text(old)
+        if new == old:
+            continue
+        stale = 1
+        if args.check:
+            print(f"{path.name}: auto blocks are stale: run scripts/readme_refresh.py", file=sys.stderr)
+        else:
+            path.write_text(new, encoding="utf-8")
+            print(f"updated {path}")
+    return stale if args.check else 0
 
 
 if __name__ == "__main__":

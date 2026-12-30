@@ -1,17 +1,17 @@
 # Platforms: macOS, Linux, Windows, Docker
 
-The assistant is developed and run on macOS. The server itself (channels, app API, dashboard, routines and
+The assistant is developed on macOS; the author's server runs on Linux (a Steam Deck). The server itself (channels, app API, dashboard, routines and
 almost every feature) is plain Python and runs anywhere; a handful of features are tied to macOS tools and
-switch themselves off elsewhere. This page lists every dependency outside `uv sync`, what works where, how
-to install on each OS, and how to move an existing Mac setup to another machine.
+switch themselves off elsewhere. This page lists every dependency outside `uv sync`, what works where and how
+to install on each OS. Moving an existing setup: [migration.md](migration.md).
 
 Status of each path, honestly:
 
 | Path | Status |
 |---|---|
-| macOS (Apple Silicon) | The reference setup; everything works. |
-| Docker (Linux container) | Image builds; a container with a throwaway config answers `/healthz` and stops cleanly. |
-| Linux (Debian/Ubuntu) | The whole test suite passes on Linux (in a container, and in CI on Ubuntu). The systemd unit generator is unit-tested, not yet run on a real box. |
+| macOS (Apple Silicon) | The development machine; everything works. |
+| Docker (Linux container) | Image built and answered `/healthz` in December 2026 (0.6); not tried again since. |
+| Linux | In daily use as a systemd user service on SteamOS ([steamdeck.md](steamdeck.md)); the test suite runs on Ubuntu in CI. The apt script for Debian/Ubuntu has not been tried on a real machine lately. |
 | Windows (native) | Code paths exist (file locks, signals, log folders) and are unit-tested with fakes, but nothing has run on Windows yet. Prefer Docker Desktop or WSL2 + the Linux path. |
 
 `/doctor` has a **Platform** check: it names the OS, lists configured features that are inactive there, and
@@ -108,6 +108,7 @@ without it; everything else only matters for the named feature.
 | `voice` | faster-whisper | voice memos on Linux, Windows, Intel Macs, Docker |
 | `voice-mac` | mlx-whisper (already a default dependency on Apple Silicon) | explicit installs |
 | `voice-mlx` | mlx-audio (Qwen3-TTS) | spoken replies in the designed voice on Apple Silicon (`tts.engine: qwen3`) |
+| `wake` | openWakeWord | "Hey Jarvis" on the kiosk (Linux) |
 | `secrets` | keyring | mail password from the OS secret store on Linux/Windows |
 | `speakers` | bleak | Ultimate Ears power-on (speaker chain) |
 | `desktop` | pywebview, Pillow | `jarvis-desktop` window |
@@ -139,7 +140,7 @@ The CLI looks for credentials in this order:
 `uv run jarvis-claude auth login` signs in the right binary for the right user.
 
 Check with `uv run jarvis-claude auth status`: `"authMethod": "claude.ai"` means the subscription login is active,
-`"none"` means not signed in. Read Anthropic's current terms for using a subscription with Agent SDK apps.
+`"none"` means not signed in. Read Anthropic's current terms for using a subscription with Agent SDK apps ([setup.md](setup.md), "Claude access").
 
 ## Install paths
 
@@ -155,7 +156,7 @@ Then follow [setup.md](setup.md). Service: `python3 scripts/install_service.py` 
 ### Linux (Debian/Ubuntu)
 
 ```sh
-git clone https://github.com/<you>/personal_claude_assistant.git && cd personal_claude_assistant
+git clone https://github.com/FloHimself5/personal_claude_assistant.git && cd personal_claude_assistant
 scripts/bootstrap/linux.sh       # apt: git ffmpeg fonts; uv; uv sync --extra voice --extra secrets; config templates
                                  # options: --with-node --with-tailscale --no-voice
 uv run jarvis-claude auth login  # prints a URL to visit and asks for the code; or set CLAUDE_CODE_OAUTH_TOKEN
@@ -198,7 +199,7 @@ not yet run on a Pi.
 Recommended: Docker Desktop (next section) or WSL2 with the Linux steps. Native, untested:
 
 ```powershell
-git clone https://github.com/<you>/personal_claude_assistant.git; cd personal_claude_assistant
+git clone https://github.com/FloHimself5/personal_claude_assistant.git; cd personal_claude_assistant
 powershell -ExecutionPolicy Bypass -File scripts\bootstrap\windows.ps1    # winget: Git, FFmpeg, uv; uv sync; templates
 uv run jarvis-claude auth login
 uv run assistant -v
@@ -233,12 +234,14 @@ Claude Code CLI from the SDK wheel. It runs as the unprivileged user `jarvis` (u
 ```sh
 cp docker.env.example docker.env            # container-level settings (optional values)
 docker compose run --rm jarvis init         # creates ./jarvis-data/instances/main from the templates
-$EDITOR jarvis-data/instances/main/.env jarvis-data/instances/main/config.yaml
-docker compose run --rm jarvis login        # Claude subscription login, see below
+$EDITOR jarvis-data/instances/main/config.yaml     # dashboard.public_url for the phone; Discord if you want it
+docker compose run --rm jarvis login        # sign in to Claude (or an API key in docker.env), see below
 docker compose up -d --build
 docker compose ps                           # "healthy" once /healthz answers
 docker compose run --rm jarvis pair         # QR code for the phone app
 ```
+
+`docker.env` must exist, even if it stays as copied: without it every `docker compose` command stops.
 
 | What | Where |
 |---|---|
@@ -283,30 +286,9 @@ mounted into the container at the paths named in `agents.yaml`; build with
 
 ## Moving an existing Mac setup to a Linux box
 
-1. **Stop the Mac instances** so the SQLite files are at rest: `uv run jarvis-instances stop all`
-   (classic mode: `python3 scripts/install_service.py uninstall`).
-2. **Copy the Jarvis root** (`~/Jarvis`: `instances/`, `instances.yaml`, `limits.yaml`, `shared/`) to the
-   new machine, for example `rsync -a ~/Jarvis/ newbox:Jarvis/`. For Docker, copy it to `./jarvis-data/`.
-   Classic mode: copy `config.yaml`, `.env`, `agents.yaml`, `workspace/` and `data/` from the repo instead.
-   This carries memory, sessions, todos, kitchen, calendar and Spotify tokens, the dashboard token, web-push
-   keys, downloaded Piper voices and the paired phones.
-3. **Copy the sub-agent folders** named in each `agents.yaml` and install their own tools there.
-4. **Install** on the new machine (Linux or Docker path above).
-5. **Log Claude in again** on the new machine (`uv run jarvis-claude auth login` or `CLAUDE_CODE_OAUTH_TOKEN`): the Mac's
-   login is in the Keychain and does not move. Optional: copy `~/.claude/projects/` and
-   `~/.claude/plan-usage.json` if you want the old Claude Code usage history on the dashboard.
-6. **Adjust each instance's `config.yaml`** (table below) and `agents.yaml` (folder paths:
-   `/Users/<you>/…` becomes `/home/<you>/…`).
-7. **Tailscale**: install it, `sudo tailscale up`, `sudo tailscale set --operator=$USER`,
-   `tailscale serve --bg <port>` per instance. The new machine gets a new MagicDNS name, so update
-   `dashboard.public_url`. To keep the old URL, remove the Mac from the tailnet and rename the new machine to
-   the Mac's name in the Tailscale admin console.
-8. **Start**: the launchd jobs stayed on the Mac. `uv run jarvis-instances start all` writes and starts the
-   systemd units here (then `loginctl enable-linger "$USER"`); with Docker it is `docker compose up -d`.
-9. **Phones**: pairing lives in `data/` and moves with it. If `dashboard.public_url` changed, pair again
-   (`JARVIS_HOME=<instance folder> uv run app-pair`, scan the QR code) and run `uv run owntracks-setup` again
-   for location sharing. If you kept the old URL, nothing to do.
-10. **Check**: `/doctor` in chat. The Platform line shows what is inactive on the new OS.
+Use `jarvis-instances migrate` ([migration.md](migration.md)): it packs an instance, checks it on the new machine and lists
+what it cannot carry. For Docker, unpack with `JARVIS_ROOT=./jarvis-data`. A setup that still lives in the repo folder
+becomes an instance first ([instances.md](instances.md), "Moving an existing repo-root Jarvis").
 
 What to change in `config.yaml`:
 
@@ -320,39 +302,17 @@ What to change in `config.yaml`:
 | `dashboard.public_url` | old tailnet URL | the new machine's URL |
 | `dashboard.host` | `127.0.0.1` | unchanged; Docker overrides it with `JARVIS_BIND_HOST=0.0.0.0` |
 | `spotify.speakers`, `spotify.mac_player` | Bluetooth speaker chain | Linux with Bluetooth: keep (pair the speakers again, see docs/spotify.md); otherwise remove, `spotify.fallback: phone` keeps the morning playlist |
-| `library.finder_link`, `library.open_buttons` | Finder integration | remove |
+| `library.finder_link`, `files.open_buttons` | Finder integration | remove |
 | `smarthome.hue.host` | `null` (mDNS) | the bridge's IP |
 | `debugger.enabled` | optional | Linux: works with a git checkout; Docker: `false` |
 | `agents.yaml` paths | `/Users/…` | new paths; in Docker the container paths of the mounted folders |
-
-## What changed in the code for portability
-
-- `util/osinfo.py`: OS name, Apple Silicon, container detection, per-OS log folder.
-- `util/filelock.py`: `fcntl.flock` on macOS/Linux, `msvcrt.locking` on Windows (single-instance guard, run
-  slots, nightly debugger lock).
-- `instances/service.py`: `make_service()` returns launchd (`launchd.py`), systemd (`systemd.py`), Task
-  Scheduler (`taskscheduler.py`) or, on any other OS, a stand-in that explains what to do. `jarvis-instances`
-  and `scripts/install_service.py` use it.
-- `media/transcribe.py`: `media.stt_backend` (`auto` | `mlx` | `faster-whisper`).
-- `mail_listener/imap.py`: `password_keychain` goes through `keyring` off macOS.
-- `connectivity/tailscale.py`: the watchdog also runs on Linux.
-- `debugger/service.py`: restart through `systemctl --user` on Linux, through a detached helper
-  (`TaskSchedulerService.restart`) on Windows.
-- `security/scan.py`: the nightly scan skips its file-mode checks (world-writable, secret file readable by
-  others, executable) on Windows, where access rules live in ACLs and every file reports mode 666; the
-  content and repo-leak scans run everywhere.
-- `instances/share.py`: `jarvis-instances share ideas` links each member's `ideas.md` to the shared file; it
-  checks that symlinks can be created (on Windows: Developer Mode or administrator) before it moves anything.
-- `util/console.py`: the command-line tools (`assistant`, `jarvis-instances`, `app-pair`, `owntracks-setup`,
-  `calendar-auth`) write a character the output cannot encode as a `\uXXXX` escape instead of failing; this
-  matters on Windows when output goes to a file or a pipe (ANSI code page: no check mark, arrow or QR block).
-- `doctor/platform.py`: the Platform check.
 
 ## Backup and smoke test
 
 The `backup` feature (default on, `backup:` in `config.yaml`) is the same on every platform: nightly at
 `backup.time` (03:00) it copies every `*.db` of the instance's data folder (and the shared folder when present)
-with the sqlite3 backup API, plus small JSON/YAML state files. Secret-looking files are skipped. Target:
+with the sqlite3 backup API, plus small JSON/YAML state files, the workspace, the config files and the documents
+([restore.md](restore.md)). Secret-looking files are skipped. Target:
 `<jarvis root>/backups/<instance>/` (`backup.dir` overrides; folders 0700, files 0600); 7 daily and 4 weekly
 copies are kept. Once a month a restore test opens the copies; `/backup` (admin) shows the status, `/backup now`
 runs it and the restore test. The doctor has a "Backup: last success" check. The copy is local unless
@@ -378,13 +338,12 @@ at most every 12 h). Failures go to the admin as system notices.
 ## Follow-ups (not done)
 
 - Bluetooth speaker chain on Linux: the `bluetoothctl` + `pactl` path exists and is tested with fakes; run it
-  on a real box, and decide how a headless player (librespot/spotifyd, which shows up as "Speaker", not
+  on a real machine, and decide how a headless player (librespot/spotifyd, which shows up as "Speaker", not
   "Computer") is picked.
 - Windows: a real test run, including the generated Task Scheduler task (`instances/taskscheduler.py`: XML
   import, state query through PowerShell, `pythonw.exe` with output sent to the log, and the
   detached helpers that restart the task: do they get out of the task's job?). Still missing there: a
   graceful stop.
-- Run the Linux path on a real box (systemd user unit, Tailscale operator mode, keyring on a desktop session).
 - Desktop window on Linux/Windows (pywebview backends) and a tray icon replacing the macOS menu-bar item.
 - Hue mDNS discovery on Windows (`zeroconf`), currently `smarthome.hue.host` or cloud discovery. Linux uses
   `avahi-browse` (tested with fakes; not yet run against a real bridge).

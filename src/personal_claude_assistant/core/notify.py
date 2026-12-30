@@ -378,6 +378,8 @@ class Notify:
         self.chats = chats
         self.direct = direct
         """Channels that, as the only target, are routed directly (their usability never changes)."""
+        self.awaits_pairing = False
+        """The app is on but no phone is paired yet: services start and post once there is one."""
         self.fanout = FanoutChannel(channels, self.targets)
         self.gate: Any = None
         """core/noticegate.NoticeGate (quiet hours, digests); None = every message goes out at once."""
@@ -412,7 +414,10 @@ class Notify:
         before); otherwise the fan-out channel, which follows pairing and fallbacks at each post."""
         targets = self.targets()
         if not targets:
-            return None
+            if not self.awaits_pairing:
+                return None
+            self.install()
+            return FANOUT, MAIN
         t = targets[0]
         if self.target == t.channel and t.channel in self.direct:
             return t.channel, t.chat_id

@@ -260,6 +260,9 @@ class CheckupService:
         auto = autonomy()
         if self.calendar is None or auto is None or not auto.policy.decide(LEARN).allowed:
             return 0
+        available = getattr(self.calendar, "available", None)
+        if available is not None and not available():  # no calendar connected yet: nothing to learn from
+            return 0
         today = self.now().date()
         tz = getattr(self.calendar, "tz", None)
         start = datetime.combine(today - timedelta(days=self.cfg.calendar_days), datetime.min.time(), tz)

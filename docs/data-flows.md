@@ -8,7 +8,7 @@ service the machine's public IP address; that is not repeated per row.
 
 | To | What is sent | Setting · code |
 | --- | --- | --- |
-| Anthropic (through the Claude Code CLI) | Your message, the system prompt (persona files, memory notes), and the results of the tools the model calls. The text of a mail is sent only when you open it for a summary or a draft, and then with names, addresses, phone numbers, IBANs, street addresses and links replaced by placeholders. | `core/agent.py`, `mail_triage/redact.py` |
+| Anthropic (through the Claude Code CLI) | Your message, the system prompt (persona files, memory notes), and the results of the tools the model calls. The text of a mail is sent when you open it for a summary or a draft, and once for an appointment mail the local parser cannot read (`mail_auto.appointment_model`), then with names, addresses, phone numbers, IBANs, street addresses and links replaced by placeholders. | `core/agent.py`, `mail_triage/redact.py` |
 | Your chat channel (Discord, if enabled) | The replies, cards and notices the assistant posts. | `channels/` |
 | Search engine: DuckDuckGo by default, Brave or your own SearXNG | The search query the model wrote. | `agent.web.search_backend` · `tools/web.py` |
 | Any website | A plain GET for a page the model wants to read (generic User-Agent, public addresses only). | `agent.web.enabled` · `tools/web.py` |
@@ -30,7 +30,11 @@ service the machine's public IP address; that is not repeated per row.
 | OSV (osv.dev) | Names and versions of the Python packages in `uv.lock`. | `update_canary.enabled` · `update_canary/advisory.py` |
 | Zepp, Lidl Plus, Spotify, Google Calendar | Your own login for that account; the data is read to this machine. Calendar writes happen only after you confirm. | the feature's own section · `health/zepp.py`, `lidl/`, `spotify/`, `calendar_g/` |
 | Philips Hue discovery | An empty lookup request (finds the bridge in your network). | Hue pairing · `smarthome/hue.py` |
-| Hugging Face | Download of the voice model you chose (its name). | local text-to-speech · `tts/service.py` |
+| Hugging Face | Download of the speech models you chose (their names), on first use. | voice messages, `tts` · `media/transcribe.py`, `tts/service.py` |
+| GitHub | Download of the wake word model. | `kiosk.wake_word` · `kiosk/wake.py` |
+| Map tiles: OpenStreetMap, or OpenTopoMap / HOT when you pick that map style | From the phone: the numbers of the map squares around a route or place. | route cards in the app · `ui/MapStyle.kt` |
+| Google Maps | Start or destination of a trip, only when you tap the link on a card. | `driving/card.py` |
+| Your own backup target | The backup, encrypted with `age` before it leaves. | `backup.offsite` · [backup-offsite.md](backup-offsite.md) |
 | Your browser's push service | The notification, encrypted for your browser (title and the first 300 characters), plus the contact URI `notifications.vapid_subject`. | web push · `notify/notifier.py` |
 | A newsletter's sender | One "unsubscribe" POST to the address from the mail's header, after you confirmed; never to a private network address. | Post tab · `mail_triage/unsubscribe.py` |
 

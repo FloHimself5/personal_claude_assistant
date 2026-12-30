@@ -24,7 +24,7 @@ from personal_claude_assistant.smarthome.service import HomeService
 from personal_claude_assistant.smarthome.sun import is_dark_window, sunset
 
 TZ = ZoneInfo("Europe/Berlin")
-HOME = (51.2, 6.8)
+HOME = (50.0, 8.0)
 
 
 def at(h: int, m: int = 0, day: int = 21, month: int = 12) -> datetime:

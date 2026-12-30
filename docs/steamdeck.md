@@ -1,9 +1,9 @@
 # Running Jarvis on a Steam Deck (always-on home server)
 
 A step-by-step guide to move Jarvis from a Mac to a Steam Deck that stays plugged in and runs the server.
-The laptop stays the workshop (code, app builds, phone installs); the Deck becomes production.
-Status: written 2026-12 from the repo's own docs and public sources. **Nothing here has been run on a real Deck yet**,
-so steps marked ⚠ are the ones to watch. Tell Claude when one behaves differently and we fix the guide.
+The laptop stays the workshop (code, app builds); the Deck becomes production.
+Status: written before the author's own move (December 2026). Jarvis has run on a Deck since then (from 0.8.1), but the
+guide was not walked through again step by step; steps marked ⚠ depend on the SteamOS version.
 
 Placeholders: `<deck>` = the Deck's name or IP, `<name>` = an instance name, `<repo-url>` = the Git remote of this repo,
 `<tailnet-name>` = the Deck's Tailscale name.
@@ -31,9 +31,8 @@ Rule that prevents the worst failure: **only one server is live for the phones a
   Note: newer SteamOS versions have a low-power "screen off" download mode and still go to sleep below about 20 %
   battery when on battery ([GamingOnLinux](https://www.gamingonlinux.com/2025/11/steam-deck-gets-a-new-low-power-screen-off-downloads-mode)),
   so keep it on AC.
-- [ ] Battery charge limit: I could not confirm an official setting in current SteamOS, so check Settings > Battery in
-  your version. If there is none, plan for the Deck to sit at 100 % on AC (⚠ battery wear is the trade-off; the Pi
-  replaces the Deck later).
+- [ ] Battery charge limit: look in Settings > Battery of your version. If there is none, the Deck sits at 100 % on AC
+  (⚠ battery wear is the trade-off).
 - [ ] Note your SteamOS version and `df -h /home` (free space).
 
 ### A2. Switch to Desktop mode, set a password, enable SSH
@@ -64,7 +63,7 @@ the same subscription as today). Official install notes: [Claude Code docs](http
 Never paste tokens into chats or files.
 
 Optional but needed for encrypted offsite backups and secret moves: the `age` binary (⚠ needs a no-root way, for
-example a release binary in `~/.local/bin`; check with Claude when you get here).
+example a release binary in `~/.local/bin`).
 
 ### A4. Tailscale (the one that needs care)
 Do **not** install Tailscale with the system package manager: Tailscale's own Steam Deck post warns it breaks after a
@@ -74,7 +73,7 @@ SteamOS update ([Tailscale](https://tailscale.com/blog/steam-deck)). Two communi
 - a **home-directory install** running `tailscaled` as a user service
   ([guide](https://hackernoon.com/installing-tailscale-on-the-steam-deck)); it still needs the `deck` password for one
   `sudo` step.
-Ask Claude to walk this one with you over SSH (⚠ the details change between SteamOS releases). Done when
+⚠ The details change between SteamOS releases. Done when
 `tailscale status` shows the Deck in your tailnet and the laptop can `ssh deck@<tailnet-name>`.
 Re-check after the first SteamOS update.
 
@@ -135,7 +134,7 @@ rehearsal).
 ### B4. Don't let the rehearsal talk to the world
 The Deck copy has the same Discord, mail and calendar credentials as the live instance. In the rehearsal config turn
 the outgoing channels and automations **off** (Discord, mail listener, autonomy that sends, nightly jobs) so two
-servers do not answer the same messages. Claude can prepare a rehearsal config diff for you.
+servers do not answer the same messages.
 
 ## Phase C: the parallel week
 - Use the Deck copy only from the laptop (`ssh`, or the dashboard over Tailscale). The phones stay on the Mac.
@@ -159,7 +158,6 @@ servers do not answer the same messages. Claude can prepare a rehearsal config d
 - Keep the Mac folder untouched for 7 days. **Rollback**: stop the Deck instance, start the Mac instance, and on each
   phone use **Change server** to go back.
 - After the first SteamOS update: check `sshd`, Tailscale, linger and `jarvis-instances list`.
-- Later: the Raspberry Pi follows with the same steps.
 
 ## Updating the Deck
 From the laptop, after a release (details and the way back: [updating.md](updating.md)):

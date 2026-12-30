@@ -1,8 +1,10 @@
 # Copy to config.yaml (git-ignored) and fill in. Secrets go in .env, not here.
+# As it is, Jarvis starts with the phone app and the web dashboard, without Discord. For the phone set
+# dashboard.public_url. For Discord: channels.discord.enabled, notify.target and discord_board.enabled (docs/setup.md).
 
 channels:
   discord:
-    enabled: true
+    enabled: false            # true: needs DISCORD_TOKEN in .env, allowed_users and main_channel
     # Your Discord user ID(s). Discord: Settings → Advanced → Developer Mode, then right-click your name → Copy User ID.
     # Empty list = the bot ignores everyone.
     allowed_users: []
@@ -14,11 +16,11 @@ channels:
 
 # Where Jarvis posts on his own: briefing/routines, reminders, alerts (weather, leave-by, location,
 # connectivity, errors), task results and their buttons, mail-listener notes.
-#   discord: the Discord main channel (default) · app: the companion app chat (needs app.enabled; falls back
-#   to Discord while no device is paired) · both: each of them (a one-shot button answered in one closes it
+#   app: the companion app chat (needs app.enabled; falls back to Discord while no device is paired) ·
+#   discord: the Discord main channel · both: each of them (a one-shot button answered in one closes it
 #   in the app). The Discord board (discord_board) stays in Discord.
 notify:
-  target: discord
+  target: app
   # quiet_hours: {start: "22:30", end: "07:30"}   # results of scheduled tasks finishing in this window are held until it ends or the briefing; nothing new = no card
 
 agent:
@@ -90,12 +92,12 @@ reminders:
   check_interval_seconds: 60
 
 # Web dashboard (usage, tasks, todos, health). Token: DASHBOARD_TOKEN in .env, else generated in data/dashboard_token.
-# Keep it on localhost; for phone access use e.g. `tailscale serve 8787`.
+# Keep it on localhost; for phone access use e.g. `tailscale serve --bg 8787` (you run it once, see docs/setup.md).
 dashboard:
   enabled: true
   host: 127.0.0.1
   port: 8787
-  # public_url: https://my-machine.tailnet-name.ts.net  # optional: "Open full report" links on task cards
+  # public_url: https://my-machine.tailnet-name.ts.net  # the address the phone uses (needed to pair one)
   plan_usage_file: ~/.claude/plan-usage.json  # plan usage from scripts/statusline.py (see its docstring)
 
 # Web Push to phones that enabled notifications in the dashboard (in addition to Discord messages).
@@ -109,7 +111,7 @@ notifications:
 # Discord status board (no model calls): one auto-edited message + a daily chart in a text channel you create
 # (same server as the main channel), plus plan-usage alerts in the main channel. Needs Discord.
 discord_board:
-  enabled: true
+  enabled: false
   channel_name: dashboard     # create this channel; the bot retries every 10 min until it exists
   update_seconds: 60
   chart_time: "08:05"         # local; daily 14-day usage chart (also posted on first start if missing)
@@ -370,12 +372,12 @@ transit:
   home: "Example Street 1, 12345 Example City"   # address or stop name (resolved once, cached)
   provider: efa               # efa (VRR EFA, NRW incl. DB regional/long-distance trains) | hafas (transport.rest)
   efa_url: https://efa.vrr.de/standard
-  home_stop_id: null          # optional stop id of the provider (EFA e.g. de:05315:18235); overrides home
+  home_stop_id: null          # optional stop id of the provider (EFA e.g. de:99999:1234); overrides home
   products: []                # e.g. [suburban, regional, bus, tram, subway]; empty = all
   buffer_minutes: 10          # arrive this long before the appointment
   lead_minutes: 15            # remind this long before leave-by
 
-# Car travel times with live traffic via TomTom (key: TOMTOM_API_KEY in .env, free tier 2,500/day).
+# Car travel times with live traffic via TomTom (key: TOMTOM_API_KEY in .env); without a key an estimate, see below.
 # Jarvis tool drive_time; when transit is on, its briefing line and leave-by reminder get a compact
 # "🚗 Car: leave by HH:MM — 25 min (+4 min traffic), 18.2 km" line. Origin as for transit.
 driving:
@@ -427,14 +429,16 @@ location:
   fresh_minutes: 15           # a position counts as current this long ...
   fresh_accuracy_m: 200       # ... and only when at least this accurate
 
-# Connectivity watchdog (every check_minutes + at startup; macOS and Linux): Tailscale running and `tailscale serve`
-# exposing dashboard.port (starts the app / re-adds serve when needed; notes only on down/up transitions),
-# and a reminder when the phone's last location point is older than location_stale_hours (waking hours,
+# Connectivity watchdog (every check_minutes + at startup; macOS and Linux). Off here, because it acts on your
+# machine: with enabled: true it opens the Tailscale app on a Mac when it is not running, and tells you when the
+# dashboard is not reachable through `tailscale serve`; with manage_serve: true it also sets up `tailscale serve`
+# for dashboard.port by itself whenever that is missing. Notes come only on down/up transitions. It also sends
+# a reminder when the phone's last location point is older than location_stale_hours (waking hours,
 # at most once per location_repeat_hours). Doctor checks "Tailscale" / "Location fresh"; `/phone setup`.
 connectivity:
-  enabled: true
+  enabled: false
   tailscale_cli: /Applications/Tailscale.app/Contents/MacOS/Tailscale   # missing: `tailscale` from PATH (Linux)
-  manage_serve: true
+  manage_serve: false         # true: Jarvis runs `tailscale serve --bg <port>` itself when it is missing
   # serve_https_port: 443     # default 443; an instance on another dashboard port uses that port
   check_minutes: 10
   location_stale_hours: 6
@@ -448,15 +452,15 @@ connectivity:
 #   name: alice
 #   color: "#7c4dff"
 
-# Later phases:
+# Third-party features (docs/plugins.md):
 plugins: {}
 
 # Companion phone app: JSON API on the dashboard server under /api/v1 (docs/app-api.md); needs
 # dashboard.enabled and dashboard.public_url (Tailscale https). Pair a phone with `/app pair` (Discord, QR code)
 # or `uv run app-pair` (QR in the terminal); `/app devices`, `/app revoke <name>`.
 app:
-  enabled: false
-  user_id: ""                 # owner the app speaks as; empty = first channels.discord.allowed_users entry
+  enabled: true
+  user_id: ""                 # owner the app speaks as; empty = first channels.discord.allowed_users entry, else "owner"
   # app_update: {channel: every}   # every (default) | major | manual: which published apps the phone is offered
   session: separate           # separate (own conversation) | shared (the Discord main channel's conversation)
   rate_per_minute: 120        # per device
@@ -484,7 +488,7 @@ plugs:
   #                           #        password_env: "SHELLY_DESK_PASSWORD", critical: false}]
   #                           # password_env/user_env name ENV VARS (put the value in .env); critical: true
   #                           # (fridge...) = switching off needs an explicit confirm; light: true (lamp,
-  #                           # decoration) = counts as a light: "all lights on/off" and the "everyone left"
+  #                           # decoration) = counts as a light: "all lights on/off" and the "you left"
   #                           # automation switch it too (never a critical plug), GET /home extra_lights
   #                           # {name: "Christmas tree", host: "192.0.2.11", aliases: ["tree"], light: true}
   #                           # IR/RF blaster (no state feedback, optimistic on/off): provider: http_ir, host = the
@@ -563,9 +567,6 @@ messages:                     # messages between Jarvis instances; only active f
   #                           # also carries a user instance's system notices to the admin instance
   poll_seconds: 5
 
-# Night shift (docs/nightshift.md): while you sleep, headless Claude Code (subscription login) improves the repo
-# in a git worktree on a branch night/YYYY-MM-DD; the morning card offers Merge / Discard. Never pushes.
-# Enable it on ONE instance (yours). /night, /night off, /night status.
 security:                     # nightly local scan (no model): insecure files made by Jarvis / sub-agents; /security runs it now
   enabled: true
   time: "04:30"
@@ -579,7 +580,7 @@ feedback:                     # weekly review of thumbs-down replies (one model 
   day: sun                    # mon..sun
   time: "19:00"
 
-backup:                       # nightly local backup of all *.db (sqlite backup API) + small state files; /backup, /backup now
+backup:                       # nightly local backup: databases, memory, config, documents (docs/restore.md); /backup, /backup now
   enabled: true
   time: "03:00"
   # dir: "/path/to/backups"  # default ~/Jarvis/backups/<instance>/
@@ -608,6 +609,9 @@ power:                        # admin instance only; docs/monitoring.md
   low_percent: 30             # urgent notice, also in quiet hours (some systems suspend at 10 to 20 %)
   outage_notice_minutes: 15   # "I was offline from X to Y" after a longer gap; 0 = off
 
+# Night shift (docs/nightshift.md): while you sleep, headless Claude Code (subscription login) improves the repo
+# in a git worktree on a branch night/YYYY-MM-DD; the morning card offers Merge / Discard. Never pushes.
+# Enable it on ONE instance (yours). /night, /night off, /night status.
 nightshift:
   enabled: false
   start: "22:30"              # shift starts here (or earlier with /night or "good night")
@@ -773,7 +777,7 @@ autonomy:                     # what Jarvis does on its own (docs/plugins.md "Au
 kiosk:                        # the /kiosk page's host (docs/kiosk.md)
   display_control: false      # true: the page may set the host screen brightness (Linux + KDE Plasma, user session only)
   auto_pair_local: false      # true: a kiosk page on THIS machine (loopback, no proxy) re-pairs itself without a code; any local process can then get a kiosk token (kiosk scope only)
-  # wake_word:                # local "Hey Jarvis" (Linux, same machine as the kiosk; uv sync --extra wake; docs/kiosk.md)
+  # wake_word:                # local "Hey Jarvis" (Linux, same machine as the kiosk, else the screen agent; uv sync --extra wake; docs/kiosk.md)
   #   enabled: true             # then: uv run assistant kiosk wake-setup, restart. Audio never leaves the machine, nothing is recorded
   #   model: hey_jarvis         # pretrained name or a path to a custom .onnx model
   #   threshold: 0.5            # 0.1-0.99; raise it for fewer false wakes

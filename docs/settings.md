@@ -15,7 +15,7 @@ Jarvis can read and change the user's settings, or point to exactly where to cha
 |---|---|---|
 | change | done at once; reply "set X to Y; undo?" with a durable Undo button | spoken replies, auto-play, theme, accent, map style, quiet hours, digests, briefing times, journal prompt, weekly cards, fast-path intents |
 | ask | a Yes/No card first, the change runs on Yes | app language, Health Connect write, morning briefing on/off, feature toggles (admin) |
-| refer | never changed from chat; Jarvis posts where | permissions, pairing, accounts and logins, location sharing, background connection, admin settings (models, budget, sub-agents), another person's instance |
+| refer | never changed from chat; Jarvis posts where | permissions, pairing, accounts and logins, location, background connection, admin settings (models, budget, sub-agents), another person's instance |
 
 On a **user-role instance** the admin-only settings (feature toggles, permissions) are refer-only and name the admin.
 

@@ -32,15 +32,15 @@ def stop(sid, name, short, lat, lon, quality=1000):
     }
 
 
-HOME = stop("de:05315:18235", "Köln, Köln Hbf", "Köln Hbf", 51.2203, 6.7930)
+HOME = stop("de:99999:18235", "Beispielstadt, Beispielstadt Hbf", "Beispielstadt Hbf", 12.3203, 3.4930)
 ADDRESS = {
     "id": "streetID:1",
     "name": "Köln, Example Str 5",
-    "coord": [51.2260, 6.7784],
+    "coord": [12.3260, 3.4784],
     "type": "singlehouse",
     "matchQuality": 250,
 }
-NEAR_STOP = stop("de:05315:18234", "Köln, Neumarkt", "Neumarkt", 51.22, 6.78, 873)
+NEAR_STOP = stop("de:99999:18234", "Beispielstadt, Neumarkt", "Neumarkt", 12.32, 3.48, 873)
 
 
 def walk(o, d, dep, arr):
@@ -78,29 +78,35 @@ ICE = {
     "name": "ICE 1021 InterCityExpress",
     "number": "1021",
     "product": {"id": 0, "class": 16, "name": "Zug"},
-    "destination": {"name": "Köln Hbf"},
+    "destination": {"name": "Beispielstadt Hbf"},
     "properties": {"trainType": "ICE"},
 }
 J_BEST = {
     "legs": [
-        walk("Köln, Example Str 5", "Köln Hbf", (7, 40), (7, 46)),
-        ride("Köln Hbf", "Köln Hbf", (7, 47), (8, 20), RE1, est_dep=(7, 53), est_arr=(8, 26)),
+        walk("Köln, Example Str 5", "Beispielstadt Hbf", (7, 40), (7, 46)),
+        ride(
+            "Beispielstadt Hbf", "Beispielstadt Hbf", (7, 47), (8, 20), RE1, est_dep=(7, 53), est_arr=(8, 26)
+        ),
     ]
 }
-J_EARLY = {"legs": [ride("Köln Hbf", "Köln Hbf", (7, 10), (7, 34), ICE, status=())]}
-J_CANCELLED = {"legs": [ride("Köln Hbf", "Köln Hbf", (7, 50), (8, 15), ICE, ("MONITORED", "TRIP_CANCELLED"))]}
+J_EARLY = {"legs": [ride("Beispielstadt Hbf", "Beispielstadt Hbf", (7, 10), (7, 34), ICE, status=())]}
+J_CANCELLED = {
+    "legs": [
+        ride("Beispielstadt Hbf", "Beispielstadt Hbf", (7, 50), (8, 15), ICE, ("MONITORED", "TRIP_CANCELLED"))
+    ]
+}
 DM = {
     "stopEvents": [
         {
             "isRealtimeControlled": True,
             "realtimeStatus": ["MONITORED"],
-            "location": {"name": "Köln Hbf", "properties": {"platform": "17", "platformName": "17"}},
+            "location": {"name": "Beispielstadt Hbf", "properties": {"platform": "17", "platformName": "17"}},
             "departureTimePlanned": z(7, 3),
             "departureTimeEstimated": z(7, 8),
             "transportation": RE1,
         },
         {
-            "location": {"name": "Köln Hbf", "properties": {"platformName": "18"}},
+            "location": {"name": "Beispielstadt Hbf", "properties": {"platformName": "18"}},
             "departureTimePlanned": z(7, 1),
             "transportation": ICE,
         },
@@ -161,20 +167,25 @@ async def test_locations_prefers_address_and_shortens_stop_names():
     api = Efa()
     c = client(api)
     [home] = await c.locations("Home Stop")
-    assert (home.name, home.id, home.kind, home.lat) == ("Köln Hbf", "de:05315:18235", "stop", 51.2203)
+    assert (home.name, home.id, home.kind, home.lat) == (
+        "Beispielstadt Hbf",
+        "de:99999:18235",
+        "stop",
+        12.3203,
+    )
     [addr] = await c.locations("Example Str 5, Köln")  # house number -> address beats stop
-    assert addr.kind == "location" and addr.id is None and (addr.lat, addr.lon) == (51.2260, 6.7784)
+    assert addr.kind == "location" and addr.id is None and (addr.lat, addr.lon) == (12.3260, 3.4784)
     [st] = await c.locations("Hohe Str")
-    assert st.id == "de:05315:18234" and st.name == "Köln, Neumarkt"
+    assert st.id == "de:99999:18234" and st.name == "Beispielstadt, Neumarkt"
     assert await c.locations("nowhere") == []
     assert api.calls[0].url.params["coordOutputFormat"] == "WGS84[DD.ddddd]"
 
 
 async def test_nearby_uses_assigned_stops_by_distance():
     api = Efa()
-    near = await client(api).nearby(51.22, 6.79, 2)
-    assert [p.id for p in near] == ["de:05315:18235", "de:05315:18234"]
-    assert api.last("XML_STOPFINDER_REQUEST")["name_sf"] == "6.79000:51.22000:WGS84[DD.ddddd]"
+    near = await client(api).nearby(12.32, 3.49, 2)
+    assert [p.id for p in near] == ["de:99999:18235", "de:99999:18234"]
+    assert api.last("XML_STOPFINDER_REQUEST")["name_sf"] == "3.49000:12.32000:WGS84[DD.ddddd]"
 
 
 async def test_journeys_arrive_by_and_depart_at_params():
@@ -185,8 +196,8 @@ async def test_journeys_arrive_by_and_depart_at_params():
     js = await c.journeys(home, dest, arrival=datetime(2026, 12, 10, 9, 50, tzinfo=BERLIN), results=3)
     assert len(js) == 2
     q = api.last("XML_TRIP_REQUEST2")
-    assert (q["type_origin"], q["name_origin"]) == ("any", "de:05315:18235")
-    assert (q["type_destination"], q["name_destination"]) == ("coord", "6.77840:51.22600:WGS84[DD.ddddd]")
+    assert (q["type_origin"], q["name_origin"]) == ("any", "de:99999:18235")
+    assert (q["type_destination"], q["name_destination"]) == ("coord", "3.47840:12.32600:WGS84[DD.ddddd]")
     assert (q["itdDate"], q["itdTime"], q["itdTripDateTimeDepArr"]) == ("20261210", "0950", "arr")
     assert q["calcNumberOfTrips"] == "3" and q["useRealtime"] == "1"
     await c.journeys(home, dest, departure=datetime(2026, 12, 10, 7, 5, tzinfo=UTC))
@@ -196,10 +207,10 @@ async def test_journeys_arrive_by_and_depart_at_params():
 
 async def test_departures_sorted_with_delay_and_platform():
     api = Efa()
-    deps = await client(api).departures("de:05315:18235", 5)
+    deps = await client(api).departures("de:99999:18235", 5)
     assert [(d.line, d.platform, d.delay_min) for d in deps] == [("ICE 1021", "18", None), ("RE1", "17", 5)]
     assert deps[1].direction == "Aachen Hbf"
-    assert api.last("XML_DM_REQUEST")["name_dm"] == "de:05315:18235"
+    assert api.last("XML_DM_REQUEST")["name_dm"] == "de:99999:18235"
 
 
 async def test_products_filter_and_cache():

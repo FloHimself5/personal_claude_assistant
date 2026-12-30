@@ -10,7 +10,7 @@ Tell Jarvis an idea for Jarvis or the app ("idea: smart plugs for the lamps", "I
   are never touched; the developer session reads `ideas.md` later.
 - Switches: `ideas.enabled`, `fastpath.intents.ideas`.
 - Admin console Overview shows the count and latest three lines per instance, read-only: these are ideas you send to the admin.
-- API: `/api/v1/ideas` (see `docs/app-api.md`). The Android app has no Ideas tab yet.
+- API: `/api/v1/ideas` (see `docs/app-api.md`). In the Android app: Notes > Ideas.
 
 ## Shared file, authors and annoyances
 

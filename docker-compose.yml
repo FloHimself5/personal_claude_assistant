@@ -2,8 +2,8 @@
 #
 #   cp docker.env.example docker.env
 #   docker compose run --rm jarvis init     # creates ./jarvis-data/instances/main from the templates
-#   $EDITOR jarvis-data/instances/main/.env jarvis-data/instances/main/config.yaml
-#   docker compose run --rm jarvis login    # Claude subscription login (or set ANTHROPIC_API_KEY in .env)
+#   $EDITOR jarvis-data/instances/main/config.yaml     # dashboard.public_url for the phone
+#   docker compose run --rm jarvis login    # sign in to Claude (or set ANTHROPIC_API_KEY in docker.env)
 #   docker compose up -d
 #   docker compose run --rm jarvis pair     # QR code for the phone app
 services:

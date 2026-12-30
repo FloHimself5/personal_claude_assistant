@@ -132,6 +132,20 @@ async def test_route_follows_target_and_pairing(app):
     assert len(discord.sent) == 1
 
 
+async def test_app_only_routes_before_the_first_phone_is_paired(app):
+    """First start without Discord: reminders and routines must not need a restart after pairing."""
+    n, _ = make_notify("app", app, paired=False)
+    assert n.route() == (FANOUT, MAIN) and n.targets() == []
+    pair(app[1])
+    await n.send("hello")
+    assert [m["text"] for m in app_messages(app[0])] == ["hello"]
+
+
+def test_no_route_without_app_and_discord_chat():
+    settings = Settings(notify={"target": "app"})
+    assert _make_notify(settings, AppContext(settings=settings, channels={}), None).route() is None
+
+
 # --- briefing ---------------------------------------------------------------------------------
 
 

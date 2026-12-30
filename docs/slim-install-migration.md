@@ -1,5 +1,8 @@
 # Slim install: migrating an existing config
 
+**Status: prepared, not in use.** The slim install is not part of any release up to 0.8.17: the extras named below
+(`discord`, `mail`, `google`, `tts`, `push`, `all`) do not exist yet and nothing has to be done. The script is ready for it.
+
 The slim install turns many features off by default and moves optional libraries (discord, mail, google, tts,
 push) out of the core dependencies into extras. An existing `config.yaml` that relied on the old defaults
 would silently lose those features at the next restart. `scripts/slim_config_migrate.py` pins them first.

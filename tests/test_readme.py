@@ -6,6 +6,9 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+import yaml
+
 ROOT = Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("readme_refresh", ROOT / "scripts/readme_refresh.py")
 rr = importlib.util.module_from_spec(_spec)
@@ -19,7 +22,7 @@ def test_readme_matches_version() -> None:
     have = m.group(1) if m else None
     assert have == want, (
         f"Version bumped to {want}: refresh the README "
-        "(run scripts/readme_refresh.py and review the Architecture section)"
+        "(run scripts/readme_refresh.py and review what it does, the limits and the quick start)"
     )
 
 
@@ -43,6 +46,87 @@ def test_refresh_replaces_blocks_and_keeps_markers(tmp_path: Path, monkeypatch) 
     assert rr.project_version() in out
     assert "about 123 tests" in out
     assert rr.main(["--check", "--readme", str(readme)]) == 0
+
+
+def test_both_files_are_refreshed(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(rr, "ROOT", tmp_path)
+    monkeypatch.setattr(rr, "FEATURES_DOC", tmp_path / "features.md")
+    monkeypatch.setattr(rr, "stats_block", lambda root, n: "about 123 tests")
+    monkeypatch.setattr(rr, "project_version", lambda root: "0.8.4")
+    (tmp_path / "README.md").write_text("<!-- auto:stats -->\nold\n<!-- /auto:stats -->\n")
+    (tmp_path / "features.md").write_text("<!-- auto:features -->\nold\n<!-- /auto:features -->\n")
+    assert rr.main(["--check"]) == 1
+    assert rr.main([]) == 0
+    assert "about 123 tests" in (tmp_path / "README.md").read_text()
+    assert "| `nightshift` |" in (tmp_path / "features.md").read_text()
+    assert rr.main(["--check"]) == 0
+
+
+def test_feature_descriptions_are_whole_sentences() -> None:
+    assert (
+        rr._first_sentence("Rings the phone\nwhen asked. More text.\n\nDetails.")
+        == "Rings the phone when asked"
+    )
+    assert rr._first_sentence("Notes (`a | b`), see docs/x.md") == "Notes (`a / b`), see docs/x.md"
+
+
+def test_real_files_hold_their_markers() -> None:
+    assert all(m in (ROOT / "README.md").read_text(encoding="utf-8") for m in rr.STATS)
+    assert all(m in rr.FEATURES_DOC.read_text(encoding="utf-8") for m in rr.FEATURES)
+
+
+PAGES = [
+    ROOT / "README.md",
+    *(ROOT / f for f in ("CONTRIBUTING.md", "PLAN.md", "PRIVACY.md", "SECURITY.md", "THIRD_PARTY.md")),
+    ROOT / "android/README.md",
+    *sorted((ROOT / "docs").glob("**/*.md")),
+]
+IMAGES = ROOT / "docs/images"
+
+
+def _local_targets(text: str) -> set[str]:
+    found = re.findall(r"\]\(([^)\s]+)\)", text) + re.findall(r'(?:src|srcset)="([^"]+)"', text)
+    return {t.split("#")[0] for t in found if not re.match(r"https?:|#|mailto:", t)}
+
+
+def _missing(pictures: bool) -> list[str]:
+    out = []
+    for page in PAGES:
+        for t in _local_targets(page.read_text(encoding="utf-8")):
+            target = (page.parent / t).resolve()
+            if target.is_relative_to(IMAGES) == pictures and not target.exists():
+                out.append(f"{page.relative_to(ROOT)}: {t}")
+    return out
+
+
+def test_links_between_the_pages_work() -> None:
+    assert not _missing(pictures=False)
+
+
+@pytest.mark.skipif(not (IMAGES / "README.md").exists(), reason="the pictures are not there yet")
+def test_pictures_exist() -> None:
+    assert not _missing(pictures=True)
+
+
+def test_every_page_is_in_the_index() -> None:
+    index = (ROOT / "docs/README.md").read_text(encoding="utf-8")
+    assert not [
+        p.name for p in (ROOT / "docs").glob("*.md") if p.name != "README.md" and f"]({p.name})" not in index
+    ]
+
+
+def test_every_picture_has_an_alt_text() -> None:
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "![](" not in text
+    assert all(re.search(r'alt="[^"]{15,}"', tag) for tag in re.findall(r"<img [^>]*>", text))
+
+
+def test_the_template_starts_without_discord() -> None:
+    """The quick start copies the example files and starts: no token, and nothing set up on the machine."""
+    cfg = yaml.safe_load((ROOT / "config.example.yaml").read_text(encoding="utf-8"))
+    assert cfg["channels"]["discord"]["enabled"] is False
+    assert cfg["app"]["enabled"] is True and cfg["notify"]["target"] == "app"
+    assert cfg["connectivity"]["enabled"] is False and cfg["connectivity"]["manage_serve"] is False
 
 
 def _tests_root(tmp_path: Path) -> Path:

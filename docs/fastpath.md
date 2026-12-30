@@ -18,6 +18,10 @@ one ran since the start.
 | `timers` | "timer 10 minutes", "Stell einen Timer für 5 Minuten" | app chat + `device_actions` (phone timer); elsewhere a reminder |
 | `reminders` | "remind me in 20 minutes to call back", "Erinnere mich in 20 Minuten an den Ofen" | `reminders` (todos) |
 | `stock` | "where is the rice in stock?", "Haben wir noch Eier?" | `kitchen` |
+| `calendar` | "Dentist Tuesday 3 pm" (asks before saving) | a calendar, a channel with buttons |
+| `notes`, `lists`, `ideas` | "note: ...", "add socks to the packing list", "idea: ..." | the feature of that name |
+| `workouts` | "bench 3x8 @ 60" | `workouts` ([workouts.md](workouts.md)) |
+| `settings` | "turn off voice replies" | `usersettings` ([settings.md](settings.md)) |
 
 ## When it falls through to Claude
 
@@ -49,7 +53,7 @@ fastpath:
     shopping: true
     timers: true
     reminders: true
-    stock: true
+    stock: true        # also: calendar, notes, lists, ideas, workouts, settings
 ```
 
 An intent whose backend is off (no Hue, no kitchen, reminders disabled) is skipped automatically.

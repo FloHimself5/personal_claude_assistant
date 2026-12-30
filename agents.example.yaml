@@ -118,7 +118,7 @@ agents:
 
   # Debugging agent for this assistant's own repo (see docs/debugger.md; enable `debugger:` in
   # config.yaml). Started by the "Investigate" button on error notes or Jarvis' investigate tool.
-  # Runs unattended: everything outside these rules is denied. In mode `fix` the job runs in a git
+  # Runs unattended: everything outside these rules is denied.
   # Each job runs in a git worktree outside the repo (diagnose/deep: detached HEAD, fix: branch fix/<id>);
   # relative path rules apply to that worktree. The bundle is copied to .debug/bundle.md in it.
   debugger:
