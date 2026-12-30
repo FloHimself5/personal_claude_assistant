@@ -89,7 +89,7 @@ party:
 - **Name only LED decoration.** A lamp with a heating bulb, a TV, a computer or anything with a motor does not
   belong there. Critical plugs and `http_ir` devices are refused.
 - The relay is mechanical: one switch a second at most, 0.8 s of rest after each answer (a slow plug skips beats),
-  30 seconds in all, 6 parties an hour. These limits are in `party/service.py`, not in the config.
+  60 seconds in all, 6 parties an hour. These limits are in `party/service.py`, not in the config.
 - Hue lamps do not follow the beat. Each glides to a new strong colour per step, neighbours on different colours,
   brightness unchanged. If the bridge does not answer, the plugs party alone. Tune `step_seconds` and
   `transition_seconds` by eye.

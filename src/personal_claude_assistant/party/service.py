@@ -32,7 +32,7 @@ BEAT = 1.0
 """Seconds from one switch command to the next."""
 MIN_GAP = 0.8
 """Seconds of rest after the plug answered, however late that was."""
-MAX_SECONDS = 30.0
+MAX_SECONDS = 60.0
 """Longest party, extensions included."""
 MAX_PER_HOUR = 6
 

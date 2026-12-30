@@ -2183,14 +2183,14 @@ class PartyHueConfig(BaseModel):
 
 class PartyConfig(BaseModel):
     """`party`: "party party" (kiosk, app, any chat) makes the named plugs blink for a moment, then puts them
-    back (party/). The pace of the plugs, the 30 seconds and the parties per hour are limits in the code."""
+    back (party/). The pace of the plugs, the 60 seconds and the parties per hour are limits in the code."""
 
     enabled: bool = False
     # Only plugs named here blink. Never name one with a lamp that has a heating bulb (halogen, projector), a
     # TV, a computer or anything with a motor (fridge, fan, pump): switching these every second breaks them.
     # LED decoration such as a Christmas tree is fine.
     plugs: list[str] = Field(default_factory=list, max_length=4)
-    seconds: float = Field(15, ge=3, le=30)
+    seconds: float = Field(15, ge=3, le=60)
     phrases: list[str] = Field(default_factory=lambda: ["party party"], min_length=1, max_length=10)
     """What starts it; the whole message must be the phrase. "party" also matches as "Partei", "parti"..."""
     hue: PartyHueConfig = Field(default_factory=PartyHueConfig)
