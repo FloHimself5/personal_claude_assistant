@@ -2,6 +2,7 @@ import asyncio
 from datetime import date
 from pathlib import Path
 
+import yaml
 from fakes import FakeAgent, FakeChannel
 
 from personal_claude_assistant.channels.text import split_message
@@ -204,3 +205,13 @@ async def test_router_daily_reset_before_turn():
     await router.handle(msg("hi"))
     assert agent.summaries == ["fake:c1"]
     assert [m.text for m in ch.sent] == ["echo: hi"]
+
+
+def test_config_with_the_removed_mcp_servers_key_still_loads(tmp_path, monkeypatch):
+    monkeypatch.delenv("JARVIS_HOME", raising=False)
+    old = tmp_path / "config.yaml"
+    old.write_text("mcp_servers: {ext: {command: x}}\nreminders: {morning_time: '07:15'}\n")
+    settings = load_settings(old)
+    assert settings.reminders.morning_time == "07:15" and not hasattr(settings, "mcp_servers")
+    example = Path(__file__).parent.parent / "config.example.yaml"
+    assert "mcp_servers" not in yaml.safe_load(example.read_text(encoding="utf-8"))

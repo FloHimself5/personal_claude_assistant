@@ -450,7 +450,6 @@ connectivity:
 
 # Later phases:
 plugins: {}
-mcp_servers: {}
 
 # Companion phone app: JSON API on the dashboard server under /api/v1 (docs/app-api.md); needs
 # dashboard.enabled and dashboard.public_url (Tailscale https). Pair a phone with `/app pair` (Discord, QR code)

@@ -2270,7 +2270,6 @@ class Settings(BaseModel):
     notify: NotifyConfig = Field(default_factory=NotifyConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
     plugins: dict[str, dict[str, Any]] = Field(default_factory=dict)
-    mcp_servers: dict[str, dict[str, Any]] = Field(default_factory=dict)
     delegation: DelegationConfig = Field(default_factory=DelegationConfig)
     reminders: RemindersConfig = Field(default_factory=RemindersConfig)
     dashboard: DashboardConfig = Field(default_factory=DashboardConfig)
