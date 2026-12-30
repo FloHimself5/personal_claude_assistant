@@ -37,6 +37,7 @@ def test_private_ips_flagged_doc_ranges_ok():
 def test_home_paths():
     assert kinds("a.py", f"p = '{MAC_HOME}/someguy/Documents'") == ["home-path"]
     assert kinds("a.py", "p = '/home/bobby/x'") == ["home-path"]
+    assert kinds("a.py", "GET /home/rooms/{id}/picture") == []  # a route of the app API
     assert kinds("a.py", f"p = '{MAC_HOME}/<name>/x' '/home/user/x'") == []
     # Windows, as typed and as a string literal with doubled backslashes
     assert kinds("a.md", r"see C:\Users\someguy\Documents") == ["home-path"]

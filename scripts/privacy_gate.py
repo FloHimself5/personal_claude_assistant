@@ -73,6 +73,11 @@ class Finding:
         return f"{self.path}:{self.line}: [{self.kind}] {self.detail}"
 
 
+def _is_route(m: re.Match[str]) -> bool:
+    """`/home/rooms/<id>` is a route of the app API (docs/app-api.md), not somebody's home folder."""
+    return m.group(0) == "/home/rooms/"
+
+
 def _private_ip(ip: str) -> bool:
     parts = [int(x) for x in ip.split(".")]
     if max(parts) > 255:
@@ -150,7 +155,7 @@ def scan_text(
                 out.append(Finding(path, no, "private-ip", m.group(1)))
         for m in HOME_PATH.finditer(line):
             name = (m.group(1) or m.group(2)).lower()
-            if name not in OK_HOME_NAMES:
+            if name not in OK_HOME_NAMES and not _is_route(m):
                 out.append(Finding(path, no, "home-path", m.group(0)))
         if TOKENS.search(line):
             out.append(Finding(path, no, "token", "token-looking string"))

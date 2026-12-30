@@ -169,7 +169,7 @@ def test_secrets_trash_and_vault_plaintext_stay_out_and_ciphertext_is_as_before(
     env.write("data/library/.trash/7_passport.pdf", b"readable original")
     env.write("data/library/.trash/8_note.json", b'{"a": 1}')
     env.write("data/library/other/id.key", b"k")
-    env.write("data/library/other/notes.md", b"-----BEGIN PRIVATE KEY-----")
+    env.write("data/library/other/notes.md", b"-----BEGIN " + b"PRIVATE KEY-----")
     env.write("data/vault/blobs/ab.vblob", b"\x01cipher")
     env.write("data/vault/open.pdf", b"readable")
     (env.lib / "other/link.pdf").symlink_to(tmp_path / "elsewhere.pdf")

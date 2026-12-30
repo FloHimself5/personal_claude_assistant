@@ -136,7 +136,7 @@ async def test_leave_automation_turns_flagged_plugs_off_rooms_untouched(rig):
     make_auto()
     try:
         set_on(rig.bridge, "l1")
-        assert await lights(rig.home, partner="away").left() == "done"
+        assert await lights(rig.home, unknown_is_away=True).left() == "done"
         assert rig.tree.on is False and rig.fridge.on is True
         rig.tree.on = True  # with leave_rooms the plugs stay untouched
         set_on(rig.bridge, "l1")
