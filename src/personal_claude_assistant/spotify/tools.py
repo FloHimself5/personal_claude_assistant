@@ -52,10 +52,9 @@ async def guarded(fn: Callable[[], Awaitable[str]]) -> dict[str, Any]:
 def create_music_server(svc: SpotifyService) -> tuple[McpSdkServerConfig, list[str]]:
     @tool(
         "music_play",
-        'Play music on Spotify. query: a song, artist, album or playlist name ("my focus playlist" tries the user\'s '
-        "own playlists first) or a Spotify link; empty = resume. kind: auto|track|album|artist|playlist. "
-        'device: device name (default: configured/active device; "phone" = the user\'s phone, woken by '
-        "opening Spotify).",
+        "Play music on Spotify. query: song, artist, album, playlist (the user's own first) or Spotify link; "
+        "empty = resume. kind: auto|track|album|artist|playlist. device: name (default: the active one; "
+        '"phone" = the user\'s phone, opens Spotify there).',
         {
             "type": "object",
             "properties": {

@@ -228,10 +228,9 @@ def create_task_tools(
 
     @tool(
         "task_status",
-        "Live state of active tasks (or one): activity, recent steps, and for waiting tasks what they "
-        "wait for and where the prompt was posted. Call this first when a task seems stuck, then act "
-        "instead of only reporting: task_repost_prompt when it waits on a prompt the user can't see, "
-        "task_retry (right mode/goal) when it failed or stalled, cancel_task when it's pointless.",
+        "Live state of active tasks (or one): steps, what a waiting task waits for and where its prompt is. "
+        "Task stuck? Call this first, then act, don't just report: task_repost_prompt (prompt not seen), "
+        "task_retry (failed or stalled; right mode/goal), cancel_task (pointless).",
         {"type": "object", "properties": {"id": {"type": "string"}}},
     )
     async def task_status(args: dict[str, Any]) -> dict[str, Any]:

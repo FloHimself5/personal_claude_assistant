@@ -122,16 +122,14 @@ def library_tools(store: LibraryStore, inbox: Path, choose: Choose | None = None
 
     @tool(
         "file_find",
-        "Look up library files. With id: details of one file (path, size, summary). With query: search "
-        "(title, tags, summary, filename), best matches first. With neither: the newest files (limit, "
-        "default 20), plus category counts when no category is given. category narrows search and list; "
-        '"vault" shows vault names only. Library ids can be passed to create_agent as files. For "my '
-        'files" as a whole, mention /files and the dashboard Files page.',
+        "Find library files. query: search title, tags, summary, filename; id: one file's details (path, "
+        'size, summary); neither: the newest files. category narrows ("vault" = names only). Ids can go to '
+        'create_agent as files. For "my files" as a whole, mention /files and the dashboard Files page.',
         {
             "type": "object",
             "properties": {
                 "id": file_id,
-                "query": {"type": "string", "description": "search text; omit to list the newest files"},
+                "query": {"type": "string", "description": "search text"},
                 "category": {"type": "string"},
                 "limit": {"type": "integer", "description": "list mode only (default 20)"},
             },

@@ -66,10 +66,9 @@ def messages_tools(svc: MessageService) -> list[SdkMcpTool[Any]]:
         return _text(svc.recent_text(max(1, min(limit, RECENT_MAX))))
 
     send_desc = (
-        f"Send a message to another person's Jarvis (members: {svc.others_text()}); it shows up there as "
-        "a card. `to`: their name or instance name; `at`: ISO local time (e.g. 2026-01-31T18:00, or "
-        "HH:MM) for timed delivery, omit = now; `reply_to`: id of the received message being answered "
-        "(then `to` may be omitted)."
+        f"Send a message to another person's Jarvis, shown there as a card. to: name or instance "
+        f"({svc.others_text()}); at: send later, ISO local time or HH:MM; reply_to: id of the message "
+        "being answered (then `to` may be omitted)."
     )
     return [
         tool(

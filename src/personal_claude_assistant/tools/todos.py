@@ -139,11 +139,9 @@ def update_todo(store: TodoStore, args: dict[str, Any]) -> str:
 def create_todo_server(store: TodoStore) -> tuple[McpSdkServerConfig, list[str]]:
     @tool(
         "add_todo",
-        "Add a todo for something the user has to do. Resolve relative dates using the message timestamp, or "
-        'set quick=true to let the text carry them ("buy milk tomorrow 18:00 !high every week #errands"). '
-        "Never add system errors (use investigate), ideas or wishes (use idea_add), test steps or facts to "
-        "remember (use remember): those are refused. An open todo with the same text is reused, not "
-        'duplicated. "someday" or "next week" in the text is understood.',
+        "Add a todo the user has to do (not errors, ideas, test steps or facts: refused). Resolve relative "
+        'dates from the message timestamp, or quick=true: "buy milk tomorrow 18:00 !high every week '
+        '#errands". "someday"/"next week" in the text work; an open todo with the same text is reused.',
         {
             "type": "object",
             "properties": {
