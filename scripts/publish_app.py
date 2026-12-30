@@ -96,7 +96,7 @@ def _build_tools(env: dict[str, str]) -> Path:
 
 def _tool(cmd: list[str], env: dict[str, str]) -> str:
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=120)
+        r = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", env=env, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Refused(f"{Path(cmd[0]).name} did not run: {e}") from e
     if r.returncode != 0:
@@ -148,7 +148,9 @@ def ssh(host: str, script: str, args: Sequence[str], stdin: Path | None = None) 
     remote = " ".join(["sh", "-c", shlex.quote(script), "publish", *map(shlex.quote, args)])
     try:
         with (stdin or Path(os.devnull)).open("rb") as f:
-            r = subprocess.run([*SSH, host, remote], stdin=f, capture_output=True, text=True)
+            r = subprocess.run(
+                [*SSH, host, remote], stdin=f, capture_output=True, encoding="utf-8", errors="replace"
+            )
     except OSError as e:
         raise Failed(f"ssh did not run: {e}") from e
     if r.returncode != 0:

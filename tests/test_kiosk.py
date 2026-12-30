@@ -90,6 +90,8 @@ async def test_kiosk_denied_on_every_route_not_on_the_allow_list(parts, clock, t
                 continue
             if route.path in (f"{PREFIX}/pair", f"{PREFIX}/kiosk/pair/local", f"{PREFIX}/files/{{file_id}}"):
                 continue  # pairing (also test_kiosk_local_pair.py) and signed file URLs: own checks
+            if route.path in APP_DOWNLOAD:
+                continue  # for a phone without the app, so without a token: checked below
             template = route.path[len(PREFIX) :]
             for method in route.methods - {"HEAD", "OPTIONS"}:
                 url = PREFIX + fill(template) + ("?stream=0" if template == "/events" else "")
@@ -105,6 +107,26 @@ async def test_kiosk_denied_on_every_route_not_on_the_allow_list(parts, clock, t
                 ro = await client.request(method, url, headers=owner_auth, json={})
                 assert not (ro.status_code == 403 and "kiosk" in ro.text), (method, template)
     assert checked > 40 and denied > 30
+
+
+APP_DOWNLOAD = tuple(f"{PREFIX}/app/get{p}" for p in ("", "/link", "/apk"))
+
+
+async def test_a_kiosk_gets_no_more_from_the_app_download_than_a_stranger(parts, clock, tmp_path):
+    ch, devices = parts
+    kiosk_auth, _, _ = pair(devices, "Deck", ROLE_KIOSK)
+    _, client = make_app(ch, devices, clock, tmp_path)
+    async with client:
+        for auth in (kiosk_auth, {}):
+            page = await client.get(APP_DOWNLOAD[0], headers=auth)
+            assert page.status_code == 200 and "owner data" not in page.text
+            assert (
+                await client.post(APP_DOWNLOAD[1], headers=auth, json={"code": "WRONG234"})
+            ).status_code >= 400
+            assert (await client.get(APP_DOWNLOAD[2], headers=auth)).status_code >= 400
+            unsigned = await client.get(APP_DOWNLOAD[2], headers=auth, params={"exp": 9999999999, "sig": "x"})
+            assert unsigned.status_code >= 400
+        assert (await client.post(f"{PREFIX}/app/download-code", headers=kiosk_auth)).status_code == 403
 
 
 async def test_allow_list_entries_are_registered_routes(parts, clock, tmp_path):
