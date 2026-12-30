@@ -250,7 +250,7 @@ the lists, reminders and pages remain. How access, secrets and helper agents are
 
 <!-- readme-for: 0.8 -->
 <!-- auto:stats -->
-Version **0.8.17** (Android app 0.8.17) · 55 pluggable built-in features · about 187 MCP tools · about 4201 tests
+Version **0.8.20** (Android app 0.8.20) · 57 pluggable built-in features · about 188 MCP tools · about 4362 tests
 <!-- /auto:stats -->
 
 ## License

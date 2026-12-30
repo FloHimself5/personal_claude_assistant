@@ -145,6 +145,8 @@ This table is written by `scripts/readme_refresh.py` from the first line of each
 | `lidl` | The lidl feature: nightly Lidl Plus receipt sync, `/lidl`, the in-app login (`/api/v1/connections/lidl/*`) and a `lidl` entry in GET /connections |
 | `regression` | Weekly tool-choice regression (Sunday night, admin instance only); `/regression` runs it now |
 | `admin_console` | AdminConsoleFeature: the Mac admin app's server side, built only on the admin instance |
+| `party` | The party feature: "party party" on the kiosk, in the app or any chat (docs/fastpath.md) |
+| `smarthome_glide` | The light mode "Colour glide": phrases, tool `light_glide`, its loop (smarthome/glide.py) |
 | `fastpath` | The fastpath feature: an intercept in front of the agent for lights, shopping list, timers, reminders and stock lookups (German + English templates); `/fast` lists the phrases |
 | `memo` | The memo feature: a long voice message (or one starting with "memo"/"Notiz", or `/memo <text>`) is split into todos, shopping items, appointments, reminders and notes and confirmed on one card |
 | `learned` | The learned feature: weekly "What Jarvis learned" card, `/learned`, the `learned_review` chat tool |
