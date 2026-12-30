@@ -73,8 +73,10 @@ def route_card() -> Any:
     from .core.interfaces import Card, CardButton
 
     # an invented drive in the empty South Pacific: a map that loads by accident shows no real place
-    pts = [(-48.9000, -123.4000), (-48.8960, -123.3860), (-48.8905, -123.3800), (-48.8840, -123.3600),
-           (-48.8790, -123.3350), (-48.8750, -123.3080), (-48.8690, -123.2900), (-48.8620, -123.2780)]  # fmt: skip
+    pts = [
+        (-48.9000, -123.4000), (-48.8960, -123.3860), (-48.8905, -123.3800), (-48.8840, -123.3600),
+        (-48.8790, -123.3350), (-48.8750, -123.3080), (-48.8690, -123.2900), (-48.8620, -123.2780),
+    ]  # fmt: skip
     data = {
         "origin": "Home",
         "destination": "Studio Larkspur",

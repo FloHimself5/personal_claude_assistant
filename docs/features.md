@@ -58,6 +58,10 @@ Invented demo data, like all pictures in this repository.
 
 ## The Android app
 
+| Start page with tiles | Home with a picture of the room | An update from your server |
+|:---:|:---:|:---:|
+| <img src="images/app-front.webp" width="250" alt="Start page of the app: the orb, one sentence about when to leave, and tiles for the day, kitchen, home, training, money and lists"> | <img src="images/app-home.webp" width="250" alt="Home page with a picture of the living room whose lamps can be tapped, and switches below"> | <picture><source media="(prefers-reduced-motion: reduce)" srcset="images/app-update-still.webp"><img src="images/app-update.webp" width="250" alt="Video: the app offers a new version, one tap on Update installs it"></picture> |
+
 | Feature | What it does |
 |---|---|
 | Two start pages | The chat with a bottom bar (default), or a front page with tiles like the kiosk |
@@ -71,6 +75,14 @@ Invented demo data, like all pictures in this repository.
 More: [android/README.md](../android/README.md).
 
 ## The kiosk
+
+| Hold the orb and ask | Lamps in a picture of the room |
+|:---:|:---:|
+| <picture><source media="(prefers-reduced-motion: reduce)" srcset="images/kiosk-talk-still.webp"><img src="images/kiosk-talk.webp" width="400" alt="Video of the kiosk: a finger holds the orb, the spoken question appears as text, then the answer"></picture> | <img src="images/kiosk-lights.webp" width="400" alt="The kiosk's lights panel: a drawn living room in the evening, every lamp in it lit, one button per lamp"> |
+
+| A large screen, 1280x800 | A 7 inch screen, 800x480 |
+|:---:|:---:|
+| <img src="images/kiosk.webp" width="400" alt="The kiosk: a clock and the orb, beside them tiles for the next train, to-dos, weather, shopping, lights, plugs and a timer"> | <img src="images/kiosk-small.webp" width="400" alt="The same kiosk on a 7 inch screen, with larger type and fewer words"> |
 
 | Feature | What it does |
 |---|---|
@@ -91,6 +103,8 @@ More: [kiosk.md](kiosk.md).
 | Agents on request | Short-lived helpers with fixed limits; tasks on a schedule |
 
 ## Looking after the server
+
+<img src="images/admin.webp" alt="Admin console: two people, what each one's Jarvis is doing, today's cost, errors and jobs">
 
 | Feature | What it does |
 |---|---|

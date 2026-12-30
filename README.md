@@ -5,7 +5,7 @@ wall display or Discord; it uses Claude to understand and answer, and keeps your
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/hero-light.webp">
-  <img src="docs/images/hero.webp" alt="A kitchen display with an orb and tiles for to-dos, weather, shopping and lights, next to two phones with the My day page and a chat answer">
+  <img src="docs/images/hero.webp" alt="A wall display with an orb and a picture of the living room whose lamps are lit, next to two phones: the app's start page and the same tiles as a home screen widget">
 </picture>
 
 <sub>Every picture on this page shows an invented household (Alex and Sam), never real data.</sub>
@@ -38,7 +38,7 @@ do not allow, such as sending a mail, the request waits for you in the inbox.
 
 | My day | Inbox with a request | Home |
 |:---:|:---:|:---:|
-| <img src="docs/images/app-today.webp" width="250" alt="My day: when to leave, weather, appointments, to-dos and what waits for a decision"> | <img src="docs/images/app-inbox.webp" width="250" alt="Inbox: a helper agent asks to send an email, with Allow and Deny buttons"> | <img src="docs/images/app-home.webp" width="250" alt="Home page with a picture of the living room whose lamps can be tapped, and switches below"> |
+| <img src="docs/images/app-today.webp" width="250" alt="My day: when to leave, weather, appointments, to-dos and what waits for a decision"> | <img src="docs/images/app-inbox.webp" width="250" alt="Inbox: a helper agent asks to send an email, with Allow and Deny buttons"> | <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/app-lamp-still.webp"><img src="docs/images/app-lamp.webp" width="250" alt="Video: tapping the lamps in the picture of the living room switches them off and on"></picture> |
 
 ### Helps run the household
 

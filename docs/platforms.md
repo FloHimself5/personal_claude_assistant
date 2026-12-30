@@ -60,7 +60,7 @@ without it; everything else only matters for the named feature.
 | 3 | git | clone/update, debugger worktrees, boot rollback, debug bundle revision | all | apt / winget `Git.Git` | yes (debugger: required; otherwise for updates) |
 | 4 | Claude Code CLI | the Agent SDK drives it | all | bundled in the `claude-agent-sdk` wheel (per-OS binary); a `claude` on PATH is the fallback | yes |
 | 5 | Claude login or API key | model access | all | see "Claude login" below | yes |
-| 6 | ffmpeg | mlx-whisper audio decoding; Opus encoding of spoken replies (WAV without it); demo GIF | all | apt `ffmpeg` / winget `Gyan.FFmpeg` | optional (required for voice memos on Apple Silicon) |
+| 6 | ffmpeg | mlx-whisper audio decoding; Opus encoding of spoken replies (WAV without it); README videos | all | apt `ffmpeg` / winget `Gyan.FFmpeg` | optional (required for voice memos on Apple Silicon) |
 | 7 | mlx-whisper | speech-to-text | Apple Silicon only | faster-whisper (`--extra voice`) | optional |
 | 8 | faster-whisper (CTranslate2, PyAV) | speech-to-text off Apple Silicon; decodes audio itself | all | — | optional |
 | 9 | Whisper model download | first voice memo downloads the model from Hugging Face (`~/.cache/huggingface`) | all | — | optional |
@@ -93,12 +93,11 @@ without it; everything else only matters for the named feature.
 |---|---|---|---|---|
 | 28 | Android SDK (platform 37) + JDK 17 | build `android/` (`./gradlew assembleDebug`) | all | Android Studio, or cmdline-tools + any JDK 17 |
 | 29 | `adb`, Android emulator | install the app, screenshot runs | all | part of the Android SDK |
-| 30 | Maestro | UI flows in `scripts/screenshots/` | macOS, Linux (Windows via WSL) | install script from maestro.dev |
-| 31 | gifski, oxipng, pngquant, ImageMagick | demo GIF and PNG optimisation (skipped when missing) | all | apt / cargo / winget |
-| 32 | Playwright + Chromium | dashboard screenshots (`uv run --with playwright …`) | all | same command |
-| 33 | numpy, Pillow (via `uv run --with`) | `scripts/make_icons.py` (the `.icns` step needs `iconutil`, macOS) | all except `.icns` | same command |
-| 34 | pytest, pytest-asyncio, ruff | tests and lint (`dev` group, installed by `uv sync`) | all | — |
-| 35 | Docker | optional deployment path | all | Docker Desktop / Engine |
+| 30 | ffmpeg, `img2webp` | the README videos (`scripts/screenshots/make_media.py`) | all | apt `ffmpeg webp` / libwebp tools from Google |
+| 31 | Playwright + Google Chrome | README pictures of the kiosk and the web pages, the demo's room picture (`uv run --with playwright …`) | all | same command |
+| 32 | numpy, Pillow (via `uv run --with`) | `scripts/make_icons.py` (the `.icns` step needs `iconutil`, macOS) | all except `.icns` | same command |
+| 33 | pytest, pytest-asyncio, ruff | tests and lint (`dev` group, installed by `uv sync`) | all | — |
+| 34 | Docker | optional deployment path | all | Docker Desktop / Engine |
 
 ### Python extras
 

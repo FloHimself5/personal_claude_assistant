@@ -13,7 +13,7 @@ app steps. Look at every picture before you commit it. What it needs is in the h
 A video is an animated WebP that plays by itself; `<name>-still.webp` is its last frame, for readers who prefer no motion:
 
 ```html
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/ask-still.webp"><img src="docs/images/ask.webp" alt="..."></picture>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="ask-still.webp"><img src="ask.webp" alt="..."></picture>
 ```
 
 ## Whole page

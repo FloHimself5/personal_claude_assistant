@@ -4,7 +4,7 @@
 # --- required --------------------------------------------------------------------------------
 brew "uv"                 # Python + virtualenv + lock file
 brew "git"                # clone/update, debugger worktrees, boot rollback
-brew "ffmpeg"             # voice memos (mlx-whisper decodes with it), Opus spoken replies, demo GIF
+brew "ffmpeg"             # voice memos (mlx-whisper decodes with it), Opus spoken replies, README videos
 
 # --- optional features -----------------------------------------------------------------------
 brew "node"               # only for sub-agents whose MCP servers start with npx/node
@@ -14,10 +14,6 @@ cask "tailscale"          # private HTTPS address for the phone app/dashboard (t
 
 # --- development: Android app, screenshots, icons ---------------------------------------------
 cask "android-studio"     # Android SDK (platform 37) + JDK 17 (bundled JBR) for android/
-tap "mobile-dev-inc/tap"
-brew "mobile-dev-inc/tap/maestro"   # UI flows for scripts/screenshots
-brew "gifski"             # demo GIF
-brew "oxipng"             # PNG optimisation
-brew "pngquant"           # PNG optimisation (large files)
-brew "imagemagick"        # ad-hoc image work on screenshots
+brew "webp"               # img2webp: README videos (scripts/screenshots/make_media.py)
+cask "google-chrome"      # README pictures of the kiosk and the web pages
 brew "gh"                 # GitHub CLI (releases, PRs)
