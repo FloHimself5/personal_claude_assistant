@@ -21,7 +21,7 @@ from personal_claude_assistant.plugs.feature import everyone_away
 from personal_claude_assistant.us.feature import UsFeature
 from personal_claude_assistant.us.store import UsStore
 
-MARKS = ("BOBSTATE", "BOBSTREET", "4321", "51.98765", "2031-02-03")
+MARKS = ("BOBSTATE", "BOBSTREET", "9876543210123", "51.98765", "2031-02-03")
 """Planted for Bob: state word, address, ETA, coordinate, time. None may show up at Alice's."""
 
 
@@ -35,7 +35,7 @@ def plant_presence(db_path) -> None:
     )
     con.execute(
         "INSERT OR REPLACE INTO presence VALUES "
-        "('bob', 'both', 'BOBSTATE', 4321, '2031-02-03T10:00:00+00:00', NULL)"
+        "('bob', 'both', 'BOBSTATE', 9876543210123, '2031-02-03T10:00:00+00:00', NULL)"
     )
     con.commit()
     con.close()
@@ -88,7 +88,7 @@ async def test_no_route_tool_or_command_tells_where_the_partner_is(home, monkeyp
         paths = sorted(p for m, p in http_routes(app.dash_server.config.app) if m == "GET")
         read = 0
         for path in paths:
-            if path.endswith(("/events", "/stream")):  # endless
+            if path.endswith(("/events", "/stream", "/apk")):  # endless, or the app file
                 continue
             r = await c.get(re.sub(r"\{[^}]+\}", "bob", path), headers=auth)
             read += r.status_code == 200
@@ -108,6 +108,11 @@ async def test_no_route_tool_or_command_tells_where_the_partner_is(home, monkeyp
                 for args in ({}, {"action": "list"}):
                     out = await call(None, CallToolRequestParams(name=tool.name, arguments=args))
                     assert not [m for m in MARKS if m in repr(out)], tool.name
+        # a shared display: anybody in the room may ask, so departures and journeys start at home
+        app.transit.here = lambda: (51.5, 6.5)
+        kiosk = app.agent._options(None, "p", None, session_key="app:kiosk:7").mcp_servers["transit"]
+        own = app.agent._options(None, "p", None, session_key="app:owner1").mcp_servers["transit"]
+        assert kiosk is app.agent.kiosk_servers["transit"] and own is not kiosk
         msg = SimpleNamespace(
             channel="app", chat_id="owner1", user_id="owner1", text="", session_key="app:owner1"
         )

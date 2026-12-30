@@ -151,6 +151,10 @@ def _agent(app: App) -> None:
         budget=app.budget,
         tool_watch=ToolWatch(settings.data_dir / "state.db"),
     )
+    if app.transit is not None:
+        from ..transit.tools import create_kiosk_transit_server
+
+        app.agent.kiosk_servers["transit"] = create_kiosk_transit_server(app.transit)
     from ..core.driving import DrivingState
 
     app.agent.driving = DrivingState(settings.data_dir / "driving.json")

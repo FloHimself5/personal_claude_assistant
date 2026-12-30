@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import copy
 from typing import Any
 
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
@@ -69,3 +70,11 @@ def create_transit_server(svc: TransitService) -> tuple[McpSdkServerConfig, list
 
     server = create_sdk_mcp_server(name="transit", tools=[departures, journey, leave_by])
     return server, list(NAMES)
+
+
+def create_kiosk_transit_server(svc: TransitService) -> McpSdkServerConfig:
+    """The same tools for a shared display: always from home. Starting at the person's current position would
+    tell anybody in the room where that person is."""
+    at_home = copy(svc)
+    at_home.here = None
+    return create_transit_server(at_home)[0]

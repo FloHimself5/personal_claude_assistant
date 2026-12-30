@@ -192,6 +192,8 @@ class MasterAgent:
         self.prompt_fragments = prompt_fragments or []
         self._summary_retry_at: dict[str, datetime] = {}
         self.turn_servers = turn_servers  # session_key -> (extra MCP servers, allowed tool names)
+        self.kiosk_servers: dict[str, Any] = {}
+        """MCP servers that replace the normal one of the same name on a shared display (same tool names)."""
         cfg.workspace.mkdir(parents=True, exist_ok=True)
         self._memory_server, self._memory_tools = create_memory_server(cfg.workspace, memory_tools)
         self._servers: dict = {"memory": self._memory_server}
@@ -334,7 +336,7 @@ class MasterAgent:
             extra, extra_tools = self.turn_servers(session_key)
             servers, tools = {**servers, **extra}, tools + extra_tools
         if kiosk and not summary:
-            servers, tools = filter_kiosk_tools(servers, tools)  # deny by default
+            servers, tools = filter_kiosk_tools({**servers, **self.kiosk_servers}, tools)  # deny by default
         if self.cfg.tool_search != "off" and not kiosk:
             # also on summary calls (nothing allowed there): a resumed history may hold tool references
             builtin = [*builtin, TOOL_SEARCH] if TOOL_SEARCH not in builtin else builtin

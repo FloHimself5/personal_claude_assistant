@@ -357,3 +357,21 @@ def test_setup_creates_credentials_once(tmp_path):
     assert "https://host.example.ts.net/owntracks" in text and "Always" in text and "Significant" in text
     assert "WARNING" in instructions("http://x", user, pw, True)
     assert json.dumps(text)  # plain text, printable
+
+
+async def test_a_shared_display_never_starts_at_the_persons_position(svc, tmp_path):
+    from mcp.types import CallToolRequestParams
+
+    from personal_claude_assistant.transit.tools import create_kiosk_transit_server
+
+    api = FakeTransit()
+    cfg = TransitConfig(enabled=True, home="Home Street 1")
+    tr = TransitService(cfg, api, KvStore(tmp_path / "t.db"), here=svc.away_position)
+    await svc.ingest(parse(loc(*AWAY, acc=30)))
+    call = create_kiosk_transit_server(tr)["instance"].get_request_handler("tools/call").handler
+    await call(None, CallToolRequestParams(name="journey", arguments={"to": "Center"}))
+    assert api.origins[-1].name == "Home Street 1"
+    await call(None, CallToolRequestParams(name="departures", arguments={}))
+    assert AWAY not in api.nearby_calls
+    await tr.journey_text("Center")  # one's own directions still start where one is
+    assert (api.origins[-1].lat, api.origins[-1].lon) == AWAY
