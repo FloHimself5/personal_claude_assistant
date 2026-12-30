@@ -69,6 +69,7 @@ BUILTIN: list[str] = [
     "interests.feature:InterestsFeature",  # interests: sources, local score, the brief's "For you"
     "devbridge.feature:DevbridgeFeature",  # dev inbox Jarvis <-> dev session (admin only)
     "todos.feature:TodosUpkeepFeature",  # archives done todos after 7 days, expires stale automation todos
+    "findphone.kiosk_feature:KioskRingFeature",  # the household's display makes a phone ring (share ring)
     "todos.wall_feature:WallTodosFeature",  # everybody's due to-dos on the household's display (share wall)
     "ideas.feature:IdeasFeature",  # ideas inbox: <workspace>/ideas.md per instance
     "update_canary.feature:UpdateCanaryFeature",  # weekly dependency update test, Apply/Skip card (admin)

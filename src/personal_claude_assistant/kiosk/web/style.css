@@ -304,6 +304,25 @@ body.night #tiles.editing .tile:not(.lift) { animation: none; outline: 3px dashe
 @keyframes wxsettle { from { transform: translateX(var(--bx, 0px)); } 55% { transform: translateX(calc(var(--bx, 0px) * -.18)); } to { transform: none; } }
 
 /* guest Wi-Fi (Settings): the QR big on its white quiet zone, the network name, the password on request */
+/* find a phone: whose, then how the call stands (phones.js) */
+#phones { position: fixed; inset: 0; z-index: 45; background: #000c; display: flex; align-items: center; justify-content: center; }
+#phones .leave-box { width: min(760px, 88vw); gap: 28px; max-width: none; }
+#phones-body { width: 100%; }
+#phones-body p { margin: 0; }
+.ph-people { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; max-height: 56vh; overflow-y: auto; }
+.ph-one { display: flex; align-items: center; gap: 18px; min-height: 120px; padding: 16px 24px; border-radius: 20px; font-size: 30px; text-align: left; }
+.ph-one span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ph-one small { margin-left: auto; color: var(--on); font-size: 20px; }
+#phones .who { width: 64px; height: 64px; margin: 0; font-size: 28px; }
+.ph-state { display: flex; align-items: center; justify-content: center; gap: 24px; min-height: 104px; }
+.ph-head { font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: -.02em; }
+.ph-note { color: var(--m); font-size: 24px; line-height: 32px; min-height: 32px; }
+.ph-note:empty { display: none; }
+.ph-state.ringing .ph-head { color: var(--on); }
+.ph-state.asked .ph-head { animation: pulse 1.2s ease-in-out infinite; }
+#phones-btns { width: 100%; justify-content: center; gap: 16px; }
+#phones-btns button { flex: 0 1 240px; min-width: 0; padding: 8px 12px; font-size: 26px; white-space: nowrap; }
+.leave-btns .ph-stop { background: var(--on); color: var(--ont); }
 #wifi { position: fixed; inset: 0; z-index: 45; background: #000d; display: flex; align-items: center; justify-content: center; }
 #wifi .wifi-box { flex-direction: row; align-items: center; gap: 36px; max-width: 94vw; padding: 28px 36px; }
 .wifi-qr { flex: none; width: min(64vh, 500px); height: min(64vh, 500px); border-radius: 18px; overflow: hidden; background: #fff; }
@@ -717,6 +736,13 @@ body.night #kb:not(.up) { opacity: 0; }
   #leave-msg:empty { display: none; }
   .leave-btns { gap: 16px; }
   .leave-btns button { min-width: 180px; min-height: 72px; font-size: 24px; }
+  #phones .leave-box { gap: 18px; }
+  .ph-one { min-height: 88px; padding: 10px 18px; gap: 14px; font-size: 24px; }
+  #phones .who { width: 52px; height: 52px; font-size: 23px; }
+  .ph-state { min-height: 84px; gap: 18px; }
+  .ph-head { font-size: 32px; line-height: 40px; }
+  #phones-btns button { flex-basis: 210px; font-size: 22px; }
+  .ph-note { font-size: 20px; line-height: 28px; min-height: 28px; }
   #screen .seg { min-width: 92px; min-height: 64px; font-size: 22px; }
   #wifi .wifi-box { gap: 24px; padding: 20px 24px; }
   .wifi-side { gap: 10px; }

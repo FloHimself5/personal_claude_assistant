@@ -23,7 +23,7 @@ import yaml
 
 from ..util.db import read_only_uri
 
-SHARES = ("kitchen", "home", "wall")
+SHARES = ("kitchen", "home", "wall", "ring")
 """The only share points a household instance can belong to."""
 
 KEEP: dict[str, tuple[str, ...] | None] = {
@@ -64,6 +64,7 @@ FEATURES = frozenset(
         "plugs",
         "party",
         "wall_todos",
+        "kiosk_ring",
         "backup",
     }  # fmt: skip
 )

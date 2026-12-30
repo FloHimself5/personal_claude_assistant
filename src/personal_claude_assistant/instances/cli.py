@@ -191,6 +191,7 @@ def _household_hints(name: str, home: Path, joined: list[str], root: Path) -> li
         *out,
         f"check {home / 'config.yaml'} (place, stop, plugs), then: jarvis-instances restart {name}",
         f"to-dos of everybody on the display: jarvis-instances share wall {people} {name} --apply",
+        f"find a phone from the display: jarvis-instances share ring {people} {name} --apply",
         f"pair the display: JARVIS_HOME={home} uv run assistant kiosk create <name>",
     ]
 

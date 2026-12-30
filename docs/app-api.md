@@ -1439,7 +1439,9 @@ Chat: tool `find_phone(device?, stop?)` and `/findphone [device|stop]`. Limits: 
 only rings while its event stream is connected (Background connection on); there is no wake-up push, and an
 offline phone cannot ring. Android's alarm stream rings through silent and normal Do Not Disturb; a full-screen
 notification needs the notification permission. The server cannot tell which of several phones answered first.
-Instances do not reach each other's phones: only the instance's own user is rung.
+Instances do not reach each other's phones: only the instance's own user is rung. The household's kiosk asks that person's
+instance (`by: "kiosk"`; docs/kiosk.md "Find a phone"), which then posts "Asked for at the kiosk" to the app as well. A phone that
+acks a ring only after the server gave up (it was asleep) gets `phone.ring_stop` at once.
 
 ### Home: `POST /home {lat, lon, label}`
 Sets the instance's weather location, DWD warnings area and transit home stop (nearest stop via the EFA
@@ -1791,6 +1793,13 @@ is computed on write and is the only thing the partner's instance ever sees.
 - For the app (not built yet): one row with a switch in Settings, shown only when `available`: "My to-dos on the display at home" /
   "Meine Aufgaben auf dem Display zu Hause", below it "Due ones, with your initial. Never private ones, bills or mail." / "Fällige, mit
   deinem Buchstaben. Nie private, Rechnungen oder Mails." Server setting, so it needs a connection.
+- Whether that display may ring my phone: `GET /household/ring` -> `{available, allow}`, `PUT /household/ring` `{"allow": bool}` -> the same (`400` for
+  anything else; `false` also ends a ring it asked for). `available`: member of the share `ring` with a household instance. In chat:
+  `/kioskring`, `/kioskring on`, `/kioskring off`. A kiosk device gets `403`. The phone's own switch `ring.allow_others` must be on, too.
+- On the household instance only, for its kiosk: `GET /kiosk/phones` -> `{people: [{id, name, badge, color, ink, state, left, wait, seen}], now}`;
+  `POST /kiosk/phones` `{who: id, action: "ring"|"stop"}` -> the same, `404` for nobody who can be asked. `state`: `""`, `asked`, `ringing`
+  (`left` seconds), `stopped`, `unreachable` (`seen`: epoch seconds or null), `off`, `pause` or `limit` (`wait` seconds). Live events:
+  `ring.changed` `{}` (ask again) and `ring.show` `{who?}` (open the dialog; without `who`: choose).
 - On the household instance `GET /todos` (kiosk) has besides the usual kiosk fields `people` `[{name, badge, color, ink, since}]`
   (empty with one person), `who` on each item and `slipped_who` (indexes into `people`), `more` (due, not listed) and `old`
   `[{name, since}]`. The event `todos.changed` `{}` tells its pages to load again.

@@ -45,6 +45,7 @@ class CommandQueue:
         self.online: Callable[[], bool] = lambda: False
         self._waiters: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._ephemeral: set[str] = set()
+        self._late: dict[str, Callable[[dict[str, Any]], None]] = {}
         db.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._conn()) as c:
             c.execute(
@@ -67,8 +68,16 @@ class CommandQueue:
         return {"id": cid, "type": kind, "payload": payload, "created": self.clock()}
 
     async def send(
-        self, kind: str, payload: dict[str, Any], *, timeout: float, persist: bool = False
+        self,
+        kind: str,
+        payload: dict[str, Any],
+        *,
+        timeout: float,
+        persist: bool = False,
+        late: Callable[[dict[str, Any]], None] | None = None,
     ) -> Outcome:
+        """`late` gets every further "ok" to an ephemeral command: from a phone that was asleep and did it
+        only after the timeout, or from a second phone."""
         cid = secrets.token_hex(6)
         event = self._event(cid, kind, payload)
         online = self.online()
@@ -83,6 +92,10 @@ class CommandQueue:
             return Outcome(UNREACHABLE, cid)
         else:
             self._ephemeral.add(cid)
+            if late is not None:
+                self._late[cid] = late
+                while len(self._late) > 32:
+                    del self._late[next(iter(self._late))]
         if not online:
             return Outcome(QUEUED, cid)  # offline: waits in the queue for the phone
         fut: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
@@ -114,7 +127,11 @@ class CommandQueue:
                 )
                 c.commit()
         if not found:
-            return False
+            if (late := self._late.get(cid)) is None:
+                return False
+            if ok:
+                late(result)
+            return True
         fut = self._waiters.pop(cid, None)
         if fut is not None and not fut.done():
             fut.set_result(result)

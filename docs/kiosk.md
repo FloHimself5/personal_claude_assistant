@@ -127,6 +127,43 @@ and never opens anybody's database.
   once. It only concerns this wall: a kiosk paired with your own Jarvis shows your to-dos as before.
 - The folder is called `cache` so that backups skip it.
 
+### Find a phone (`findphone/kiosk_*.py`, `kiosk/web/phones.js`, share `ring`)
+Somebody at the household's kiosk makes a person's phone ring loudly. Only on the household instance, for members of the share:
+`jarvis-instances share ring alex sam home --apply` (no restart). **Each person must also allow it once in the app:** Settings,
+Notifications, "Let others ring my phone" (off by default). The kiosk is somebody else, and the phone itself refuses otherwise.
+
+- **By voice or typed:** "find Alex's phone", "ring Sam's phone", "wo ist Sams Handy", "lass Alex' Handy klingeln" need no model call
+  (`kiosk_phrases.py`, the whole message must be the phrase and the name one of the household). "Where is my phone" cannot be answered by a
+  display that knows nobody: it shows the names to choose from, and for a minute a name alone is an answer. "Stop" or "found it" ends a
+  ring. Other wordings go through the model's tool `ring_phone`.
+- **By touch:** Settings, "Find a phone", then the person. The dialog says: calling, ringing (with Stop), quiet again, not reachable (with when
+  the phone last talked to its Jarvis), cannot be rung from here, or how long to wait.
+- **Who decides:** the household's Jarvis only writes a request to `<root>/shared/ring/cache/ask-<household>-<person>.json`. The person's own Jarvis reads
+  it (only from a household instance that is a member), rings its phone as `/findphone` does and answers in `answer-<person>.json` with
+  the state, never a device name, place or battery level. All instances run as one user of the computer, so the files are a
+  division of work, not a wall against somebody with an account there. They are deleted after about two minutes.
+- **Switch it off for yourself:** `/kioskring off` in your own chat, or `PUT /household/ring`. The kiosk then says the phone cannot be rung from here.
+- **Limits** (`kiosk_ring.py`): one ring at a time, 30 s of rest after each, 6 an hour, kept over a restart. It rings in quiet hours, too.
+- **Never later:** a request is good for 20 seconds. A phone that sleeps with an open connection could still get it afterwards; when it
+  reports that it rings, its Jarvis stops it at once, so at worst it is heard for a moment.
+- **Your phone shows who asked:** a message "Asked for at the kiosk" comes with the ring.
+
+When a phone really rings (from the app's code, `connections/PhoneRing.kt`, `notify/EventStream.kt`):
+
+| Phone | Rings? |
+| --- | --- |
+| Silent or vibrate | yes: alarm sound at full alarm volume |
+| Do Not Disturb | yes where alarms are allowed (Android's default); not in "Total silence" |
+| App closed (swiped away) | yes while "Background connection" is on: a foreground service keeps the connection and restarts itself |
+| App force-stopped, background connection off | no: not reachable |
+| Asleep, battery saver | usually: a foreground service keeps its network; not if the maker's battery management stops the app |
+| No network, no Tailscale, switched off | no: not reachable |
+
+After a lost connection the app tries again after 2 s, then ever longer up to 5 minutes; until then the phone is not reachable. To ring
+without that connection the app would need a push that wakes it (for example FCM with high priority, or UnifiedPush); there is none. With
+several phones all connected ones ring. The app's own Stop button silences the phone at once but does not report it, so the kiosk
+counts down until the minute is over; the app could call `POST /devices/ring/stop` then. It could also show `by: "kiosk"` on the ring itself.
+
 ## Self-healing pairing (optional, off by default)
 `kiosk.auto_pair_local: true` lets a kiosk page that runs **on the server's own machine** get a new kiosk token
 without a code, e.g. after the instance's data was replaced and the old pairing is gone. The page calls

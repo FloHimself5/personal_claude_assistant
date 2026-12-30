@@ -45,6 +45,8 @@ class Facts:
     """There is a household instance: the display at home has a Jarvis of its own that belongs to nobody."""
     wall: str = ""
     """My to-dos on that display: "on", "off" (I switched it off), "" (it does not show mine)."""
+    ring: str = ""
+    """Whether that display may make my phone ring: "on", "off" (I switched it off), "" (it cannot)."""
     care: bool = False
     """Medication reminders run (a refill goes on the shopping list by its name)."""
     dormant: set[str] = field(default_factory=set)
@@ -281,6 +283,24 @@ _WALL: dict[str, Text] = {
     ),
     "": ("It shows none of your to-dos.", "Es zeigt keine deiner Aufgaben."),
 }
+_RING: dict[str, Text | None] = {
+    "on": (
+        "Anybody at the display can ask your Jarvis to make your phone ring, if the app allows others to do so, at most 6 "
+        "times an hour. The display learns only whether it is called, rings, was stopped, may not or cannot ring now, and, "
+        "when it is not reachable, when it was last seen; asked in the chat there, these words can also go to Claude. It never learns "
+        "where the phone is. Your phone shows that the display asked. You can switch this off for yourself.",
+        "Jeder am Display kann deinen Jarvis bitten, dein Handy klingeln zu lassen, wenn die App das anderen erlaubt, "
+        "höchstens 6 Mal pro Stunde. Das Display erfährt nur, ob es gerufen wird, klingelt, gestoppt wurde, nicht darf oder "
+        "gerade nicht kann, und, wenn es nicht erreichbar ist, wann es zuletzt gesehen wurde; auf eine gesprochene Frage "
+        "können diese Worte auch an Claude gehen. Wo das Handy ist, erfährt es nie. Dein Handy zeigt, dass das Display "
+        "gefragt hat. Du kannst das für dich ausschalten.",
+    ),
+    "off": (
+        "It cannot make your phone ring, because you switched that off.",
+        "Es kann dein Handy nicht klingeln lassen, weil du das ausgeschaltet hast.",
+    ),
+    "": None,
+}
 
 
 def _display(f: Facts) -> Row:
@@ -294,7 +314,7 @@ def _display(f: Facts) -> Row:
             "Ein Display ist mit deinem eigenen Jarvis verbunden. ",
         )
         own = (paired[0] + _OWN[0], paired[1] + _OWN[1]) if f.display else _OWN
-    neutral = _join(_NOBODY, _WALL[f.wall]) if f.display else None
+    neutral = _join(_NOBODY, _WALL[f.wall], _RING[f.ring]) if f.display else None
     return Row(
         "kiosk",
         DISPLAY,
@@ -525,6 +545,8 @@ def collect(
     f.display = has_household(settings)
     if (pub := get("wall_todos")) is not None and pub.available:
         f.wall = "on" if pub.show else "off"
+    if (ring := get("kiosk_ring")) is not None and ring.available:
+        f.ring = "on" if ring.allow else "off"
     f.history_days = float(getattr(getattr(settings, "location", None), "history_days", 7))
     f.vault = running("vault")
     if (lists := get("lists")) is not None:

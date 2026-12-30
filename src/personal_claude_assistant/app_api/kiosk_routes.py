@@ -28,12 +28,17 @@ KIOSK_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/kiosk/wifi"),  # guest Wi-Fi + QR (off unless kiosk.guest_wifi; guest network only)
         ("GET", "/kiosk/rooms"),  # room pictures of the lights panel (kiosk/rooms.py)
         ("GET", "/kiosk/rooms/{room}/{picture}"),  # only files a room's manifest lists
+        ("GET", "/kiosk/phones"),  # whose phone can be rung (household only, findphone/kiosk_feature.py)
+        ("POST", "/kiosk/phones"),  # ask for a ring or stop it: that person's own Jarvis decides
         ("POST", "/kiosk/display"),  # host screen brightness, set 1..100 percent
         ("POST", "/kiosk/screen"),  # a screen agent registers (kiosk/screens.py)
         ("POST", "/kiosk/screen/wake"),  # its wake word: goes to the page on the same screen only
         ("POST", "/kiosk/screen/display"),  # its answer to a brightness request
     }
 )
+
+HOUSEHOLD_ROUTES = frozenset({("GET", "/kiosk/phones"), ("POST", "/kiosk/phones")})
+"""Those of them that exist on the household's instance only."""
 
 
 def route_allowed(method: str, template: str, prefix: str) -> bool:

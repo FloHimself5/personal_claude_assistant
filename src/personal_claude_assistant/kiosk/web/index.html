@@ -166,6 +166,7 @@
     <button id="settings-close" type="button" class="icon close" data-i18n-label="close" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
   </header>
   <div id="settings-body">
+    <div class="srow" id="set-phones-row" hidden><span class="lbl" data-i18n="ph_find">Find a phone</span><button id="set-phones" type="button" data-i18n="ph_open">Choose</button></div>
     <div class="srow"><span class="lbl" data-i18n="set_lang">Language</span><button id="set-lang" type="button"></button></div>
     <div class="srow"><span class="lbl" data-i18n="set_sound">Sound</span><button id="set-sound" type="button" aria-pressed="true"></button></div>
     <h3 class="shead" data-i18n="departures">Departures</h3>
@@ -194,6 +195,13 @@
     <h2 id="screen-title" data-i18n="screen_title">Screen brightness</h2>
     <div id="screen-levels" class="segs big"></div>
     <button id="screen-close" type="button" data-i18n="close">Close</button>
+  </div>
+</div>
+<div id="phones" role="dialog" aria-labelledby="phones-title" hidden>
+  <div class="leave-box">
+    <h2 id="phones-title"></h2>
+    <div id="phones-body" aria-live="polite"></div>
+    <div id="phones-btns" class="leave-btns"></div>
   </div>
 </div>
 <div id="wifi" role="dialog" aria-labelledby="wifi-title" hidden>
@@ -234,6 +242,7 @@
 <script src="/kiosk/wakehook.js"></script>
 <script src="/kiosk/tiles.js"></script>
 <script src="/kiosk/room.js"></script>
+<script src="/kiosk/phones.js"></script>
 <script src="/kiosk/app.js"></script>
 </body>
 </html>

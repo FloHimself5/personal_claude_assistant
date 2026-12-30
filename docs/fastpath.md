@@ -102,8 +102,8 @@ party:
   Jarvis ends the party, and that choice stays. A change of a Hue lamp during the party is lost.
 - All instances of a machine share one party (lock and journal in `<root>/shared/locks/`). The plugs count as quiet
   meanwhile (`plugs/quiet.py`): no readings, rules or alerts, in every instance.
-- Kiosk: messages from a shared display skip all intercepts except functions marked `kiosk_safe = True`: this one
-  and the colour glide.
+- Kiosk: messages from a shared display skip all intercepts except functions marked `kiosk_safe = True`: this one,
+  the colour glide and "find Sam's phone" on the household's own instance (docs/kiosk.md "Find a phone").
 - A colour glide on the same lamps waits for the party and goes on afterwards.
 
 ## Colour glide ("Farbverlauf")

@@ -719,7 +719,8 @@ async def test_the_kiosk_can_do_the_same_as_on_the_persons_instance(root, monkey
     def tools(run):
         return set(run.app.agent._options(None, "p", None, session_key="app:kiosk:1").allowed_tools)
 
-    assert tools(before) == tools(after) == KIOSK_TOOLS
+    ring = {"mcp__kiosk_ring__ring_phone"}  # needs the share `ring` (tests/test_kiosk_ring.py)
+    assert tools(before) == tools(after) == KIOSK_TOOLS - ring
     assert before.settings.agent.model == after.settings.agent.model
     assert before.app.agent.resolve_model(None) == after.app.agent.resolve_model(None)
 

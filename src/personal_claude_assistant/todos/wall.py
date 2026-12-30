@@ -53,11 +53,12 @@ def forget(name: str, root: Path) -> None:
 
 
 class Members:
-    """The people whose to-dos may be on the wall, from ``instances.yaml`` (parsed again when it changes).
+    """The people of a share point the household belongs to (``wall``: whose to-dos may be on it), from
+    ``instances.yaml`` (parsed again when it changes).
     Not readable: nobody."""
 
-    def __init__(self, root: Path) -> None:
-        self.root = root
+    def __init__(self, root: Path, point: str = POINT) -> None:
+        self.root, self.point = root, point
         self._stamp: tuple[int, int] | None = None
         self._people: list[Any] = []
         self._households: set[str] = set()
@@ -69,10 +70,10 @@ class Members:
             st = registry_path(self.root).stat()
             if (stamp := (st.st_mtime_ns, st.st_size)) == self._stamp:
                 return
-            names = load_shared(self.root).get(POINT) or []
+            names = load_shared(self.root).get(self.point) or []
             members = [i for i in load(self.root) if i.name in names]
         except Exception as e:  # noqa: BLE001 - never more than what the registry says
-            log.debug("wall: registry: %s", type(e).__name__)
+            log.debug("%s: registry: %s", self.point, type(e).__name__)
             self._stamp, self._people, self._households = None, [], set()
             return
         self._stamp = stamp

@@ -22,6 +22,7 @@ FEATURES = (
     "contracts",
     "mealplan",
     "wall",
+    "ring",
 )
 """kitchen: ``kitchen.db``; home: smart home (Hue credentials under ``hue/``); messages: ``messages.db``
 (messages between the members' Jarvis instances); ideas: one ``ideas.md`` that each member's
@@ -29,7 +30,8 @@ FEATURES = (
 expenses: one ``expenses.db`` (shared ledger); us: one ``us.db`` (a couple: questions, dates, notes);
 contracts: one ``contracts.db`` + ``docs/`` (merged from the members' own ``contracts.db`` on share);
 mealplan: one ``mealplan.db`` (the household's week; merged the same way, needs a shared kitchen);
-wall: each person's due to-dos for the household's display (todos/wall.py), read only by a household instance.
+wall: each person's due to-dos for the household's display (todos/wall.py), read only by a household instance;
+ring: the household's display asks a person's Jarvis to ring that person's phone (findphone/kiosk_ring.py).
 
 ``car`` (one parking spot for all members) is gone: nobody's location is shared. An old entry in
 ``instances.yaml`` is ignored; parking/feature.py takes each person's own spots back out of that file."""

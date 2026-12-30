@@ -115,6 +115,8 @@
   Object.assign(T.de, window.JarvisTiles.STRINGS.de);
   Object.assign(T.en, window.JarvisRoom.STRINGS.en); // the room picture (room.js)
   Object.assign(T.de, window.JarvisRoom.STRINGS.de);
+  Object.assign(T.en, window.JarvisPhones.STRINGS.en); // find a phone (phones.js)
+  Object.assign(T.de, window.JarvisPhones.STRINGS.de);
   const t = (k) => T[lang][k] || T.en[k] || k;
 
   // ---------- state
@@ -221,6 +223,7 @@
     renderHeard();
     renderTiles();
     KB.relabel();
+    PHONES.relabel();
     if (panel) openPanel(panel);
   }
   function setLang() {
@@ -288,6 +291,7 @@
     stopRecording(true);
     stopAudio();
     closePanel();
+    PHONES.close();
     show("pair");
     $("pair-error").textContent = t("notpaired");
   }
@@ -620,6 +624,11 @@
     });
     if (id !== null && !isNaN(id)) lastEvent = id;
     if (type === "kiosk.wake") { WAKEHOOK.trigger(); return; }
+    if (type === "ring.show") { // somebody asked by voice for a phone: whose, or how the call stands
+      try { PHONES.open(JSON.parse(data || "{}").who); } catch (e) { /* ignore a broken frame */ }
+      return;
+    }
+    if (type === "ring.changed") { PHONES.refresh(); return; }
     if (type === "todos.changed") { // somebody's to-dos on the household's display
       if (panel === "today") pToday($("drawer-body")); else loadTodos();
       return;
@@ -1624,12 +1633,13 @@
     wake, autoRecord, voiceLevel: VOICE_LEVEL,
     state: () => ({ token: !!token, recording: !!rec, gesture: !!gesture, busy: busy && orbState !== "speaking", speaking: !!(audioEl && !audioEl.paused) || orbState === "speaking" }),
   });
+  const PHONES = window.JarvisPhones.create({ api, t, el, button, wake });
   function idleNow() { return !$("idle").hidden && !rec && !busy && !ringing() && !(audioEl && !audioEl.paused); }
   function idleTick() {
     IDLE.tick(); // day / night, scene, wake on voice
     if (!$("idle").hidden) { renderIdle(); lateLights(); }
     if (reloadWanted && idleNow()) location.reload(); // new page code; only while nothing is going on
-    const active = rec || busy || ringing() || (audioEl && !audioEl.paused) || $("home").hidden || !$("settings").hidden;
+    const active = rec || busy || ringing() || (audioEl && !audioEl.paused) || $("home").hidden || !$("settings").hidden || !$("phones").hidden;
     if ($("idle").hidden && !active && token && Date.now() - lastTouch > dimMin * 60000) {
       KB.hide();
       closePanel();
@@ -1765,6 +1775,7 @@
     renderSettings();
     $("settings").hidden = false;
     TILES.checkWifi(); // the Guest Wi-Fi row shows only when the server offers it
+    PHONES.check(); // and so does "Find a phone"
   }
   function closeSettings() {
     TILES.closeWifi();
@@ -1999,6 +2010,7 @@
     loadScreen();
     loadTiles();
     ROOM.load();
+    PHONES.check(); // known before Settings opens: the row must not push the others down under a finger
     loadHistory().catch(() => {}).then(() => stream(++streamRun));
   }
   loadTimer();
@@ -2013,7 +2025,7 @@
   // ---------- auto-update: reload (while idle) when the served page code differs from the loaded one
   const sigOf = (txt) => txt.length + ":" + Array.from(txt).reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
   // every file of the page counts (script, orb script, stylesheet, html), not only app.js
-  const PAGE_FILES = [SCRIPT_URL, "/kiosk/orb.js", "/kiosk/orbgl.js", "/kiosk/keyboard.js", "/kiosk/skydata.js", "/kiosk/sky.js", "/kiosk/scene.js", "/kiosk/idle.js", "/kiosk/wakehook.js", "/kiosk/tiles.js", "/kiosk/room.js", "/kiosk/idle.css", "/kiosk/style.css", "/kiosk/index.html"];
+  const PAGE_FILES = [SCRIPT_URL, "/kiosk/orb.js", "/kiosk/orbgl.js", "/kiosk/keyboard.js", "/kiosk/skydata.js", "/kiosk/sky.js", "/kiosk/scene.js", "/kiosk/idle.js", "/kiosk/wakehook.js", "/kiosk/tiles.js", "/kiosk/room.js", "/kiosk/phones.js", "/kiosk/idle.css", "/kiosk/style.css", "/kiosk/index.html"];
   async function pageSig() {
     const parts = [];
     for (const u of PAGE_FILES) {

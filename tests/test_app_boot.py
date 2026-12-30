@@ -605,7 +605,7 @@ async def test_kiosk_token_is_denied_on_every_route_off_the_allow_list(home, mon
     access at all) anywhere off the kiosk allow-list; a new route is denied until listed on purpose."""
     import re
 
-    from personal_claude_assistant.app_api.kiosk_routes import KIOSK_ROUTES
+    from personal_claude_assistant.app_api.kiosk_routes import HOUSEHOLD_ROUTES, KIOSK_ROUTES
 
     monkeypatch.setattr("personal_claude_assistant.app_api.api.FAILED_AUTH_PER_MINUTE", 10**6)
     cfg = yaml.safe_load((home / "config.yaml").read_text())
@@ -622,7 +622,7 @@ async def test_kiosk_token_is_denied_on_every_route_off_the_allow_list(home, mon
         auth = {"Authorization": f"Bearer {r.json()['token']}"}
         prefix = "/api/v1"
         api = {(m, p[len(prefix) :]) for m, p in routes if p.startswith(prefix)}
-        assert KIOSK_ROUTES <= api  # no stale allow-list entry
+        assert KIOSK_ROUTES - HOUSEHOLD_ROUTES == KIOSK_ROUTES & api  # no stale allow-list entry
         leaked: list[tuple[str, str, int]] = []
         denied = 0
         for method, path in sorted(routes - OPEN_ROUTES):

@@ -69,7 +69,7 @@ uv run jarvis-instances new home --household [--like alice]   # for a shared dis
 uv run jarvis-instances list
 uv run jarvis-instances start|stop|restart <name|all> [--timeout 600] [--force]
 uv run jarvis-instances remove alice
-uv run jarvis-instances share kitchen|home|messages|ideas|jokes|expenses|us|contracts|mealplan|wall alice bob [--apply] [--restart]
+uv run jarvis-instances share kitchen|home|messages|ideas|jokes|expenses|us|contracts|mealplan|wall|ring alice bob [--apply] [--restart]
 uv run jarvis-instances role alice admin|user
 .venv/bin/jarvis-instances update [--dry-run] [--to <tag>|main] [--status] [--rollback]
 ```
@@ -154,13 +154,13 @@ display and go back: [kiosk.md](kiosk.md#the-households-own-jarvis-instanceshous
 profile (`instances/household.py`), not a list of switches:
 
 - **Has:** the shared shopping list, lights, plugs (switching), room pictures, weather, departures, timers, guest Wi-Fi, the party,
-  spoken questions with a chat of its own, everybody's published to-dos.
+  spoken questions with a chat of its own, everybody's published to-dos, making a member's phone ring.
 - **Has not:** mail, calendar, health, location, notes, memory, learning, briefing, reminders, routines, sub-agents, files,
   messages, money, "Us", a meal plan, a phone app. Neither its `config.yaml` nor the admin console can add them: settings
   outside the profile are ignored, only the features on its list are built, every session has the kiosk's tools and
   rules, and every path but the display's answers 404 (also the dashboard). A phone cannot be paired with it.
 - **Is nobody:** no admin rights, no role change, no app release. It is not counted among the people, and the only shares it
-  can join are `kitchen`, `home` and `wall`; a hand-written entry elsewhere in `shared:` is ignored.
+  can join are `kitchen`, `home`, `wall` and `ring`; a hand-written entry elsewhere in `shared:` is ignored.
 - The Instances page and the admin console show it like any other instance (state, version, cost, Restart), and
   `jarvis-instances update` updates it.
 - Rules, alerts and the power log of plugs, and lights that follow somebody, stay with the instance that has them.
@@ -305,6 +305,7 @@ shared:
   contracts: [alice, bob] # contracts: <root>/shared/contracts/contracts.db + docs/
   mealplan: [alice, bob]  # one dinner plan: <root>/shared/mealplan/mealplan.db (needs a shared kitchen)
   wall: [alice, bob, home] # due to-dos on the household's display (docs/kiosk.md); needs a household instance
+  ring: [alice, bob, home] # the household's display can make these people's phones ring (docs/kiosk.md "Find a phone")
 ```
 
 For a member, `kitchen.db` and `smarthome.hue.credentials` (when relative) resolve under
