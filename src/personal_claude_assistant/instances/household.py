@@ -41,19 +41,20 @@ KEEP: dict[str, tuple[str, ...] | None] = {
     "plugs": ("devices", "timeout_seconds"),
     "kiosk": None,
     "kitchen": ("open_food_facts", "nonfood_keywords"),
+    "party": None,
     "media": None,
     "tts": None,
 }  # fmt: skip
 """Config section -> the keys that count (None: all of it). Everything else is ignored."""
 
 FEATURES = frozenset(
-    {"tts", "kiosk_wake", "kiosk_rooms", "device_actions", "smarthome_groups", "plugs", "wall_todos"}
+    {"tts", "kiosk_wake", "kiosk_rooms", "device_actions", "smarthome_groups", "plugs", "party", "wall_todos"}
 )
 """Registered features a household instance may build."""
 
 PLACE = {
     k: KEEP[k]
-    for k in ("notifications", "routines", "transit", "smarthome", "plugs", "kiosk", "media", "tts")
+    for k in ("notifications", "routines", "transit", "smarthome", "plugs", "kiosk", "party", "media", "tts")
 }
 """What ``new --household --like <name>`` copies from an instance: the home's equipment and where it is."""
 

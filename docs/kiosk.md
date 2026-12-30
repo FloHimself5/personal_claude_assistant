@@ -27,7 +27,7 @@ and the new instance `home`. Tell the others first: their due to-dos will hang o
 
 **Create it** (on the server):
 1. `uv run jarvis-instances new home --household --like alex`. This copies the home from `alex`: weather place, stop, light names,
-   plugs with their logins, `kiosk:` (guest Wi-Fi, brightness, wake word), speech settings and the room pictures
+   plugs with their logins, `party:`, `kiosk:` (guest Wi-Fi, brightness, wake word), speech settings and the room pictures
    (`data/kiosk_rooms/`). It joins the shares `kitchen` and `home` if they exist, and prints what is left to do.
 2. If it says that kitchen or lights are not shared yet, run the line it prints (`jarvis-instances share kitchen alex sam home
    --apply --restart`, the same for `home`). The data moves to the shared folder once, with a backup.

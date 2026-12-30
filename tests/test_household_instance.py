@@ -51,6 +51,7 @@ ALEX = {
         "alerts": [{"plug": "Kettle", "enabled": True}],
     },
     "kiosk": {"guest_wifi": {"ssid": "Guests", "password": "correct-horse"}},
+    "party": {"enabled": True, "plugs": ["Kettle"], "seconds": 3, "hue": {"lights": ["Lamp One"]}},
     "calendar": {"enabled": True},
     "mail_listener": {"enabled": False},
     "health": {"enabled": True},
@@ -126,7 +127,7 @@ def test_one_command_takes_over_the_home_and_nothing_about_the_person(root, home
     assert raw["routines"]["weather"]["city"] == "Musterstadt" and raw["transit"]["home"] == "Musterplatz"
     assert raw["plugs"] == {"devices": ALEX["plugs"]["devices"]}  # not its alerts: they would come twice
     assert raw["smarthome"] == {"aliases": {"Corner": ["Lamp A"]}}
-    assert raw["kiosk"]["guest_wifi"]["ssid"] == "Guests"
+    assert raw["kiosk"]["guest_wifi"]["ssid"] == "Guests" and raw["party"] == ALEX["party"]
     assert raw["dashboard"]["public_url"] == "https://jarvis.example.net:8789"
     assert not {"calendar", "health", "mail_listener", "channels"} & set(raw)
     assert (home / ".env").read_text() == "KETTLE_PASSWORD=steam\n"
@@ -202,7 +203,8 @@ def test_no_setting_can_add_to_the_profile(root, home, monkeypatch):
         if "enabled" in getattr(f.annotation, "model_fields", {}) and getattr(s, name).enabled
     }
     assert on <= {
-        "dashboard", "app", "kitchen", "smarthome", "transit", "plugs", "media", "tts", "device_actions",
+        "dashboard", "app", "kitchen", "smarthome", "transit", "plugs", "party", "media", "tts",
+        "device_actions",
     }  # fmt: skip
     assert s.agent.builtin_tools == [] and not s.agent.web.enabled and not s.app.app_update.enabled
     assert not s.plugs.alerts and not s.smarthome.auto.enabled and s.messages.db is None
@@ -563,3 +565,66 @@ def test_the_page_says_it_in_both_languages():
     )
     assert area("todos", "de", wall="off")["state"] == "private"
     assert area("kiosk", display=False)["state"] == "off"
+
+
+@pytest.fixture
+def equipment(monkeypatch):
+    """The home every instance here reaches: a Hue bridge with three lamps and one plug, both faked."""
+    from test_party import PartyBridge, Tree
+    from test_smarthome import CREDS
+
+    from personal_claude_assistant.plugs import feature as plugs_feature
+    from personal_claude_assistant.plugs.service import PlugService
+    from personal_claude_assistant.smarthome.hue import HueClient
+    from personal_claude_assistant.smarthome.service import HomeService
+    from personal_claude_assistant.wiring import assemble
+
+    bridge, tree = PartyBridge(), Tree(on=True)
+
+    def hue(settings):
+        transport = httpx.MockTransport(bridge.answer)
+        client = HueClient(CREDS, "bridge.test", transport=transport, discover=None)
+        return HomeService(client, settings.smarthome.aliases)
+
+    monkeypatch.setattr(assemble, "_make_smarthome", hue)
+    monkeypatch.setattr(
+        plugs_feature, "PlugService", lambda cfg, _: PlugService(cfg, httpx.MockTransport(tree.answer))
+    )
+    return bridge, tree
+
+
+async def test_party_at_the_households_kiosk(root, home, monkeypatch, offline, equipment):
+    from personal_claude_assistant.party import service as party_service
+    from personal_claude_assistant.party.texts import LINES
+
+    bridge, tree = equipment
+    monkeypatch.setattr(party_service, "BEAT", 0.02)
+    monkeypatch.setattr(party_service, "MIN_GAP", 0.02)
+    run = Running(home, monkeypatch)
+    asked: list[str] = []
+
+    async def turn(*a, **k):
+        asked.append("model")
+
+    monkeypatch.setattr(run.app.router, "_turns", turn)
+    async with run:
+        kiosk = run.device("kiosk")
+        r = await run.http.post(
+            "/api/v1/chat", headers=kiosk, json={"text": "Hey Jarvis, party party!", "lang": "de"}
+        )
+        assert r.status_code == 200
+
+        async def dances():
+            return len(tree.switched) > 2 and bridge.at
+
+        await _until(dances)
+        msgs = (await run.http.get("/api/v1/messages", headers=kiosk)).json()["messages"]
+        assert msgs[-1]["text"] in LINES["de"]["start"] and asked == []
+        await run.http.post("/api/v1/chat", headers=kiosk, json={"text": "party stop", "lang": "de"})
+
+        async def over():
+            svc = next(a.service for a in run.app.features if a.feature.name == "party")
+            return svc._task.done()
+
+        await _until(over)
+        assert tree.on is True  # as before

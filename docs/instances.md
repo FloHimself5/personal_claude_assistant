@@ -153,7 +153,7 @@ admin reads the other instances' `data/dashboard_token` on this machine; `instan
 display and go back: [kiosk.md](kiosk.md#the-households-own-jarvis-instanceshouseholdpy-todoswallpy)). It is a fixed
 profile (`instances/household.py`), not a list of switches:
 
-- **Has:** the shared shopping list, lights, plugs (switching), room pictures, weather, departures, timers, guest Wi-Fi,
+- **Has:** the shared shopping list, lights, plugs (switching), room pictures, weather, departures, timers, guest Wi-Fi, the party,
   spoken questions with a chat of its own, everybody's published to-dos.
 - **Has not:** mail, calendar, health, location, notes, memory, learning, briefing, reminders, routines, sub-agents, files,
   messages, money, "Us", a meal plan, a phone app, backups. Neither its `config.yaml` nor the admin console can add them: settings
