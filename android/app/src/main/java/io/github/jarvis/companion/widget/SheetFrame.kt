@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.ui.Jarvis
+import io.github.jarvis.companion.ui.kit.LineIcons
 
 /** The frame of a sheet over the home screen, as in [TalkSheet]: dimmed background, headline, "Open in app", close. */
 @Composable
@@ -46,7 +45,7 @@ internal fun SheetFrame(
     onOpenApp: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         // a tap on the home screen behind the sheet closes it (TalkBack uses the close button)
         Box(Modifier.fillMaxSize().background(Color(0x80000000)).pointerInput(Unit) { detectTapGestures { onClose() } })
@@ -66,7 +65,7 @@ internal fun SheetFrame(
                 )
                 onOpenApp?.let { TalkButton(stringResource(R.string.talk_open_app), onClick = it) }
                 IconButton(onClick = onClose, Modifier.size(48.dp)) {
-                    Icon(Icons.Filled.Close, stringResource(R.string.talk_close), tint = Jarvis.TextMuted)
+                    Icon(LineIcons.Close, stringResource(R.string.talk_close), tint = Jarvis.TextMuted)
                 }
             }
             content()

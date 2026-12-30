@@ -14,14 +14,29 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-/** "Show message text on widgets" (off by default: a home screen is easily read by others). Stays on this phone. */
+/** What widgets may show: a home screen is easily read by others. Stays on this phone. */
 object WidgetPrivacy {
+    /** The board shows appointment titles and money until switched off; one line each to change what a new phone starts with. */
+    const val BOARD_TITLES_DEFAULT = true
+    const val BOARD_MONEY_DEFAULT = true
+
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("widget_privacy", Context.MODE_PRIVATE)
 
+    /** "Show message text on widgets", off by default. */
     fun showText(ctx: Context): Boolean = prefs(ctx).getBoolean("show_text", false)
 
     fun setShowText(ctx: Context, on: Boolean) {
         prefs(ctx).edit().putBoolean("show_text", on).apply()
+        WidgetRefresh.all(ctx)
+    }
+
+    fun board(ctx: Context) = BoardShow(
+        titles = prefs(ctx).getBoolean("board_titles", BOARD_TITLES_DEFAULT),
+        money = prefs(ctx).getBoolean("board_money", BOARD_MONEY_DEFAULT),
+    )
+
+    fun setBoard(ctx: Context, show: BoardShow) {
+        prefs(ctx).edit().putBoolean("board_titles", show.titles).putBoolean("board_money", show.money).apply()
         WidgetRefresh.all(ctx)
     }
 }

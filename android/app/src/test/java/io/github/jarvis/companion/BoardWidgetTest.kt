@@ -2,6 +2,7 @@ package io.github.jarvis.companion
 
 import io.github.jarvis.companion.data.TodayData
 import io.github.jarvis.companion.data.TodayItem
+import io.github.jarvis.companion.data.WeekItem
 import io.github.jarvis.companion.ui.MorePage
 import io.github.jarvis.companion.ui.Sections
 import io.github.jarvis.companion.ui.front.FrontFacts
@@ -9,11 +10,15 @@ import io.github.jarvis.companion.ui.front.FrontLine
 import io.github.jarvis.companion.ui.front.FrontSource
 import io.github.jarvis.companion.ui.front.FrontTiles
 import io.github.jarvis.companion.ui.front.LineInput
+import io.github.jarvis.companion.ui.front.MoneyFact
 import io.github.jarvis.companion.ui.front.SourceState
 import io.github.jarvis.companion.ui.front.TileChoice
 import io.github.jarvis.companion.ui.front.TileInput
 import io.github.jarvis.companion.ui.front.TrainingFact
+import io.github.jarvis.companion.widget.BoardFace
 import io.github.jarvis.companion.widget.BoardLogic
+import io.github.jarvis.companion.widget.BoardShow
+import io.github.jarvis.companion.widget.WidgetPrivacy
 import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -77,6 +82,41 @@ class BoardWidgetTest {
         assertEquals(FrontLine.pick(LineInput(now, facts), S), face.line)
         assertEquals("Next at 18:30: Yoga.", face.line)
         assertEquals("I have 2 questions for you.", BoardLogic.face(ui, tiles, 2, null, "", "", now, S, ZoneOffset.UTC).line)
+    }
+
+    private fun privateFace(show: BoardShow, vararg items: TodayItem, at: LocalDateTime = now, leaveFor: String = ""): BoardFace {
+        val facts = FrontFacts(today = day(*items).copy(week = listOf(WeekItem("2026-03-11", "09:00", "event", "Lawyer", ""))), money = MoneyFact(-1250, "EUR", "Sam"))
+        val ms = at.toInstant(ZoneOffset.UTC).toEpochMilli()
+        val ui = BoardLogic.ui(facts, FrontSource.entries.associateWith { ms - 60_000 }, failed = false, now = ms)
+        return BoardLogic.face(ui, listOf(Sections.TODAY, Sections.MONEY), 0, if (leaveFor.isEmpty()) null else at.toLocalTime().plusMinutes(20), leaveFor, "", at, S, ZoneOffset.UTC, show)
+    }
+
+    private fun BoardFace.words() = (listOf(line) + tiles.values.flatMap { listOfNotNull(it.big, it.sub) + it.lines }).joinToString(" | ")
+
+    @Test fun titlesAndMoneyShowByDefault() {
+        assertTrue(WidgetPrivacy.BOARD_TITLES_DEFAULT && WidgetPrivacy.BOARD_MONEY_DEFAULT)
+        val f = privateFace(BoardShow(), item("event", "18:30"))
+        assertTrue(f.words(), "Yoga" in f.words() && "Sam" in f.words() && "12" in f.tiles[Sections.MONEY]!!.big!!)
+    }
+
+    @Test fun withoutTitlesOnlyTheTimeIsLeft() {
+        val hide = BoardShow(titles = false)
+        val f = privateFace(hide, item("event", "18:30"))
+        assertEquals("Next at 18:30: Appointment.", f.line)
+        assertEquals("18:30", f.tiles[Sections.TODAY]?.big)
+        assertTrue("money has its own switch", "Sam" in f.words())
+        // the other ways a title gets into the line: leave-by (row and live), and tomorrow
+        val cases = listOf(privateFace(hide, item("leave", "17:30")), privateFace(hide, item("event", "18:30"), leaveFor = "Yoga"), privateFace(hide, at = now.withHour(19)))
+        for (c in cases) assertFalse(c.words(), "Yoga" in c.words() || "Lawyer" in c.words())
+        assertTrue("17:30" in cases[0].line && "17:20" in cases[1].line && "Appointment" in cases[2].line)
+        assertTrue("Lawyer" in privateFace(BoardShow(), at = now.withHour(19)).line)
+    }
+
+    @Test fun withoutMoneyTheTileSaysNothingAboutIt() {
+        val f = privateFace(BoardShow(money = false), item("event", "18:30"))
+        assertEquals(null, f.tiles[Sections.MONEY]?.big)
+        assertFalse(f.words(), "Sam" in f.words() || "12" in f.tiles[Sections.MONEY]!!.sub!!)
+        assertTrue("titles have their own switch", "Yoga" in f.words())
     }
 
     @Test fun oldFiguresShowTheirTime() {

@@ -1907,6 +1907,7 @@
     <string name="widget_board_desc">Die Startseite als Widget: der Orb mit seinem Satz und Kacheln für deine Bereiche. Größer gezogen zeigt es mehr Kacheln</string>
     <string name="w_board_sample">Yoga um 18:30.</string>
     <string name="w_board_sample_training">Push</string>
+    <string name="w_board_appointment">Termin</string>
     <string name="widget_needs">Jarvis: Wartet auf dich</string>
     <string name="widget_needs_desc">Leuchtet auf, wenn Jarvis auf deine Antwort wartet. Ansehen öffnet die Frage, Später blendet sie eine Stunde aus</string>
     <string name="needs_none">Nichts wartet auf deine Antwort</string>
@@ -1940,7 +1941,7 @@
     <string name="scan_sending_sub">Jarvis liest das Foto. Du kannst das hier schließen, es läuft von selbst weiter.</string>
     <string name="scan_waiting">Gespeichert, noch nicht gesendet</string>
     <string name="scan_waiting_sub">Jarvis ist gerade nicht erreichbar. Das Foto ist auf dem Handy gespeichert und geht von selbst raus, sobald er wieder da ist.</string>
-    <string name="scan_refused">Der Server hat das Foto nicht angenommen. Es ist noch gespeichert: In der App unter "Warten auf das Senden" kannst du es noch einmal versuchen.</string>
+    <string name="scan_refused">Der Server hat das Foto nicht angenommen. Es ist noch gespeichert: In der App unter \"Warten auf das Senden\" kannst du es noch einmal versuchen.</string>
     <string name="scan_not_kept">Das Foto konnte nicht gespeichert werden. Ist der Speicher voll? Bitte noch einmal aufnehmen.</string>
     <string name="scan_not_queued">Das hat nicht geklappt. Das Foto ist noch da, versuch es noch einmal.</string>
     <string name="drive_prompt_home">Route nach Hause jetzt: wie lange es dauert und die erste Abbiegung, in einem kurzen Satz.</string>
@@ -2307,6 +2308,10 @@
     <string name="talk_err_expired">Diese Frage ist nicht mehr offen.</string>
     <string name="nt_widget_text">Nachrichtentext auf Widgets zeigen</string>
     <string name="nt_widget_text_sub">Die letzte Antwort, die neueste Nachricht und Fragen von Jarvis stehen auf dem Startbildschirm, wo andere sie sehen können</string>
+    <string name="nt_board_titles">Termintitel auf dem Tafel-Widget</string>
+    <string name="nt_board_titles_sub">Aus: Die Tafel zeigt die Uhrzeit und \"Termin\", aber nicht, worum es geht</string>
+    <string name="nt_board_money">Geld auf dem Tafel-Widget</string>
+    <string name="nt_board_money_sub">Aus: Die Kachel Geld bleibt, aber ohne Betrag und Namen</string>
     <string name="w_new_message">Neue Nachricht</string>
     <string name="w_last_message">Letzte Nachricht</string>
     <string name="w_as_of">Stand %1$s</string>

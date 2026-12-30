@@ -76,14 +76,16 @@ internal object Glass {
     val onAccent get() = color { it.onAccent }
     val warn get() = color { it.warn }
     val ok get() = color { it.ok }
-    /** The front page's (and kiosk's) tile: surface and edge. */
-    val tile get() = color { FrontPalette.of(it, Appearance.accent.hue).high }
-    val tileEdge get() = color { FrontPalette.of(it, Appearance.accent.hue).edge }
+    /** The front page's steps: its background, a tile on it, a control. No outlines. */
+    val page get() = color { FrontPalette.of(it).page }
+    val tile get() = color { FrontPalette.of(it).low }
+    val control get() = color { FrontPalette.of(it).high }
+    /** "On" (amber) and the quiet fill for something that needs you. */
+    val on get() = color { it.on }
+    val ask get() = color { it.warnContainer }
     val divider get() = color { it.borderSoft }
 
     val card get() = shape(R.drawable.bg_glass_card_system, R.drawable.bg_glass_card_light, R.drawable.bg_glass_card)
-    /** The card with a yellow edge: something waits for an answer. */
-    val askCard get() = shape(R.drawable.bg_glass_card_ask_system, R.drawable.bg_glass_card_ask_light, R.drawable.bg_glass_card_ask)
     val pill get() = shape(R.drawable.bg_glass_pill_system, R.drawable.bg_glass_pill_light, R.drawable.bg_glass_pill)
 
     fun t(color: ColorProvider = text, size: Int = 13, bold: Boolean = false) =

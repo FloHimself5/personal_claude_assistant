@@ -3,8 +3,7 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:width="56dp" android:height="56dp" android:gravity="center">
         <shape android:shape="oval">
-            <solid android:color="#FF142838" />
-            <stroke android:width="1dp" android:color="#478CDCFF" />
+            <solid android:color="#FF161E25" />
         </shape>
     </item>
     <item android:drawable="@drawable/ic_scan" android:width="26dp" android:height="26dp" android:gravity="center" />

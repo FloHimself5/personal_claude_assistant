@@ -6,6 +6,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.data.DayCards
 import io.github.jarvis.companion.data.LiveStore
@@ -41,6 +42,9 @@ import java.util.concurrent.TimeUnit
 /** How the board fills one widget size. [rows]: tile ids, one or two per row. [sub]: room for the tiles' third line. [headDp], [lines]: his line. */
 data class BoardPlan(val rows: List<List<String>>, val sub: Boolean, val orbDp: Int, val headDp: Int, val lines: Int)
 
+/** What the board may show of private things ([WidgetPrivacy], two switches in the settings). */
+data class BoardShow(val titles: Boolean = true, val money: Boolean = true)
+
 /** Everything the "Jarvis board" draws. */
 data class BoardFace(val line: String, val questions: Int, val tiles: Map<String, TileFace>)
 
@@ -60,7 +64,7 @@ object BoardLogic {
     private const val LINE = 18
 
     /** What a tile needs: name, figure and, with [sub], the small line. */
-    fun need(sub: Boolean, font: Float): Float = 14 + (15 + 27 + if (sub) 17 else 0) * font
+    fun need(sub: Boolean, font: Float): Float = 14 + (18 + 27 + if (sub) 17 else 0) * font
 
     /** [tiles] are the front page's, in its order. */
     fun plan(width: Int, height: Int, font: Float, tiles: List<String>): BoardPlan {
@@ -94,16 +98,36 @@ object BoardLogic {
         }.toMap(),
     )
 
-    fun face(ui: FrontUi, tiles: List<String>, questions: Int, leaveAt: LocalTime?, leaveFor: String, person: String, now: LocalDateTime, s: Strings, zone: ZoneId = ZoneId.systemDefault()): BoardFace {
+    fun face(ui: FrontUi, tiles: List<String>, questions: Int, leaveAt: LocalTime?, leaveFor: String, person: String, now: LocalDateTime, s: Strings, zone: ZoneId = ZoneId.systemDefault(), show: BoardShow = BoardShow()): BoardFace {
+        val facts = if (show.titles) ui.facts else untitled(ui.facts, s.get(R.string.w_board_appointment))
         val home = ui.savedAt[FrontSource.HOME]?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime() }
         val homeFresh = home != null && home.isAfter(now.minusMinutes(FrontTiles.OLD_MIN.toLong()))
-        val input = TileInput(ui, now, inbox = questions, zone = zone)
+        val input = TileInput(ui.copy(facts = facts), now, inbox = questions, zone = zone)
         return BoardFace(
-            line = FrontLine.pick(LineInput(now, ui.facts, questions, leaveAt, leaveFor, homeFresh, person), s),
+            line = FrontLine.pick(LineInput(now, facts, questions, leaveAt, if (show.titles) leaveFor else "", homeFresh, person), s),
             questions = questions,
-            tiles = tiles.associateWith { FrontTiles.face(it, input, s) },
+            tiles = tiles.associateWith {
+                // without the figure the tile still opens its section
+                if (it == Sections.MONEY && !show.money) TileFace(sub = Sections.detailRes(it)?.let { id -> s.get(id) }) else FrontTiles.face(it, input, s)
+            },
         )
     }
+
+    /** Appointments keep their time and lose their title; to-dos, dinner and lists are not appointments and stay. */
+    private fun untitled(f: FrontFacts, word: String): FrontFacts = f.copy(
+        today = f.today?.let { d ->
+            d.copy(
+                items = d.items.map { i ->
+                    when (i.kind) {
+                        "event" -> i.copy(title = word, fullTitle = null)
+                        "leave" -> i.copy(title = "", fullTitle = null)
+                        else -> i
+                    }
+                },
+                week = d.week?.map { if (it.kind == "event") it.copy(title = word) else it },
+            )
+        },
+    )
 
     /**
      * A widget keeps showing its last picture. This is the next moment that picture would be wrong without any news: an
@@ -154,7 +178,7 @@ object BoardData {
         val leave = live?.let { Instant.ofEpochMilli(it.departAt).atZone(ZoneId.systemDefault()).toLocalDateTime() }?.takeIf { it.toLocalDate() == LocalDate.now() }
         return BoardLogic.face(
             BoardLogic.ui(saved.facts, saved.savedAt, store.error != null, System.currentTimeMillis()), tiles,
-            NeedsYou.known(ctx).orEmpty().size, leave?.toLocalTime(), live?.title.orEmpty(), status(ctx)?.person.orEmpty(), now, s,
+            NeedsYou.known(ctx).orEmpty().size, leave?.toLocalTime(), live?.title.orEmpty(), status(ctx)?.person.orEmpty(), now, s, show = WidgetPrivacy.board(ctx),
         )
     }
 

@@ -12,7 +12,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,8 +20,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -52,6 +52,7 @@ import io.github.jarvis.companion.share.StagedFile
 import io.github.jarvis.companion.ui.AppLocale
 import io.github.jarvis.companion.ui.CompanionTheme
 import io.github.jarvis.companion.ui.Jarvis
+import io.github.jarvis.companion.ui.kit.LineIcons
 import io.github.jarvis.companion.ui.rememberDocScanner
 import io.github.jarvis.companion.widget.BoardData
 import io.github.jarvis.companion.widget.SheetFrame
@@ -285,15 +286,15 @@ private fun Ask(vm: ScanModel, onDelete: () -> Unit) {
     val first = vm.pages.firstOrNull()
     val picture by produceState<ImageBitmap?>(null, first) { value = first?.let { withContext(Dispatchers.IO) { thumbnail(it) } } }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        picture?.let { Image(it, stringResource(R.string.scan_photo), Modifier.heightIn(max = 140.dp).clip(RoundedCornerShape(12.dp))) }
+        picture?.let { Image(it, stringResource(R.string.scan_photo), Modifier.heightIn(max = 140.dp).clip(Jarvis.Control)) }
         Text(
             if (vm.pages.size > 1) stringResource(R.string.paper_pages, vm.pages.size) + ". " + stringResource(R.string.scan_kept) else stringResource(R.string.scan_kept),
             style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted,
         )
     }
     if (vm.notQueued) Text(stringResource(R.string.scan_not_queued), style = MaterialTheme.typography.bodyLarge, color = Jarvis.Warn)
-    Choice(stringResource(R.string.scan_receipt), stringResource(R.string.scan_receipt_sub)) { vm.send(ScanKind.RECEIPT) }
-    Choice(stringResource(R.string.scan_letter), stringResource(R.string.scan_letter_sub)) { vm.send(ScanKind.LETTER) }
+    Choice(LineIcons.Receipt, stringResource(R.string.scan_receipt), stringResource(R.string.scan_receipt_sub)) { vm.send(ScanKind.RECEIPT) }
+    Choice(LineIcons.Mail, stringResource(R.string.scan_letter), stringResource(R.string.scan_letter_sub)) { vm.send(ScanKind.LETTER) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TalkButton(stringResource(R.string.scan_new_photo)) { vm.drop(again = true) }
         TalkButton(stringResource(R.string.scan_delete), onClick = onDelete)
@@ -301,13 +302,13 @@ private fun Ask(vm: ScanModel, onDelete: () -> Unit) {
 }
 
 @Composable
-private fun Choice(title: String, sub: String, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    Column(
-        Modifier.fillMaxWidth().heightIn(min = 76.dp).clip(shape).background(Jarvis.SurfaceStrong, shape).border(1.dp, Jarvis.Border, shape)
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
+private fun Choice(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 76.dp).clip(Jarvis.Card).background(Jarvis.Surface, Jarvis.Card)
+        .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp),
+    horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    Icon(icon, null, tint = Jarvis.Accent)
+    Column {
         Text(title, style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
         Text(sub, style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted)
     }

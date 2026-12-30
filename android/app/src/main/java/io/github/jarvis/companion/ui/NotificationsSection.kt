@@ -72,6 +72,22 @@ fun NotificationsSection(vm: AppViewModel) {
             },
         )
     }
+    var board by remember { mutableStateOf(io.github.jarvis.companion.widget.WidgetPrivacy.board(ctx)) }
+    fun setBoard(next: io.github.jarvis.companion.widget.BoardShow) { board = next; io.github.jarvis.companion.widget.WidgetPrivacy.setBoard(ctx, next) }
+    SettingsAnchor("notifications/board-titles") {
+        ClearListItem(
+            headlineContent = { Text(stringResource(R.string.nt_board_titles)) },
+            supportingContent = { Text(stringResource(R.string.nt_board_titles_sub)) },
+            trailingContent = { Switch(checked = board.titles, onCheckedChange = { setBoard(board.copy(titles = it)) }) },
+        )
+    }
+    SettingsAnchor("notifications/board-money") {
+        ClearListItem(
+            headlineContent = { Text(stringResource(R.string.nt_board_money)) },
+            supportingContent = { Text(stringResource(R.string.nt_board_money_sub)) },
+            trailingContent = { Switch(checked = board.money, onCheckedChange = { setBoard(board.copy(money = it)) }) },
+        )
+    }
     val recFocus = remember { io.github.jarvis.companion.voice.RecordingFocusSettings.get(ctx) }
     var pauseMedia by remember { mutableStateOf(recFocus.enabled) }
     SettingsAnchor("notifications/pause-media") {

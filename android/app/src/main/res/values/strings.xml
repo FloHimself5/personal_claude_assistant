@@ -49,6 +49,7 @@
     <string name="widget_board_desc">The start page as a widget: the orb with Jarvis\'s line and tiles for your sections. Make it larger for more tiles</string>
     <string name="w_board_sample">Yoga at 18:30.</string>
     <string name="w_board_sample_training">Push</string>
+    <string name="w_board_appointment">Appointment</string>
     <string name="widget_needs">Jarvis: Needs you</string>
     <string name="widget_needs_desc">Lights up when Jarvis waits for your answer. View opens the question, Later hides it for an hour</string>
     <string name="needs_none">Nothing needs your answer</string>
@@ -82,7 +83,7 @@
     <string name="scan_sending_sub">Jarvis is reading the photo. You can close this, it goes on by itself.</string>
     <string name="scan_waiting">Saved, not sent yet</string>
     <string name="scan_waiting_sub">Jarvis is not reachable right now. The photo is saved on this phone and goes out by itself as soon as he is back.</string>
-    <string name="scan_refused">The server did not take the photo. It is still saved: in the app under "Waiting to send" you can try again.</string>
+    <string name="scan_refused">The server did not take the photo. It is still saved: in the app under \"Waiting to send\" you can try again.</string>
     <string name="scan_not_kept">The photo could not be saved. Is the phone\'s storage full? Please take it again.</string>
     <string name="scan_not_queued">That did not work. The photo is still here, try again.</string>
     <!-- more tab, connections, setup, update, notifications, tools (generated pairs with values-de) -->
@@ -2308,6 +2309,10 @@
     <string name="talk_err_expired">That question is no longer open.</string>
     <string name="nt_widget_text">Show message text on widgets</string>
     <string name="nt_widget_text_sub">The last answer, the latest message and Jarvis\'s questions appear on the home screen, where others may see them</string>
+    <string name="nt_board_titles">Appointment titles on the board widget</string>
+    <string name="nt_board_titles_sub">Off: the board shows the time and \"Appointment\", but not what it is</string>
+    <string name="nt_board_money">Money on the board widget</string>
+    <string name="nt_board_money_sub">Off: the Money tile stays, but without the balance and the name</string>
     <string name="w_new_message">New message</string>
     <string name="w_last_message">Latest message</string>
     <string name="w_as_of">As of %1$s</string>

@@ -12,16 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +47,8 @@ import io.github.jarvis.companion.data.InboxLogic
 import io.github.jarvis.companion.ui.Jarvis
 import io.github.jarvis.companion.ui.OrbCanvas
 import io.github.jarvis.companion.ui.OrbState
+import io.github.jarvis.companion.ui.kit.LineIcons
+import io.github.jarvis.companion.ui.kit.TextField
 import io.github.jarvis.companion.ui.markdownToAnnotated
 
 /** The talk sheet while a question waits: its full text and its buttons. The orb asks Jarvis something back. */
@@ -136,14 +134,14 @@ private fun AnswerField(item: InboxItem, onAnswer: (InboxItem, AnswerButton?, St
     var text by rememberSaveable(item.id) { mutableStateOf("") }
     val ok = InboxLogic.canSendText(text)
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
-            text, { text = it }, Modifier.weight(1f).heightIn(min = 56.dp), maxLines = 4, shape = RoundedCornerShape(28.dp),
+        TextField(
+            text, { text = it }, Modifier.weight(1f).heightIn(min = 56.dp), maxLines = 4,
             placeholder = { Text(stringResource(R.string.inbox_answer_hint)) },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { if (ok) onAnswer(item, null, text) }),
         )
         IconButton(onClick = { onAnswer(item, null, text) }, Modifier.size(48.dp), enabled = ok) {
-            Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.ui_send), tint = if (ok) Jarvis.Accent else Jarvis.TextMuted)
+            Icon(LineIcons.Send, stringResource(R.string.ui_send), tint = if (ok) Jarvis.Accent else Jarvis.TextMuted)
         }
     }
 }
