@@ -339,7 +339,8 @@ keyboard, docked at the bottom (40 % of the height, 48 % below 1100x700, 236 px 
 1280x800, >= 44 px at 1024x640, >= 48 px on a small screen), full width, in the Fjord tokens, with an echo line on top that mirrors the text and caret (not on a small screen).
 - **Opens** when Type is pressed or a text input/textarea gets focus from a pointer (touch or mouse; not Tab, not
   code; never for buttons, sliders or checkboxes). **Closes** on the chevron key, on Enter (the form is submitted
-  with `requestSubmit`, so the page's own handlers run), on a tap outside the keyboard and inputs, when the panel of
+  with `requestSubmit`, so the page's own handlers run), on a tap outside the keyboard and inputs (the form's own button, e.g. Send or
+  Pair, closes it with its click, so the button does not move away under the finger), when the panel of
   the focused input closes, and when the page goes idle. The board shrinks to make room; the orb gets small or hides.
 - **Layers:** DE QWERTZ (with the umlauts and sharp s) or EN QWERTY, following the page language (also when switched
   while open); `123` / `ABC` toggles numbers and the symbols `. , ! ? @ - _ / : ; ( ) ' " & + =` and the euro sign;
@@ -351,7 +352,8 @@ keyboard, docked at the bottom (40 % of the height, 48 % below 1100x700, 236 px 
   have no caret: typing appends). A physical keyboard keeps working. Slide-up and key press use only transform and
   opacity; reduced motion drops them. Strings: the `kb*` keys of the app.js table (DE/EN).
 - **New text field in a panel?** Give it `data-kb="add|start|send"` for the Enter label; nothing else is needed.
-- Tests: `tests/js/keyboard_test.js` (pure logic under node) and `tests/test_kiosk_keyboard.py` (static contract).
+- Tests: `tests/js/keyboard_test.js` (pure logic under node) and `tests/test_kiosk_keyboard.py` (static contract); real taps in
+  Chromium: `uv run --with playwright pytest -q tests/test_kiosk_keyboard_tap.py` (skipped without Playwright).
 
 ## Settings: departures, and the glance's hourly weather
 - **Departures** section in Settings: the switch "Show departures" (default on; controls the Today tile and the idle clock, key `jarvis.kiosk.deps`) and a toggle per line (`jarvis.kiosk.lines` = every line ever seen at the stop, it grows; `jarvis.kiosk.lines.hidden` = switched off). A hidden line disappears everywhere departures appear; "Reset" shows all again. The glance returns up to 12 departures so a filter still leaves enough.

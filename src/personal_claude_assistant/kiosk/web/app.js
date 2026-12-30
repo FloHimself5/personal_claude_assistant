@@ -1860,13 +1860,15 @@
   });
   // the on-screen keyboard follows a pointer focusing a text box (not Tab or code), and closes on a tap elsewhere
   let lastPointerAt = 0;
-  function smallScreen() { return getComputedStyle($("chat-form")).position === "fixed"; } // the small layout of style.css
-  document.addEventListener("submit", () => { if (KB.isOpen() && smallScreen()) KB.hide(); });
+  // the button of the form being typed in (Send, Pair, Add, Start): closing on pointerdown would move it away under the
+  // finger and the click would miss it, so that tap closes the keyboard with its click
+  function isKbSubmit(n) { return n.type === "submit" && !!n.form && n.form === KB.active().form; }
+  document.addEventListener("click", (ev) => { if (KB.isOpen() && isKbSubmit(ev.target)) KB.hide(); });
   document.addEventListener("pointerdown", (ev) => {
     lastPointerAt = Date.now();
     if (!KB.isOpen()) return;
     const n = ev.target;
-    if (smallScreen() && n.type === "submit" && n.form === KB.active().form) return; // the button would move away under the finger
+    if (isKbSubmit(n)) return;
     if (KB.owns(n) || n === $("kbd-toggle") || window.JarvisKeyboard.isTextInput(n)) return;
     KB.hide();
   }, true);

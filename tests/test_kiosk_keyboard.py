@@ -96,5 +96,13 @@ def test_keyboard_inputs_declare_their_purpose():
     assert "KB.hide()" in app and 'KB.show($("chat-text"))' in app
 
 
+def test_the_forms_own_button_closes_the_keyboard_on_click_at_every_size():
+    app = _read("app.js")  # real taps: tests/test_kiosk_keyboard_tap.py
+    down = app[app.index("lastPointerAt = Date.now();") :]
+    assert down.index("if (isKbSubmit(n)) return;") < down.index("KB.hide();")
+    assert "if (KB.isOpen() && isKbSubmit(ev.target)) KB.hide();" in app
+    assert "smallScreen" not in app
+
+
 def test_keys_type_the_shifted_character():
     assert "typeChar(applyShift(key," in _read("keyboard.js")
