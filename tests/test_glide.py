@@ -436,7 +436,7 @@ async def test_ends_in_the_night_when_nobody_uses_it(sim):
         ("Farbverlauf an", (True, None, None, "", True)),
         ("Farbverlauf aus!", (False, None, None, "", True)),
         ("Farb Verlauf Sonnenuntergang langsam", (True, "sunset", "slow", "", True)),
-        ("Mach den Farbverlauf im Wohnzimmer an", (True, None, None, "wohnzimmer", True)),
+        ("Mach den Farbverlauf im Flur an", (True, None, None, "flur", True)),
         ("Farbverlauf Kerzenwarm mittel im Büro", (True, "candle", "medium", "buero", True)),
         ("stop the colour glide", (False, None, None, "", False)),
         ("what is a colour glide", (True, None, None, "what is", False)),  # no such lamp: goes to Jarvis

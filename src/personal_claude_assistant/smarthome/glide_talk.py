@@ -63,7 +63,7 @@ LINES = {
         "on": "Farbverlauf: {palette}, {speed}.",
         "off": "Die Farben ruhen, die Lampen sind wie vorher.",
         "idle": "Es läuft kein Farbverlauf.",
-        "none": "Keine Farblampe ist an. Nenne eine, zum Beispiel „Farbverlauf Wohnzimmer“.",
+        "none": "Keine Farblampe ist an. Nenne eine, zum Beispiel „Farbverlauf Flur“.",
         "plain": "{name} kann keine Farben zeigen.",
         "failed": "Die Hue-Bridge antwortet nicht.",
     },

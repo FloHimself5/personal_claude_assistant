@@ -116,7 +116,7 @@ smarthome:
     night: "01:00-06:00"   # ends in this window when nobody has used it for an hour; "" = never
 ```
 
-- **Start, change, end:** "colour glide", "colour glide ocean slow", "Farbverlauf Wohnzimmer", "Farbverlauf an" /
+- **Start, change, end:** "colour glide", "colour glide ocean slow", "Farbverlauf Flur", "Farbverlauf an" /
   "Farbverlauf aus" (no model run; also at the kiosk), the tool `light_glide` in chat, the app's Home section, and
   `POST /home` (docs/app-api.md). The whole message must be the phrase; a lamp, room or group must be named exactly,
   anything else goes to Claude.
