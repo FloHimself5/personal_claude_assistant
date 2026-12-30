@@ -93,7 +93,11 @@ def test_kiosk_selection_caps_rows(store):
     for i in range(10):
         store.add(f"Chore number {i}", due=day(0), source="chat")
     out = kiosk_todos(store.list("open"), NOW)
-    assert len(out["items"]) == 7 and out["today"] == 10
+    assert len(out["items"]) == 7 and out["today"] == 10 == 7 + out["more"]
+    store.add("Old thing", due=day(-9), source="app")
+    out, said = kiosk_todos(store.list("open"), NOW), kiosk_todos_text(store.list("open"), NOW).splitlines()
+    assert (out["today"], out["more"], out["slipped"]) == (10, 3, 1)  # the slipped one is in neither
+    assert sum(ln.startswith("- ") for ln in said) == 7 and said[7] == "and 3 more due"
     assert short_title("a  b\nc") == "a b c"
 
 

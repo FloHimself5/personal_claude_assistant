@@ -45,7 +45,7 @@ def select(rows: list[Todo], now: datetime) -> tuple[list[Todo], list[Todo]]:
 
 def kiosk_todos(rows: list[Todo], now: datetime) -> dict[str, Any]:
     """`{items (<= 7, overdue first), today, slipped, slipped_items}`; `today` counts every eligible item
-    due today or overdue (not just the 7 listed), for the idle screen's one-line count."""
+    due today or overdue, so `today` = the listed ones + `more`; the slipped ones are in neither."""
     due, slipped = select(rows, now)
     overdue_ids = {t.id for t in group_todos(due, now)["Overdue"]}
     items = [
@@ -62,6 +62,7 @@ def kiosk_todos(rows: list[Todo], now: datetime) -> dict[str, Any]:
         "items": items,
         "open": len(due),
         "today": len(due),
+        "more": max(0, len(due) - PANEL_MAX),
         "slipped": len(slipped),
         "slipped_items": [short_title(t.text) for t in slipped[:SLIPPED_MAX]],
         "kiosk": True,

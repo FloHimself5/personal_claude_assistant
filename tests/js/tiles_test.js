@@ -228,6 +228,11 @@ test("fairPick: everybody gets the same share of the lines, the rest as it comes
   assert.deepEqual(T.fairPick([], 3), []);
 });
 
+test("the number at the top is what is listed plus the rest", () => {
+  for (const [total, listed] of [[10, 3], [10, 7], [3, 3], [0, 0]]) assert.equal(listed + T.todoRest(total, listed), total);
+  assert.equal(T.todoRest(undefined, 0), 0);
+});
+
 let failed = 0;
 for (const [name, fn] of tests) {
   try { fn(); console.log("ok  ", name); } catch (e) { failed++; console.log("FAIL", name, "\n", e && e.message); }

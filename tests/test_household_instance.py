@@ -340,6 +340,8 @@ def test_many_todos_are_shared_out_fairly_with_one_count(root, wall):
     view = reader.view(NOW)
     assert [i["who"] for i in view["items"]] == [0, 0, 0, 0, 1, 1, 1]
     assert (view["today"], view["more"]) == (16, 9)
+    # one base everywhere: the number = listed + more, on the page and spoken; slipped ones are apart
+    assert view["today"] == len(view["items"]) + view["more"] == 7 + 9
     assert view["slipped"] == 1 and view["slipped_items"] == ["Long forgotten"] and view["slipped_who"] == [0]
     assert reader.text(NOW).splitlines()[-2:] == ["and 9 more due", "1 slipped (more than 3 days late)"]
     rows = [{"who": w} for w in (0, 0, 0, 1, 2)]

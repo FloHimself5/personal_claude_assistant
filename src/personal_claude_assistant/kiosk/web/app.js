@@ -1144,7 +1144,7 @@
   // the server already filters for the wall (household-safe, due today / overdue, short titles): max 7 rows
   let todos = [];
   // the household's own Jarvis sends everybody's: `people` with a badge each, `who` on every item (todos/wall.py)
-  const NO_TODOS = { today: 0, slipped: 0, slipped_items: [], slipped_who: [], people: [], more: 0, old: [] };
+  const NO_TODOS = { today: 0, slipped: 0, slipped_items: [], slipped_who: [], people: [], old: [] };
   let todoInfo = NO_TODOS;
   async function loadTodos() {
     if (!token) return;
@@ -1203,12 +1203,13 @@
     await loadTodos();
     if (panel !== "today") return;
     fill(body);
-    body.appendChild(el("div", "lab head", t("todosTitle")));
+    body.appendChild(el("div", "lab head", t("todosTitle") + (todoInfo.today ? "  " + todoInfo.today : "")));
     if (!todos.length) body.appendChild(el("p", "muted", t("tile_notodo")));
     if (todos.length) {
       todos.slice(0, 7).forEach((x) => body.appendChild(todoRow(x.text, x.overdue, x.who)));
     }
-    if (todoInfo.more) body.appendChild(el("p", "muted", t("tile_more").replace("%s", todoInfo.more)));
+    const rest = window.JarvisTiles.todoRest(todoInfo.today, Math.min(todos.length, 7));
+    if (rest) body.appendChild(el("p", "muted", t("tile_more").replace("%s", rest)));
     todoInfo.old.forEach((p) => body.appendChild(el("p", "muted", t("todosOld").replace("%s", p.name).replace("%s", p.since))));
     if (todoInfo.slipped) { // collapsed until tapped; the texts stay on the phone otherwise
       const list = el("div", "slipped-list");
@@ -1331,26 +1332,35 @@
     fitWords(tx);
   }
   const full = (box) => box.clientHeight && box.scrollHeight > box.clientHeight + 2;
-  function wallLines(box) { // several people: a fair share of the lines that fit and one count of the rest
+  function todoLines(box) { // a fair share of the lines that fit; the number in the corner = lines + "more"
     const list = pickTodos(todos, 7);
-    const draw = (count, late) => {
+    const draw = (count) => {
       box.textContent = "";
       const rows = window.JarvisTiles.fairPick(list, count);
       rows.forEach((x) => tileLine(box, x.text, x.overdue ? "late" : "", whoBadge(x.who) || el("i", "dot")));
-      const rest = Math.max(0, (todoInfo.today || 0) - rows.length) + (late ? 0 : todoInfo.slipped);
-      if (rest) tileLine(box, t("tile_more").replace("%s", rest), "m");
-      if (late) tileLine(box, t("slipped").replace("%s", todoInfo.slipped), "m");
+      const rest = window.JarvisTiles.todoRest(todoInfo.today, rows.length);
+      const words = [];
+      if (rest) words.push(t("tile_more").replace("%s", rest));
+      if (todoInfo.slipped) words.push(t("slipped").replace("%s", todoInfo.slipped)); // not part of the number
+      while (words.length) { // no room for both on the line: the panel tells about the slipped ones
+        const ln = el("span", "ln m");
+        const tx = el("span", "tx", words.join(" · "));
+        ln.appendChild(tx);
+        box.appendChild(ln);
+        if (words.length < 2 || !tx.clientWidth || tx.scrollWidth <= tx.clientWidth) break;
+        ln.remove();
+        words.pop();
+      }
     };
     let count = list.length;
-    draw(count, !!todoInfo.slipped);
-    if (todoInfo.slipped && count && full(box)) draw(count, false);
-    while (count > 1 && full(box)) draw(--count, false);
+    draw(count);
+    while (count > 1 && full(box)) draw(--count);
     if (!box.firstChild) tileLine(box, t("tile_notodo"), "m");
   }
-  function tileLines(box, list, dots) { // list: [text, class]
+  function tileLines(box, list) { // list: [text, class]
     const draw = (count) => {
       box.textContent = "";
-      list.slice(0, count).forEach((x) => tileLine(box, x[0], x[1], dots && x[1] !== "m" ? el("i", "dot") : null));
+      list.slice(0, count).forEach((x) => tileLine(box, x[0], x[1]));
       if (count < list.length) box.appendChild(el("span", "ln m", t("tile_more").replace("%s", list.length - count)));
     };
     let count = list.length;
@@ -1393,13 +1403,9 @@
       put("tile-today-mid", d.line + (d.direction ? "  " + d.direction : ""));
       put("tile-today-then", deps[1] ? t("tile_then").replace("%s", deps[1].time + " " + deps[1].line) : "");
     }
-    const tl = pickTodos(todos, 7).map((x) => [x.text, x.overdue ? "late" : ""]);
-    if (todoInfo.slipped) tl.push([t("slipped").replace("%s", todoInfo.slipped), "m"]);
-    if (!tl.length) tl.push([t("tile_notodo"), "m"]);
-    $("tile-today-count").textContent = String(Math.max(todoInfo.today || 0, todos.length) || "");
+    $("tile-today-count").textContent = String(todoInfo.today || "");
     $("tile-today-list").classList.toggle("several", todoInfo.people.length > 0);
-    if (todoInfo.people.length) wallLines($("tile-today-list"));
-    else tileLines($("tile-today-list"), tl, true);
+    todoLines($("tile-today-list"));
     // Weather: today's high, the low, the sky and the rain chance; hidden without weather
     if (w) {
       setSkyIcon($("tile-weather-icon"), w);

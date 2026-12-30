@@ -75,6 +75,9 @@
     for (let i = 0; i < items.length && keep.size < max; i++) keep.add(i);
     return items.filter((x, i) => keep.has(i));
   }
+  /** How many due to-dos are not listed: number at the top = listed + this, on the tile and in the panel. The slipped
+   * ones are never in either; they are named on their own. */
+  function todoRest(total, listed) { return Math.max(0, (total || 0) - listed); }
   /** Sizes by place for n visible tiles: one wide, then rows of two halves and three small ones, no hole for any n.
    * heights = the share of each row. Because the size belongs to the place, a tile dragged elsewhere takes it over. */
   function tileSizes(n) {
@@ -607,7 +610,7 @@
   }
 
   const api = {
-    parseOrder, mergeOrder, moveTile, fairPick, tileSizes, slotAt, Press, classifySwipe, clampDay, stepDay, usableDays, sampleHours,
+    parseOrder, mergeOrder, moveTile, fairPick, todoRest, tileSizes, slotAt, Press, classifySwipe, clampDay, stepDay, usableDays, sampleHours,
     dayLabel, checkSvg, RefreshPlanner, STRINGS, ORDER_KEY, LONG_MS, SLOP_PX, SWIPE_PX, REFRESH_GAP_MS, REFRESH_LATE_MS, create,
   };
   root.JarvisTiles = api;
