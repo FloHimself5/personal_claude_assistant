@@ -25,6 +25,8 @@ async def sample_once(
 ) -> int:
     n = 0
     for name in svc.devices:
+        if svc.quiet(name):
+            continue  # it blinks on purpose: not history, and nothing to act on
         try:
             st = await svc.status(name)
             if store:
@@ -84,7 +86,8 @@ def make_rules_runner(
                         continue
                     last[name] = now
                     try:
-                        await rules.observe(await svc.status(name))
+                        if not svc.quiet(svc.resolve(name).name):  # blinking on purpose says nothing
+                            await rules.observe(await svc.status(name))
                     except Exception:  # an unreachable plug must not stop the loop
                         log.debug("plug rule poll failed for %s", name, exc_info=True)
                 with contextlib.suppress(TimeoutError):

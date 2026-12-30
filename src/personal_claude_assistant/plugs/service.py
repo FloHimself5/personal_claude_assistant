@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import time
+from collections.abc import Awaitable, Callable, Container
 from typing import Any
 
 import httpx
@@ -23,6 +24,15 @@ class PlugService:
         self._transport = transport
         self.known: dict[str, tuple[float, bool, float | None]] = {}
         """name -> (monotonic time, on, power_w): freshest state seen through any path."""
+        self.quiet_hosts: Container[str] = ()
+        """Hosts of plugs that blink on purpose right now (plugs/quiet.py)."""
+        self.before_set: Callable[[str], Awaitable[None]] | None = None
+        """Called with the plug name before somebody switches it (a party lets go of the plug first)."""
+
+    def quiet(self, name: str) -> bool:
+        """True while the plug blinks on purpose: no reading is stored, no rule or alert looks at it."""
+        d = self.devices.get(name)
+        return d is not None and d.host in self.quiet_hosts
 
     def resolve(self, name: str) -> PlugDeviceConfig:
         key = name.strip().lower()
@@ -103,12 +113,18 @@ class PlugService:
                 raise PermissionError(
                     f"'{d.name}' is marked critical: switching it off needs an explicit confirmation"
                 )
+        if self.before_set is not None:
+            await self.before_set(d.name)
         self.known.pop(d.name, None)  # the write may have landed even if the read-back fails
         if on is None:
             await c.toggle()
         else:
             await c.set(on)
         return self.to_dict(d, self._remember(d, await c.status()))
+
+    async def pulse(self, name: str, on: bool) -> None:
+        """Only the switch command: no read-back, and `known` stays as it is (one beat of a party)."""
+        await self._client(self.devices[name]).set(on)
 
     async def set_all(self, on: bool) -> list[dict[str, Any]]:
         """Switch every plug ("all lights off"). Critical plugs are never switched off; unreachable ones

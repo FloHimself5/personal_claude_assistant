@@ -148,7 +148,9 @@ class Feature:
         return []
 
     def intercepts(self) -> list[Intercept]:
-        """Handle a plain-text message locally before it reaches the agent (e.g. the fast path)."""
+        """Handle a plain-text message locally before it reaches the agent (e.g. the fast path).
+        Kiosk messages skip it unless the function has the attribute `kiosk_safe = True`: only for something
+        that anybody in the room may do and that never touches the owner's data (see party/)."""
         return []
 
     def today_items(self, now: datetime) -> list[dict[str, Any]]:

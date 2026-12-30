@@ -144,7 +144,8 @@ class Router:
         self.reply_hooks: list[Callable[[str, str, str, list[str], bool], Awaitable[None]]] = []
         """Called after a model reply was posted: (channel, chat_id, text, message_ids, user_turn)."""
         self.intercepts: list[Callable[[IncomingMessage], Awaitable[str | OutgoingMessage | None]]] = []
-        """Tried in order for a plain-text message before the agent; the first non-None result answers it."""
+        """Tried in order for a plain-text message before the agent; the first non-None result answers it.
+        A kiosk message only meets those marked `kiosk_safe` (see `handle`)."""
         self._pending: defaultdict[
             str, list[tuple[str, dict[str, ActionCallback], bool, list[dict], Card | None, CardSent | None]]
         ] = defaultdict(list)
@@ -248,7 +249,8 @@ class Router:
             return
         if is_kiosk_session(msg.session_key):
             # shared display: plain text to its own restricted session; no slash commands, capture,
-            # delegation, intercepts, attachments or incoming hooks (they act on the owner's data)
+            # delegation, intercepts, attachments or incoming hooks (they act on the owner's data), except
+            # the few whose function carries `kiosk_safe = True`
             if self.media and msg.attachments:  # a voice message: transcript only, the audio is dropped
                 routed = await self._transcribe_voice(msg)
                 if routed is None:
@@ -261,6 +263,8 @@ class Router:
                         except Exception:
                             log.exception("incoming hook failed")
             text = msg.text.strip()
+            if text and not text.startswith("/") and await self._intercept(msg, kiosk=True):
+                return
             if text:
                 await self._turns(msg.session_key, msg.channel, msg.chat_id, text, msg.message_id, user=True)
             return
@@ -337,9 +341,12 @@ class Router:
             images=images,
         )
 
-    async def _intercept(self, msg: IncomingMessage) -> bool:
-        """True when an intercept answered `msg` (no agent turn; works while a turn is running)."""
+    async def _intercept(self, msg: IncomingMessage, *, kiosk: bool = False) -> bool:
+        """True when an intercept answered `msg` (no agent turn; works while a turn is running).
+        kiosk: deny by default, only intercepts marked `kiosk_safe` see the message."""
         for fn in self.intercepts:
+            if kiosk and getattr(fn, "kiosk_safe", False) is not True:
+                continue
             try:
                 out = await fn(msg)
             except Exception:

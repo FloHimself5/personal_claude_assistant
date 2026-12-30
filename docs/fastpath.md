@@ -69,6 +69,38 @@ request with `fastpath: <intent>`; the test checks that the fast path answers it
 For other features: `Feature.intercepts()` returns async functions that may answer a plain-text message
 before the agent (see docs/plugins.md).
 
+## Party ("party party")
+
+Its own small feature (`party/`, config `party`, off by default), answered before the agent like the fast path:
+
+```yaml
+party:
+  enabled: true
+  plugs: ["Christmas tree"]        # names from plugs.devices
+  seconds: 15
+  hue:
+    lights: ["Lamp A", "Lamp B"]   # optional, exact names
+    step_seconds: 2.5
+    transition_seconds: 2.3
+```
+
+- "party party" (also "Hey Jarvis, party party", "Partei Partei") starts it, "party stop" / "stop the party" /
+  "Party aus" ends it. The whole message must be the phrase. Again while it runs: longer, never twice.
+- **Name only LED decoration.** A lamp with a heating bulb, a TV, a computer or anything with a motor does not
+  belong there. Critical plugs and `http_ir` devices are refused.
+- The relay is mechanical: one switch a second at most, 0.8 s of rest after each answer (a slow plug skips beats),
+  30 seconds in all, 6 parties an hour. These limits are in `party/service.py`, not in the config.
+- Hue lamps do not follow the beat. Each glides to a new strong colour per step, neighbours on different colours,
+  brightness unchanged. If the bridge does not answer, the plugs party alone. Tune `step_seconds` and
+  `transition_seconds` by eye.
+- The states from before are saved on disk first and stay there until they are restored, so "stop", an error, a
+  restart or a plug out of reach end the same way (up to 6 hours later). Somebody switching the plug through
+  Jarvis ends the party, and that choice stays. A change of a Hue lamp during the party is lost.
+- All instances of a machine share one party (lock and journal in `<root>/shared/locks/`). The plugs count as quiet
+  meanwhile (`plugs/quiet.py`): no readings, rules or alerts, in every instance.
+- Kiosk: messages from a shared display skip all intercepts except functions marked `kiosk_safe = True`. This is
+  the only one.
+
 ## Calendar draft
 
 "Dentist Tuesday 3 pm" / "Zahnarzt Dienstag 15 Uhr" (needs the calendar and a channel with buttons) shows the same Yes/No confirm card as the calendar tool; nothing is saved before Yes. Only short, plain phrases with a clear day and time match; anything else goes to Claude (`calendar_quick_add`, `calendar_week`).

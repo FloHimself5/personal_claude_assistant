@@ -504,6 +504,20 @@ plugs:
   #                           # cycle_done -> "done" notice; still_on -> asks (Switch off / Leave on) while you
   #                           # are away and no partner may be home; needs location, strings EN + DE
 
+# "Party party" (said to the kiosk, spoken or typed in the app, any chat): the named plugs blink for a moment, then
+# everything returns to how it was; "party stop" / "Party aus" ends it. No model run (docs/fastpath.md "Party").
+# Name only LED decoration such as a Christmas tree: NEVER a lamp with a heating bulb (halogen, projector), a TV, a
+# computer or anything with a motor (fridge, fan, pump). Limits in the code: one switch a second, 30 s, 6 parties an hour.
+party:
+  enabled: false
+  plugs: []                   # names from plugs.devices, e.g. ["Christmas tree"]; critical plugs are refused
+  seconds: 15                 # 3-30; "party party" again extends it, 30 s in all
+  phrases: ["party party"]    # the whole message must be the phrase
+  hue:                        # colour lamps that join in (needs smarthome): slow glides, never a flash
+    lights: []                # exact names of lamps, rooms or light groups, e.g. ["Lamp A", "Lamp B"]; empty = none
+    step_seconds: 2.5         # 2-10: a new colour every so many seconds
+    transition_seconds: 2.3   # 1-10: length of the glide (never longer than a step)
+
 # Smart home (Philips Hue, CLIP v2): Jarvis tools home_status / light_set / scene_activate, `/light` (`/licht`)
 # for instant control, GET/POST /api/v1/home and the app's Home tab. Pair the bridge once (press its button,
 # POST /api with generateclientkey) and save {"username", "clientkey"} to data/hue/credentials.json.

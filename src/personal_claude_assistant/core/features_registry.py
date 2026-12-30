@@ -42,6 +42,7 @@ BUILTIN: list[str] = [
     "lidl.feature:LidlFeature",  # after connections: registers itself as a connection
     "regression.feature:RegressionFeature",
     "admin_console.feature:AdminConsoleFeature",
+    "party.feature:PartyFeature",  # "party party": plugs blink, Hue lamps join (before journal intercepts)
     "fastpath.feature:FastPathFeature",
     "memo.feature:MemoFeature",
     "learned.feature:LearnedFeature",

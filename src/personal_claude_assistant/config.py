@@ -2170,6 +2170,39 @@ class PlugsConfig(BaseModel):
     weekly_line: bool = True  # kWh per plug in the weekly review
 
 
+class PartyHueConfig(BaseModel):
+    """Hue lamps that join the party: they glide from one strong colour to the next, never flash."""
+
+    lights: list[str] = Field(default_factory=list, max_length=8)
+    """Names of colour lamps, rooms or light groups, exactly as Jarvis knows them; empty = no lamps."""
+    step_seconds: float = Field(2.5, ge=2, le=10)
+    """A new colour every so many seconds (2 at least: no strobe)."""
+    transition_seconds: float = Field(2.3, ge=1, le=10)
+    """How long the glide takes; never longer than a step."""
+
+
+class PartyConfig(BaseModel):
+    """`party`: "party party" (kiosk, app, any chat) makes the named plugs blink for a moment, then puts them
+    back (party/). The pace of the plugs, the 30 seconds and the parties per hour are limits in the code."""
+
+    enabled: bool = False
+    # Only plugs named here blink. Never name one with a lamp that has a heating bulb (halogen, projector), a
+    # TV, a computer or anything with a motor (fridge, fan, pump): switching these every second breaks them.
+    # LED decoration such as a Christmas tree is fine.
+    plugs: list[str] = Field(default_factory=list, max_length=4)
+    seconds: float = Field(15, ge=3, le=30)
+    phrases: list[str] = Field(default_factory=lambda: ["party party"], min_length=1, max_length=10)
+    """What starts it; the whole message must be the phrase. "party" also matches as "Partei", "parti"..."""
+    hue: PartyHueConfig = Field(default_factory=PartyHueConfig)
+
+    @field_validator("phrases")
+    @classmethod
+    def _phrases(cls, v: list[str]) -> list[str]:
+        if any(not re.search(r"\w", p) or len(p) > 60 for p in v):
+            raise ValueError("party.phrases: each phrase needs a word and at most 60 characters")
+        return v
+
+
 class GuestWifiConfig(BaseModel):
     """`kiosk.guest_wifi`: the guest network shown as a QR code on the kiosk (`GET /api/v1/kiosk/wifi`).
     `source: current` reads the Wi-Fi the host is connected to right now from NetworkManager (no ssid/password
@@ -2311,6 +2344,7 @@ class Settings(BaseModel):
     app: AppConfig = Field(default_factory=AppConfig)
     smarthome: SmarthomeConfig = Field(default_factory=SmarthomeConfig)
     plugs: PlugsConfig = Field(default_factory=PlugsConfig)
+    party: PartyConfig = Field(default_factory=PartyConfig)
     kiosk: KioskConfig = Field(default_factory=KioskConfig)
     kitchen: KitchenConfig = Field(default_factory=KitchenConfig)
     messages: MessagesConfig = Field(default_factory=MessagesConfig)

@@ -7,7 +7,7 @@ from __future__ import annotations
 FEATURE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Household", ("kitchen", "mealplan", "lists", "expenses", "lidl", "smarthome", "smarthome_auto", "plugs",
                    "smarthome_groups", "recipe_drafts", "reminders", "care", "routines_care", "routines",
-                   "kiosk_wake", "kiosk_rooms")),
+                   "kiosk_wake", "kiosk_rooms", "party")),
     ("Papers", ("library", "files", "vault", "mail_listener", "mail_triage", "mail_auto", "paperwork",
                 "contracts")),
     ("Us & people", ("us", "birthdays", "messages", "calendar", "jokes", "household")),
@@ -33,7 +33,7 @@ FEATURE_LABELS = {
     "lidl": "Lidl receipts", "us": "Shared space", "app": "Phone app", "delegation": "Sub-agents",
     "context": "Day facts", "devbridge": "Developer inbox", "credits": "Credits",
     "fastpath": "Fast path", "notify": "Web push", "findphone": "Find my phone",
-    "todos_upkeep": "To-do upkeep", "power": "Power and outages",
+    "todos_upkeep": "To-do upkeep", "power": "Power and outages", "party": "Party lights",
 }  # fmt: skip
 GROUP_ORDER = [g for g, _ in FEATURE_GROUPS] + ["Plugins", "Other"]
 
@@ -64,6 +64,7 @@ LABELS_DE = {
     "lists": "Listen", "workouts": "Training", "birthdays": "Geburtstage", "expenses": "Ausgaben",
     "contracts": "Verträge", "paperwork": "Papierkram", "learning": "Sprachenlernen", "jokes": "Witze",
     "backup": "Backup", "security": "Sicherheit", "autonomy": "Automatik", "overview": "Übersicht",
+    "party": "Partylicht",
 }  # fmt: skip
 
 

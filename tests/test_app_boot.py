@@ -639,3 +639,32 @@ async def test_kiosk_token_is_denied_on_every_route_off_the_allow_list(home, mon
                 leaked.append((method, path, resp.status_code))
             denied += 1
         assert leaked == [] and denied > 300
+
+
+async def test_party_party_reaches_the_party_from_a_kiosk_and_the_app(home, monkeypatch):
+    """The wiring, with a plug that does not answer: Jarvis says so at once, no model is asked, and the
+    evening journal does not take the phrase for its answer."""
+    from personal_claude_assistant.party.texts import LINES
+
+    cfg = yaml.safe_load((home / "config.yaml").read_text())
+    cfg["plugs"] = {"enabled": True, "devices": [{"name": "Tree", "host": "127.0.0.1:1", "gen": 3}]}
+    cfg["party"] = {"enabled": True, "plugs": ["Tree"]}
+    cfg["notes"] = {"enabled": True, "journal_enabled": True}
+    (home / "config.yaml").write_text(yaml.safe_dump(cfg))
+    devices = DeviceStore(load_settings("config.yaml").data_dir / "app.db")
+    kiosk_code = devices.new_code("owner1", role="kiosk")[0]
+    devices.close()
+    async with running_app(monkeypatch) as (app, c, code):
+        names = [getattr(f, "__qualname__", "") for f in app.router.intercepts]
+        safe = [f for f in app.router.intercepts if getattr(f, "kiosk_safe", False)]
+        assert "NotesService.intercept" in names
+        assert names.index("PartyService.handle") < names.index("NotesService.intercept")
+        assert len(safe) == 1
+        for pair_code in (kiosk_code, code):
+            r = await c.post("/api/v1/pair", json={"code": pair_code, "device_name": "x"})
+            auth = {"Authorization": f"Bearer {r.json()['token']}"}
+            r = await c.post("/api/v1/chat", headers=auth, json={"text": "Party party!"})
+            assert r.status_code == 200
+            await app.ctx.channels["app"].drain()
+            last = (await c.get("/api/v1/messages", headers=auth)).json()["messages"][-1]["text"]
+            assert last in (*LINES["en"]["silent"], *LINES["de"]["silent"])

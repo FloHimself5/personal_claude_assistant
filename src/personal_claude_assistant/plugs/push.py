@@ -149,6 +149,8 @@ class PlugPush:
                     return
                 base = self.svc.to_dict(self.svc.devices[name], PlugStatus(bool(sw["output"])))
             st = self._last[name] = merge_switch(base, sw)
+            if self.svc.quiet(name):  # it blinks on purpose; the fallback poll looks again afterwards
+                return
             t0 = time.perf_counter()
             before = self.rules.triggers
             await self.rules.observe(st)

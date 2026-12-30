@@ -11,6 +11,7 @@ from ..core.notice import DEFAULT_LANGUAGE, stored_language
 from .alerts import PlugAlerts
 from .energy import energy_report, energy_text, weekly_line
 from .push import PlugPush
+from .quiet import QuietPlugs, common_dir
 from .readings import ReadingsStore, register_routes
 from .rules import PlugRules
 from .sampler import make_rules_runner, make_runner
@@ -45,6 +46,7 @@ class PlugsFeature(Feature):
 
     def build(self, ctx: FeatureContext, cfg: PlugsConfig) -> Any | None:
         self.svc = PlugService(cfg, self.transport)
+        self.svc.quiet_hosts = QuietPlugs(common_dir(getattr(ctx, "settings", None), ctx.data_dir))
         home = ctx.get("smarthome")
         if home is not None and any(d.light for d in cfg.devices):
             from .lights import LightPlugs
