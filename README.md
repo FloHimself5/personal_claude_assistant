@@ -118,7 +118,7 @@ For macOS and Linux. You need git, [uv](https://docs.astral.sh/uv/) (it brings i
 ```sh
 git clone https://github.com/FloHimself5/personal_claude_assistant.git
 cd personal_claude_assistant
-uv sync                                  # on Linux, for voice messages: uv sync --extra voice
+uv sync                                  # Linux with voice: uv sync --extra voice
 cp config.example.yaml config.yaml
 cp .env.example .env
 cp -r workspace.example workspace        # personality and memory, plain text files
@@ -147,8 +147,8 @@ the same account. Then, on the computer:
 tailscale serve --bg 8787                # prints a private https address
 ```
 
-Put that address into `config.yaml` as `public_url` under `dashboard:` and restart Jarvis. It changes nothing in
-Tailscale by itself unless you switch that on (`connectivity` in the same file).
+Put that address into `config.yaml` as `public_url` under `dashboard:` and restart Jarvis. Jarvis changes
+nothing in Tailscale by itself unless you switch that on (`connectivity` in the same file).
 
 **5. Get the app and pair it.** Build it with `cd android && ./gradlew assembleDebug` and install it
 ([android/README.md](android/README.md)); there is no ready-made download. Then scan the code that this shows:
