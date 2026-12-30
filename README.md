@@ -102,7 +102,7 @@ tools it needs). Only the emulator is used, never a real phone or your real data
 
 <!-- readme-for: 0.8 -->
 <!-- auto:stats -->
-Version **0.8.18** (Android app 0.8.18) · 56 pluggable built-in features · about 187 MCP tools · about 4254 tests
+Version **0.8.19** (Android app 0.8.19) · 57 pluggable built-in features · about 188 MCP tools · about 4306 tests
 <!-- /auto:stats -->
 
 ```mermaid
@@ -282,6 +282,7 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 | `regression` | Weekly tool-choice regression (Sunday night, admin instance only); `/regression` runs it now |
 | `admin_console` | AdminConsoleFeature: the Mac admin app's server side, built only on the admin instance |
 | `party` | The party feature: "party party" on the kiosk, in the app or any chat (docs/fastpath.md) |
+| `smarthome_glide` | The light mode "Colour glide": phrases, tool ``light_glide``, its loop (smarthome/glide.py) |
 | `fastpath` | The fastpath feature: an intercept in front of the agent for lights, shopping list, timers, reminders |
 | `memo` | The memo feature: a long voice message (or one starting with "memo"/"Notiz", or `/memo <text>`) is split |
 | `learned` | The learned feature: weekly "What Jarvis learned" card, `/learned`, the `learned_review` chat tool |
