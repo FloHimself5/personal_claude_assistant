@@ -2312,7 +2312,7 @@
     <string name="nt_board_titles">Appointment titles on the board widget</string>
     <string name="nt_board_titles_sub">Off: the board shows the time and \"Appointment\", but not what it is</string>
     <string name="nt_board_money">Money on the board widget</string>
-    <string name="nt_board_money_sub">Off: the Money tile stays, but without the balance and the name</string>
+    <string name="nt_board_money_sub">Shows the Money tile with the balance and the name, where others may see it. Off: no Money tile</string>
     <string name="w_new_message">New message</string>
     <string name="w_last_message">Latest message</string>
     <string name="w_as_of">As of %1$s</string>

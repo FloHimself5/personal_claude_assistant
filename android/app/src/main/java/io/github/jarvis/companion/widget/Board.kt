@@ -43,7 +43,7 @@ import java.util.concurrent.TimeUnit
 data class BoardPlan(val rows: List<List<String>>, val sub: Boolean, val orbDp: Int, val headDp: Int, val lines: Int)
 
 /** What the board may show of private things ([WidgetPrivacy], two switches in the settings). */
-data class BoardShow(val titles: Boolean = true, val money: Boolean = true)
+data class BoardShow(val titles: Boolean = WidgetPrivacy.BOARD_TITLES_DEFAULT, val money: Boolean = WidgetPrivacy.BOARD_MONEY_DEFAULT)
 
 /** Everything the "Jarvis board" draws. */
 data class BoardFace(val line: String, val questions: Int, val tiles: Map<String, TileFace>)
@@ -106,12 +106,12 @@ object BoardLogic {
         return BoardFace(
             line = FrontLine.pick(LineInput(now, facts, questions, leaveAt, if (show.titles) leaveFor else "", homeFresh, person), s),
             questions = questions,
-            tiles = tiles.associateWith {
-                // without the figure the tile still opens its section
-                if (it == Sections.MONEY && !show.money) TileFace(sub = Sections.detailRes(it)?.let { id -> s.get(id) }) else FrontTiles.face(it, input, s)
-            },
+            tiles = allowed(tiles, show).associateWith { FrontTiles.face(it, input, s) },
         )
     }
+
+    /** Without the money switch there is no Money tile at any size; the next tile takes its place and nothing is loaded for it. */
+    fun allowed(tiles: List<String>, show: BoardShow): List<String> = if (show.money) tiles else tiles - Sections.MONEY
 
     /** Appointments keep their time and lose their title; to-dos, dinner and lists are not appointments and stay. */
     private fun untitled(f: FrontFacts, word: String): FrontFacts = f.copy(
@@ -160,11 +160,12 @@ object BoardData {
     fun status(ctx: Context): Status? =
         OfflineCache.shared(ctx).getJson("status")?.let { runCatching { parseStatus(it) }.getOrNull() }
 
-    /** The front page's tiles on this phone, in its order. */
+    /** The front page's tiles on this phone, in its order, as far as a home screen may show them. */
     fun tiles(ctx: Context, status: Status?): List<String> {
         FrontStore.init(ctx)
         val admin = Roles.isAdmin(status?.role)
-        return TileChoice.shown(FrontStore.tiles) { Sections.available(it, status?.features, hasDashboard = status != null, admin = admin) }
+        val shown = TileChoice.shown(FrontStore.tiles) { Sections.available(it, status?.features, hasDashboard = status != null, admin = admin) }
+        return BoardLogic.allowed(shown, WidgetPrivacy.board(ctx))
     }
 
     private fun controller(ctx: Context, scope: kotlinx.coroutines.CoroutineScope, api: Api?) =

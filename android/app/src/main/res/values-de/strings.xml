@@ -2311,7 +2311,7 @@
     <string name="nt_board_titles">Termintitel auf dem Tafel-Widget</string>
     <string name="nt_board_titles_sub">Aus: Die Tafel zeigt die Uhrzeit und \"Termin\", aber nicht, worum es geht</string>
     <string name="nt_board_money">Geld auf dem Tafel-Widget</string>
-    <string name="nt_board_money_sub">Aus: Die Kachel Geld bleibt, aber ohne Betrag und Namen</string>
+    <string name="nt_board_money_sub">Zeigt die Kachel Geld mit Betrag und Namen, wo andere sie sehen können. Aus: keine Kachel Geld</string>
     <string name="w_new_message">Neue Nachricht</string>
     <string name="w_last_message">Letzte Nachricht</string>
     <string name="w_as_of">Stand %1$s</string>

@@ -93,10 +93,20 @@ class BoardWidgetTest {
 
     private fun BoardFace.words() = (listOf(line) + tiles.values.flatMap { listOfNotNull(it.big, it.sub) + it.lines }).joinToString(" | ")
 
-    @Test fun titlesAndMoneyShowByDefault() {
-        assertTrue(WidgetPrivacy.BOARD_TITLES_DEFAULT && WidgetPrivacy.BOARD_MONEY_DEFAULT)
+    @Test fun byDefaultTitlesShowAndMoneyNever() {
+        assertEquals(BoardShow(titles = true, money = false), BoardShow())
         val f = privateFace(BoardShow(), item("event", "18:30"))
-        assertTrue(f.words(), "Yoga" in f.words() && "Sam" in f.words() && "12" in f.tiles[Sections.MONEY]!!.big!!)
+        assertTrue(f.words(), "Yoga" in f.words())
+        assertFalse(f.words(), "Sam" in f.words() || Sections.MONEY in f.tiles)
+        val mine = listOf(Sections.MONEY) + (all - Sections.MONEY)
+        for (h in 60..900 step 20) assertFalse("height $h", Sections.MONEY in BoardLogic.plan(340, h, 1f, BoardLogic.allowed(mine, BoardShow())).rows.flatten())
+    }
+
+    @Test fun moneyShowsOnceSwitchedOn() {
+        val on = BoardShow(money = true)
+        assertEquals(all, BoardLogic.allowed(all, on))
+        val f = privateFace(on, item("event", "18:30"))
+        assertTrue("12" in f.tiles[Sections.MONEY]!!.big!! && "Sam" in f.tiles[Sections.MONEY]!!.sub!!)
     }
 
     @Test fun withoutTitlesOnlyTheTimeIsLeft() {
@@ -104,19 +114,12 @@ class BoardWidgetTest {
         val f = privateFace(hide, item("event", "18:30"))
         assertEquals("Next at 18:30: Appointment.", f.line)
         assertEquals("18:30", f.tiles[Sections.TODAY]?.big)
-        assertTrue("money has its own switch", "Sam" in f.words())
+        assertTrue("money has its own switch", "Sam" in privateFace(BoardShow(titles = false, money = true)).words())
         // the other ways a title gets into the line: leave-by (row and live), and tomorrow
         val cases = listOf(privateFace(hide, item("leave", "17:30")), privateFace(hide, item("event", "18:30"), leaveFor = "Yoga"), privateFace(hide, at = now.withHour(19)))
         for (c in cases) assertFalse(c.words(), "Yoga" in c.words() || "Lawyer" in c.words())
         assertTrue("17:30" in cases[0].line && "17:20" in cases[1].line && "Appointment" in cases[2].line)
         assertTrue("Lawyer" in privateFace(BoardShow(), at = now.withHour(19)).line)
-    }
-
-    @Test fun withoutMoneyTheTileSaysNothingAboutIt() {
-        val f = privateFace(BoardShow(money = false), item("event", "18:30"))
-        assertEquals(null, f.tiles[Sections.MONEY]?.big)
-        assertFalse(f.words(), "Sam" in f.words() || "12" in f.tiles[Sections.MONEY]!!.sub!!)
-        assertTrue("titles have their own switch", "Yoga" in f.words())
     }
 
     @Test fun oldFiguresShowTheirTime() {

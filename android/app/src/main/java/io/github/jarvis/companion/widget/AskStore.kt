@@ -16,9 +16,9 @@ import java.util.concurrent.TimeUnit
 
 /** What widgets may show: a home screen is easily read by others. Stays on this phone. */
 object WidgetPrivacy {
-    /** The board shows appointment titles and money until switched off; one line each to change what a new phone starts with. */
+    /** The board starts with appointment titles and without money; each has its own switch in the settings. */
     const val BOARD_TITLES_DEFAULT = true
-    const val BOARD_MONEY_DEFAULT = true
+    const val BOARD_MONEY_DEFAULT = false
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("widget_privacy", Context.MODE_PRIVATE)
 
@@ -38,6 +38,7 @@ object WidgetPrivacy {
     fun setBoard(ctx: Context, show: BoardShow) {
         prefs(ctx).edit().putBoolean("board_titles", show.titles).putBoolean("board_money", show.money).apply()
         WidgetRefresh.all(ctx)
+        if (show.money) WidgetWork.refreshNow(ctx, force = false) // its figure was not loaded so far
     }
 }
 
