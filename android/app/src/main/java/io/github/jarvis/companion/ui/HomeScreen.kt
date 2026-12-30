@@ -52,13 +52,15 @@ import io.github.jarvis.companion.ui.kit.Switch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(home: HomeController, plugs: PlugsController? = null, modifier: Modifier = Modifier, onOpenConnections: () -> Unit = {}, onLeaving: (() -> Unit)? = null) {
+fun HomeScreen(home: HomeController, plugs: PlugsController? = null, room: HomeRoomController? = null, modifier: Modifier = Modifier, onOpenConnections: () -> Unit = {}, onLeaving: (() -> Unit)? = null) {
     val ui by home.state.collectAsStateWithLifecycle()
     val plugsUi = plugs?.state?.collectAsStateWithLifecycle()?.value
+    val roomUi = room?.state?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(Unit) { home.refresh(force = false); plugs?.refresh() }
+    if (room != null) RoomLife(room, watch = !roomUi?.rooms.isNullOrEmpty())
     PullToRefreshBox(
         isRefreshing = ui.loading,
-        onRefresh = { home.refresh(force = true); plugs?.refresh() },
+        onRefresh = { home.refresh(force = true); plugs?.refresh(); room?.load() },
         modifier = modifier.fillMaxSize(),
     ) {
         plugsUi?.confirm?.let { name ->
@@ -79,6 +81,9 @@ fun HomeScreen(home: HomeController, plugs: PlugsController? = null, modifier: M
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (room != null && !roomUi?.rooms.isNullOrEmpty()) {
+                item(key = "room") { RoomCard(room, roomUi!!, ui, plugsUi) }
+            }
             if (state == null) {
                 item {
                     Text(

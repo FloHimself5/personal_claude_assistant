@@ -1952,6 +1952,14 @@
     <string name="ui_no_app_for_link">Keine App kann diesen Link öffnen</string>
     <string name="ui_home_all_on">Alle an</string>
     <string name="ui_home_all_off">Alle aus</string>
+    <string name="ui_room_picture">Bild des Raums: %1$s</string>
+    <string name="ui_room_hint">Tippe im Bild auf ein Licht oder Gerät, um es zu schalten.</string>
+    <string name="ui_room_all_on">Raum an</string>
+    <string name="ui_room_all_off">Raum aus</string>
+    <string name="ui_room_loading">Bild wird geladen…</string>
+    <string name="ui_room_no_picture">Das Bild kann gerade nicht gezeigt werden.</string>
+    <string name="ui_room_on">An</string>
+    <string name="ui_room_off">Aus</string>
     <string name="ui_plugs">Steckdosen</string>
     <string name="ui_plug_unreachable">Nicht erreichbar</string>
     <string name="ui_plug_confirm_off">Diese Steckdose ist als kritisch markiert. Trotzdem ausschalten?</string>

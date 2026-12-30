@@ -15,6 +15,8 @@ data class HomeUi(
     val home: HomeState? = null,
     val loading: Boolean = false,
     val error: String? = null,
+    /** The last look at the lights failed: [home] is an old state. */
+    val stale: Boolean = false,
 )
 
 /** Smart-home tab state: loads `/home`, sends actions with an optimistic local update. */
@@ -26,15 +28,22 @@ class HomeController(
     private val _state = MutableStateFlow(HomeUi())
     val state: StateFlow<HomeUi> = _state
 
-    fun refresh(force: Boolean = true) {
+    // a look at the lights that overlapped a switch may show the state before it
+    private var switches = 0
+    private var sending = 0
+
+    /** [quiet]: the regular look while the page is open, without the spinner. */
+    fun refresh(force: Boolean = true, quiet: Boolean = false) {
         val a = api() ?: return
-        _state.update { it.copy(loading = true) }
+        if (!quiet) _state.update { it.copy(loading = true) }
         scope.launch {
+            val before = switches
             try {
                 val home = a.home(refresh = force)
-                _state.update { it.copy(home = home, loading = false, error = null) }
+                val current = sending == 0 && before == switches
+                _state.update { it.copy(home = if (current || it.home == null) home else it.home, loading = if (quiet) it.loading else false, error = null, stale = false) }
             } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = e.message ?: "$e") }
+                _state.update { it.copy(loading = if (quiet) it.loading else false, error = e.message ?: "$e", stale = true) }
             }
         }
     }
@@ -85,10 +94,13 @@ class HomeController(
 
     private fun send(body: JSONObject) {
         val a = api() ?: return
+        switches++
+        sending++
         scope.launch {
             try {
-                val (_, home) = a.homeAction(body)
-                _state.update { it.copy(home = home, error = null) }
+                val (_, home) = try { a.homeAction(body) } finally { sending-- }
+                // of several switches at once ("Room off") only the last answer knows them all
+                _state.update { it.copy(home = if (sending == 0) home else it.home, error = null, stale = false) }
             } catch (e: Exception) {
                 onError(e)
                 refresh(force = true) // undo the optimistic change

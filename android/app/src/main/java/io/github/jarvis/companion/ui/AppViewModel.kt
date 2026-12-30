@@ -195,6 +195,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Plugs section of the Home tab (Shelly), hidden when the server has no `/plugs`. */
     val plugs = PlugsController(safeScope, { api }, ::handleError)
 
+    /** The room picture of the Home tab; empty when the server has no room. */
+    val room = HomeRoomController(safeScope, { api }, home, plugs, offlineCache, io.github.jarvis.companion.data.RoomPictureStore(java.io.File(app.filesDir, "home_rooms")))
+
     /** Kitchen page (shopping, stock, recipes, scan), shown when the server reports `features.kitchen`. */
     val kitchen = KitchenController(safeScope, { api }, ::handleError, app.appStrings(), { _state.value.status?.features?.get("expenses") == true }, offlineCache) { _state.value.status?.instanceName.orEmpty() }.also { it.offline = offline }
 
@@ -415,6 +418,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         lastEventId = null
         home.clear()
         plugs.clear()
+        room.clear()
         front.clear()
         kitchen.clear()
         money.clear(keepOutbox = keep)

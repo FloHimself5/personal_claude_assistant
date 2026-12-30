@@ -1953,6 +1953,14 @@
     <string name="ui_no_app_for_link">No app can open this link</string>
     <string name="ui_home_all_on">All on</string>
     <string name="ui_home_all_off">All off</string>
+    <string name="ui_room_picture">Picture of the room: %1$s</string>
+    <string name="ui_room_hint">Tap a light or device in the picture to switch it.</string>
+    <string name="ui_room_all_on">Room on</string>
+    <string name="ui_room_all_off">Room off</string>
+    <string name="ui_room_loading">Loading the picture…</string>
+    <string name="ui_room_no_picture">The picture cannot be shown right now.</string>
+    <string name="ui_room_on">On</string>
+    <string name="ui_room_off">Off</string>
     <string name="ui_plugs">Plugs</string>
     <string name="ui_plug_unreachable">Unreachable</string>
     <string name="ui_plug_confirm_off">This plug is marked critical. Switch it off anyway?</string>

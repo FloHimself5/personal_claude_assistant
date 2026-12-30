@@ -824,6 +824,17 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
         return o.optString("text") to parseHome(o.getJSONObject("home"))
     }
 
+    /** `GET /home/rooms`: the room pictures' description as text; 404 from an older server. */
+    suspend fun homeRooms(): String = callText(request("/home/rooms").build())
+
+    /** One room picture; the names were checked by [parseRooms]. */
+    suspend fun homeRoomPicture(room: String, picture: String): ByteArray = withContext(Dispatchers.IO) {
+        downloadHttp.newCall(request("/home/rooms/$room/$picture").build()).execute().use { r ->
+            if (!r.isSuccessful) throw ApiException(r.code, "HTTP ${r.code}")
+            r.body.bytes()
+        }
+    }
+
     /** Shelly plugs (`GET /plugs`); 404 (ApiException) when the feature is off. */
     override suspend fun plugs(): List<Plug> = parsePlugs(call(request("/plugs").build()))
 
