@@ -659,7 +659,8 @@ async def test_party_party_reaches_the_party_from_a_kiosk_and_the_app(home, monk
         safe = [f for f in app.router.intercepts if getattr(f, "kiosk_safe", False)]
         assert "NotesService.intercept" in names
         assert names.index("PartyService.handle") < names.index("NotesService.intercept")
-        assert len(safe) == 1
+        # on purpose a short list: what anybody in front of the kiosk may start
+        assert {f.__qualname__ for f in safe} == {"PartyService.handle", "GlideTalk.handle"}
         for pair_code in (kiosk_code, code):
             r = await c.post("/api/v1/pair", json={"code": pair_code, "device_name": "x"})
             auth = {"Authorization": f"Bearer {r.json()['token']}"}

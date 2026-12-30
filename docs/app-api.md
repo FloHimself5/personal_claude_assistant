@@ -534,6 +534,19 @@ Light group aliases (`smarthome.aliases`) appear at the end of `groups` as one e
 `grouped_light` `alias:<name>` (send it as `type: grouped_light`, or `type: alias`), the member `lights` folded in
 and the `scenes` of the room the lights are in. Switching the entry switches every member together.
 
+The light mode "Colour glide" (docs/fastpath.md; absent when `smarthome.glide.enabled` is off): every light and group
+has `glide`, `{"palette": "ocean", "speed": "slow"}` or `null` (a group: that of its first gliding light), and the
+answer carries the choices, in the order to show them:
+
+```json
+{"glide": {"palettes": [{"id": "ocean", "name": {"en": "Ocean", "de": "Ozean"}, "colors": ["#0046ff", "…"]}],
+           "speeds": [{"id": "slow", "name": {"en": "Slow", "de": "Langsam"}, "seconds": 30.0}],
+           "default": {"palette": "candle", "speed": "slow"}}}
+```
+
+`POST /home {"action": "glide", "type": "light|grouped_light", "id", "palette"?, "speed"?}` starts or changes it (what is
+left out stays, else the default), with `"on": false` ends it. `400` for an unknown name or a target without colours.
+
 `404` when `smarthome.enabled` is off, `502` when the bridge is unreachable or refuses (message in `detail`).
 
 ### `GET /home/rooms`, `GET /home/rooms/{room}/{picture}`

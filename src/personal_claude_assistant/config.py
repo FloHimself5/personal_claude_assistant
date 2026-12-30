@@ -1576,6 +1576,19 @@ class SmarthomeAutoConfig(BaseModel):
     credentials makes sure a shared home is switched once)."""
 
 
+class GlideConfig(BaseModel):
+    """The light mode "Colour glide" (smarthome/glide.py): colour lamps move softly from colour to colour."""
+
+    enabled: bool = True
+    lights: list[str] = Field(default_factory=list, max_length=20)
+    """What "colour glide" means when no lamp or room is named: lights, rooms or light groups by name; empty =
+    the colour lamps that are on."""
+    hours: float = Field(6, gt=0, le=24)
+    """It ends by itself after so many hours."""
+    night: str = Field("01:00-06:00", pattern=r"^(([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d)?$")
+    """In this window it ends when nobody has used it for an hour; "" = never."""
+
+
 class SmarthomeConfig(BaseModel):
     """Philips Hue lights: Jarvis tools (home_status, light_set, scene_activate), `/light` and
     ``/api/v1/home`` for the app."""
@@ -1588,6 +1601,7 @@ class SmarthomeConfig(BaseModel):
     scenes of their room); members stay addressable by their own names. ``auto.arrive_rooms`` and
     ``leave_rooms`` accept them too. Jarvis can create one from chat (admin only)."""
     auto: SmarthomeAutoConfig = Field(default_factory=SmarthomeAutoConfig)
+    glide: GlideConfig = Field(default_factory=GlideConfig)
 
 
 class KitchenConfig(BaseModel):

@@ -7,10 +7,13 @@ import logging
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .hue import HueClient, HueError
 from .model import MIREK_MAX, MIREK_MIN, Group, Home, Light, Scene, build_home, home_json
+
+if TYPE_CHECKING:
+    from .glide import ColourGlide
 
 log = logging.getLogger(__name__)
 
@@ -133,6 +136,24 @@ class Target:
     group: Group | None = None
     members: list[Target] = field(default_factory=list)
     """alias: the lights/rooms it controls together"""
+
+
+def target_ids(t: Target) -> list[str]:
+    """The lights behind a target, each once."""
+    ids = [
+        i for m in t.members or [t] for i in ([m.light.id] if m.light else m.group.lights if m.group else [])
+    ]
+    return list(dict.fromkeys(ids))
+
+
+class Automatic:
+    """The lights as an automation switches them (`HomeService.automatic`), e.g. "TV on -> lamps on"."""
+
+    def __init__(self, home: HomeService) -> None:
+        self.home = home
+
+    async def set(self, target: str, on: bool | None = None) -> str:
+        return await self.home.set(target, on=on, automatic=True)
 
 
 _FILLER = {
@@ -305,8 +326,14 @@ class HomeService:
         self.client = client
         self.light_plugs: Any = None
         """Set by the plugs feature: smart plugs flagged `light: true` (switch(on), states())."""
+        self.glide: ColourGlide | None = None
+        """The light mode "Colour glide" (set by its feature). Every command here goes past it first."""
         self.aliases: dict[str, list[str]] = dict(aliases or {})
         """Group aliases (smarthome.aliases): name -> light/room names, always switched together."""
+
+    @property
+    def automatic(self) -> Automatic:
+        return Automatic(self)
 
     def set_alias(self, name: str, members: list[str]) -> None:
         self.remove_alias(name)
@@ -322,14 +349,24 @@ class HomeService:
     async def status_text(self) -> str:
         """Always a fresh read: lights can change outside (Hue app, switch, motion) within the cache TTL."""
         try:
-            return status_text(await self.home(force=True), self.aliases)
+            home = await self.home(force=True)
         except HueError as e:
             return str(e)
+        text = status_text(home, self.aliases)
+        if self.glide is not None and (view := self.glide.view()):
+            from .glide import in_words
+
+            text += "\n" + in_words(view, home)
+        return text
 
     async def status_json(self, force: bool = False) -> dict[str, Any]:
         out = home_json(await self.home(force), self.aliases)
         if self.light_plugs is not None and (extra := await self.light_plugs.states()):
             out["extra_lights"] = extra
+        if self.glide is not None:
+            from .glide_talk import add_to_json
+
+            add_to_json(out, self.glide.view())
         return out
 
     async def switch_light_plugs(self, on: bool) -> tuple[list[str], list[str]]:
@@ -357,15 +394,18 @@ class HomeService:
         brightness: float | None = None,
         color: str | None = None,
         ct: Any = None,
+        *,
+        automatic: bool = False,
     ) -> str:
-        """Free-text target; returns a short confirmation or an error sentence."""
+        """Free-text target; returns a short confirmation or an error sentence. automatic: a rule asks, not a
+        person: its "on" also ends a colour glide."""
         try:
             toggle = on is None and brightness is None and not color and ct in (None, "")
             home = await self.home(force=toggle)  # a toggle must see the real state, not a cached one
             t = resolve(home, target or "all", self.aliases)
             if t is None:
                 return f"No light, room or zone matches '{target}'."
-            msg = await self._apply(t, on, brightness, color, ct)
+            msg = await self._apply(t, on, brightness, color, ct, automatic)
         except (HueError, ValueError) as e:
             return str(e)
         if on is not None and brightness is None and not color and ct in (None, "") and self._is_all(target):
@@ -389,6 +429,10 @@ class HomeService:
     ) -> str:
         """For the app API: rtype light | grouped_light. Raises HueError/ValueError/LookupError."""
         home = await self.home(force=on is None and brightness is None and not color and ct in (None, ""))
+        return await self._apply(self._by_id(home, rtype, rid), on, brightness, color, ct)
+
+    def _by_id(self, home: Home, rtype: str, rid: str) -> Target:
+        """Raises ValueError/LookupError."""
         if rtype == "light":
             lt = home.lights.get(rid)
             if lt is None:
@@ -407,16 +451,49 @@ class HomeService:
             t = Target("group", "all lights" if g.kind == "all" else g.name, "grouped_light", rid, group=g)
         else:
             raise ValueError("type must be light or grouped_light")
-        return await self._apply(t, on, brightness, color, ct)
+        return t
+
+    # -- the light mode "Colour glide" -------------------------------------------------------------
+    async def glide_by_id(
+        self, rtype: str, rid: str, on: bool, palette: str | None = None, speed: str | None = None
+    ) -> str:
+        """For the app API: start or change it (on) or end it. Raises HueError/ValueError/LookupError."""
+        if self.glide is None:
+            raise LookupError("the colour glide is off (smarthome.glide.enabled)")
+        home = await self.home(force=True)
+        t = self._by_id(home, rtype, rid)
+        if not on:
+            await self.glide.finish(target_ids(t))
+            return f"{t.name}: colour glide off."
+        if not await self.glide.start(home, target_ids(t), palette, speed):
+            raise ValueError(f"{t.name} can't show colors.")
+        return f"{t.name}: colour glide."
+
+    async def _past_glide(self, t: Target, body: dict[str, Any], automatic: bool = False) -> None:
+        """Before a command: off and another colour end the glide of these lamps, brightness does not."""
+        if self.glide is None:
+            return
+        if body.get("on") == {"on": False} or "color" in body or "color_temperature" in body:
+            await self.glide.release(target_ids(t))
+        elif automatic:
+            await self.glide.finish(target_ids(t), on=True)
+        elif "dimming" in body:
+            await self.glide.touch(target_ids(t))
 
     async def _apply(
-        self, t: Target, on: bool | None, brightness: float | None, color: str | None, ct: Any
+        self,
+        t: Target,
+        on: bool | None,
+        brightness: float | None,
+        color: str | None,
+        ct: Any,
+        automatic: bool = False,
     ) -> str:
         xy, mirek = parse_color(color) if color else (None, None)
         if ct is not None and ct != "":
             mirek = parse_ct(ct)
         if t.members:
-            return await self._apply_alias(t, on, brightness, xy, mirek, color)
+            return await self._apply_alias(t, on, brightness, xy, mirek, color, automatic)
         lt = t.light
         if lt is not None:
             if xy is not None and not lt.color:
@@ -427,6 +504,7 @@ class HomeService:
         body = action_body(on, brightness, xy, mirek, rng)
         if not body:
             body = {"on": {"on": not self._is_on(t)}}  # nothing given: toggle
+        await self._past_glide(t, body, automatic)
         await self.client.put(t.rtype, t.rid, body)
         return self._confirm(t, body, color, mirek)
 
@@ -438,6 +516,7 @@ class HomeService:
         xy: tuple[float, float] | None,
         mirek: int | None,
         color: str | None,
+        automatic: bool = False,
     ) -> str:
         """One command, same state for every member (a light that can't do the colour/white just skips it)."""
         if on is None and brightness is None and xy is None and mirek is None:
@@ -452,6 +531,7 @@ class HomeService:
                 body = action_body(True if on is None and brightness is None else on, brightness)
             else:
                 body = action_body(on, brightness, xy, mirek, rng)
+            await self._past_glide(m, body, automatic)
             await self.client.put(m.rtype, m.rid, body)
         return self._confirm(t, action_body(on, brightness, xy, mirek), color, mirek)
 
@@ -529,6 +609,8 @@ class HomeService:
         return {i: {"on": home.lights[i].on, "brightness": home.lights[i].brightness} for i in sorted(ids)}
 
     async def restore_lights(self, state: dict[str, dict[str, Any]]) -> None:
+        if self.glide is not None:
+            await self.glide.release(state)
         for lid, s in state.items():
             body: dict[str, Any] = {"on": {"on": bool(s.get("on"))}}
             if s.get("on") and s.get("brightness"):
@@ -536,6 +618,8 @@ class HomeService:
             await self.client.put("light", lid, body)
 
     async def _recall(self, home: Home, s: Scene) -> str:
-        await self.client.put("scene", s.id, {"recall": {"action": "active"}})
         g = home.group(s.group)
+        if self.glide is not None and g is not None:
+            await self.glide.release(g.lights)
+        await self.client.put("scene", s.id, {"recall": {"action": "active"}})
         return f"Scene {s.name}" + (f" in {g.name}" if g else "") + " on."

@@ -98,8 +98,47 @@ party:
   Jarvis ends the party, and that choice stays. A change of a Hue lamp during the party is lost.
 - All instances of a machine share one party (lock and journal in `<root>/shared/locks/`). The plugs count as quiet
   meanwhile (`plugs/quiet.py`): no readings, rules or alerts, in every instance.
-- Kiosk: messages from a shared display skip all intercepts except functions marked `kiosk_safe = True`. This is
-  the only one.
+- Kiosk: messages from a shared display skip all intercepts except functions marked `kiosk_safe = True`: this one
+  and the colour glide.
+- A colour glide on the same lamps waits for the party and goes on afterwards.
+
+## Colour glide ("Farbverlauf")
+
+A light mode for everyday use (`smarthome/glide.py`): colour lamps move softly from colour to colour, each to the
+one its neighbour had, until somebody ends it. On whenever `smarthome` is:
+
+```yaml
+smarthome:
+  glide:
+    enabled: true
+    lights: []             # what "colour glide" means without a name; empty = the colour lamps that are on
+    hours: 6               # ends by itself
+    night: "01:00-06:00"   # ends in this window when nobody has used it for an hour; "" = never
+```
+
+- **Start, change, end:** "colour glide", "colour glide ocean slow", "Farbverlauf Wohnzimmer", "Farbverlauf an" /
+  "Farbverlauf aus" (no model run; also at the kiosk), the tool `light_glide` in chat, the app's Home section, and
+  `POST /home` (docs/app-api.md). The whole message must be the phrase; a lamp, room or group must be named exactly,
+  anything else goes to Claude.
+- **Palettes** (`smarthome/palettes.py`): candle-warm (default), sunset, ocean, forest, party. **Speeds:** slow
+  (30 s per glide, default), medium (8 s), lively (2.5 s, as at the party).
+- Of a room the colour lamps that are on take part, or all when none is. Brightness is never sent, so it can be
+  changed meanwhile.
+- **Any other choice ends it for that lamp and stays:** off, a colour, white, a scene, in Jarvis or elsewhere. Before
+  a command the loop looks at the lamps (every 5 s, more often at the lively speed); a lamp that is off, has an effect or shows a colour
+  the loop did not send has been changed by somebody. A lamp without power for 5 minutes (wall switch) counts as off.
+  A colour picked in the Hue app that is nearly the one the lamp glides to at that moment is not noticed.
+- Ended with "aus", by the time limit or the night, the lamps go back to how they were (colour, brightness, effect,
+  off; a scene as a scene when all its lamps glided). A plug rule that switches the lamps on ends it, too.
+- At most 4 requests a second to the bridge in all. With many lamps each glide takes longer. A bridge or lamp that
+  does not answer is asked again after 5 s, then ever more rarely, up to a minute.
+- `glide.json` next to the Hue credentials holds what glides and how it was before; `glide.lock` there makes sure one
+  instance drives the lamps. After a restart it goes on.
+
+**Why not a dynamic scene of the bridge?** A Hue scene belongs to one room or zone, brings its own brightness and has
+only an abstract speed from 0 to 1, so it can neither keep each lamp's brightness, hand a colour on to the neighbour in
+a set time, nor run on a single lamp or a light group. Effects such as prism run on each lamp for itself with fixed
+colours, so the glide is always the loop's own.
 
 ## Calendar draft
 

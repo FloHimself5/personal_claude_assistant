@@ -43,6 +43,7 @@ BUILTIN: list[str] = [
     "regression.feature:RegressionFeature",
     "admin_console.feature:AdminConsoleFeature",
     "party.feature:PartyFeature",  # "party party": plugs blink, Hue lamps join (before journal intercepts)
+    "smarthome.feature:ColourGlideFeature",  # light mode "Colour glide" (before journal intercepts)
     "fastpath.feature:FastPathFeature",
     "memo.feature:MemoFeature",
     "learned.feature:LearnedFeature",

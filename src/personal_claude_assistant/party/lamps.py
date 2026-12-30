@@ -10,84 +10,20 @@ from typing import Any
 
 from ..config import PartyHueConfig
 from ..smarthome.hue import HueError
+from ..smarthome.look import active_scenes, look, no_effect, put_lamp_back
 from ..smarthome.model import build_home
-from ..smarthome.service import norm, resolve, rgb_to_xy
+from ..smarthome.palettes import PALETTES
+from ..smarthome.service import norm, resolve
 
 log = logging.getLogger(__name__)
 
 MAX_LAMPS = 8
 """One command per lamp and step, steps are 2 s or longer: at most 4 a second, the bridge takes about 10."""
-PALETTE = [
-    rgb_to_xy(*c)
-    for c in ((255, 0, 0), (0, 60, 255), (255, 130, 0), (160, 0, 255), (0, 255, 40), (255, 0, 130))
-]
+PALETTE = PALETTES["party"].xy
 PACE = 0.12
-"""Seconds between two commands that follow each other (putting the lamps back)."""
-FADE_BACK_MS = 400
-
-
-def _effect(raw: dict[str, Any]) -> dict[str, Any] | None:
-    """The body that starts the running effect (candle, fire...) again; None = no effect."""
-    v2 = (raw.get("effects_v2") or {}).get("status") or {}
-    if v2.get("effect") not in (None, "no_effect"):
-        return {"effects_v2": {"action": {k: v2[k] for k in ("effect", "parameters") if v2.get(k)}}}
-    v1 = (raw.get("effects") or {}).get("status")
-    return {"effects": {"effect": v1}} if v1 not in (None, "no_effect") else None
-
-
-def _no_effect(running: dict[str, Any]) -> dict[str, Any]:
-    if "effects_v2" in running:
-        return {"effects_v2": {"action": {"effect": "no_effect"}}}
-    return {"effects": {"effect": "no_effect"}}
-
-
-def look(raw: dict[str, Any]) -> dict[str, Any]:
-    """Everything needed to put a lamp back (JSON, it goes into the journal)."""
-    ct = raw.get("color_temperature") or {}
-    xy = (raw.get("color") or {}).get("xy") or {}
-    points = (raw.get("gradient") or {}).get("points") or []
-    return {
-        "on": bool((raw.get("on") or {}).get("on")),
-        "brightness": (raw.get("dimming") or {}).get("brightness"),
-        "mirek": ct.get("mirek") if ct.get("mirek_valid") else None,
-        "xy": [xy["x"], xy["y"]] if "x" in xy and "y" in xy else None,
-        "points": [p["color"]["xy"] for p in points if (p.get("color") or {}).get("xy")],
-        "effect": _effect(raw),
-    }
-
-
-def _near(want: float | None, cur: float | None, by: float) -> bool:
-    return want is None or (cur is not None and abs(want - cur) <= by)
-
-
-def same(want: dict[str, Any], cur: dict[str, Any]) -> bool:
-    if not want["on"] and not cur["on"]:
-        return True
-    if any(want[k] != cur[k] for k in ("on", "effect", "points")):
-        return False
-    if not _near(want["brightness"], cur["brightness"], 1.0):
-        return False
-    if want["mirek"] is not None:
-        return _near(want["mirek"], cur["mirek"], 2)
-    if want["xy"] is None:
-        return True
-    if cur["xy"] is None or cur["mirek"] is not None:
-        return False
-    return all(_near(a, b, 0.01) for a, b in zip(want["xy"], cur["xy"], strict=True))
-
-
-def body_for(want: dict[str, Any]) -> dict[str, Any]:
-    """Brightness and colour as they were (one of white, gradient, colour)."""
-    body: dict[str, Any] = {"dynamics": {"duration": FADE_BACK_MS}}
-    if want["brightness"]:
-        body["dimming"] = {"brightness": want["brightness"]}
-    if want["mirek"] is not None:
-        body["color_temperature"] = {"mirek": want["mirek"]}
-    elif len(want["points"]) > 1:
-        body["gradient"] = {"points": [{"color": {"xy": xy}} for xy in want["points"]]}
-    elif want["xy"] is not None:
-        body["color"] = {"xy": {"x": want["xy"][0], "y": want["xy"][1]}}
-    return body
+"""Seconds between two commands that follow each other (stopping the effects)."""
+GLIDE_WAITS = 100.0
+"""The colour glide (smarthome/glide.py) leaves the lamps to the party for so many seconds at most."""
 
 
 class Lamps:
@@ -112,15 +48,9 @@ class Lamps:
             for m in t.members or [t]:
                 found += [m.light.id] if m.light else m.group.lights if m.group else []
         ids = [i for i in dict.fromkeys(found) if home.lights[i].color][:MAX_LAMPS]
+        await self._glide_waits(ids)
         raw = {d["id"]: d for d in res.get("light", []) if d.get("id") in ids}
-        scenes = []
-        for s in res.get("scene", []):
-            active = (s.get("status") or {}).get("active")
-            group = home.group((s.get("group") or {}).get("rid", ""))
-            if active in ("static", "dynamic_palette") and group and set(group.lights) & set(ids):
-                action = "active" if active == "static" else active
-                scenes.append({"id": s["id"], "action": action, "lights": group.lights})
-        return {"lights": {i: look(raw[i]) for i in ids}, "scenes": scenes}
+        return {"lights": {i: look(raw[i]) for i in ids}, "scenes": active_scenes(res, set(ids))}
 
     async def dance(self, saved: dict[str, Any]) -> None:
         """Until cancelled. A command that is late never piles up: the step is skipped instead."""
@@ -129,7 +59,7 @@ class Lamps:
             return
         for i, was in lamps.items():
             if was["effect"]:  # an effect would keep running over the colours
-                await self._try(i, _no_effect(was["effect"]))
+                await self._try(i, no_effect(was["effect"]))
                 await asyncio.sleep(PACE)
         started, tick, warned = time.monotonic(), 0, False
         dark = {i for i, was in lamps.items() if not was["on"]}
@@ -165,6 +95,7 @@ class Lamps:
     async def put_back(self, saved: dict[str, Any], *, scenes: bool) -> None:
         """Raises HueError when the bridge does not take it. scenes: also make the scene active again that
         was; wrong long after the party, since it sets the other lamps of the room, too."""
+        await self._glide_waits(list(saved["lights"]))
         moving: set[str] = set()  # lamps of a moving scene have no fixed colours to compare with
         if scenes and saved["scenes"]:
             for s in saved["scenes"]:
@@ -176,16 +107,12 @@ class Lamps:
         now = {d["id"]: look(d) for d in res.get("light", []) if d.get("id")}
         for i, want in saved["lights"].items():
             cur = now.get(i)
-            if cur is None or i in moving or same(want, cur):
-                continue
-            body = body_for(want)
-            if want["on"]:
-                body["on"] = {"on": True}
-            await self.client.put("light", i, body)  # an off lamp gets its colour back while it is still on
-            await asyncio.sleep(PACE)
-            if want["effect"] and want["on"]:
-                await self.client.put("light", i, want["effect"])
-                await asyncio.sleep(PACE)
-            if not want["on"]:
-                await self.client.put("light", i, {"on": {"on": False}})
-                await asyncio.sleep(PACE)
+            if cur is not None and i not in moving:
+                await put_lamp_back(self.client, i, want, cur)
+        if glide := getattr(self.home, "glide", None):
+            await glide.unpause(list(saved["lights"]))
+
+    async def _glide_waits(self, ids: list[str]) -> None:
+        """A colour glide that runs goes on after the party, from the colours the lamps are put back to."""
+        if glide := getattr(self.home, "glide", None):
+            await glide.pause(ids, GLIDE_WAITS)

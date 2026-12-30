@@ -57,7 +57,7 @@ class PlugsFeature(Feature):
         self.rules_poll = cfg.rules_poll_seconds
         self.rules_push = cfg.rules_push
         if cfg.rules:
-            self.rules = PlugRules(cfg.rules, ctx.get("smarthome"))
+            self.rules = PlugRules(cfg.rules, getattr(home, "automatic", home))
         self.tz, self.weekly = ctx.tz, cfg.weekly_line
         if any(a.enabled for a in cfg.alerts) and ctx.notify is not None:
             svc, location, us = self.svc, ctx.get("location"), ctx.get("us")

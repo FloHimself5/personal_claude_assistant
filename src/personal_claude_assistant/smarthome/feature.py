@@ -7,7 +7,7 @@ import logging
 from typing import Any
 
 from ..config import SmarthomeConfig
-from ..core.feature import ChatRef, Feature, FeatureContext, McpServer
+from ..core.feature import BackgroundTask, ChatRef, Feature, FeatureContext, Intercept, McpServer
 from ..core.interfaces import CommandHandler, IncomingMessage
 
 log = logging.getLogger(__name__)
@@ -45,6 +45,51 @@ class SmarthomeAutoFeature(Feature):
         self.svc.register()
         self._unsub = core_events.bus().subscribe(ZoneEvent, self.svc.on_zone)
         return self.svc
+
+
+class ColourGlideFeature(Feature):
+    """The light mode "Colour glide": phrases, tool ``light_glide``, its loop (smarthome/glide.py)."""
+
+    name = "smarthome_glide"
+    config_model = SmarthomeConfig
+    config_section = "smarthome"
+
+    def __init__(self) -> None:
+        self.home: Any = None
+        self.talk: Any = None
+
+    def enabled(self, cfg: Any) -> bool:
+        return bool(cfg.enabled and cfg.glide.enabled)
+
+    def build(self, ctx: FeatureContext, cfg: SmarthomeConfig) -> Any | None:
+        self.home = ctx.get("smarthome")
+        if self.home is None:
+            return None
+        from ..usersettings.feature import reply_language
+        from .glide import ColourGlide
+        from .glide_talk import GlideTalk
+
+        folder = cfg.hue.credentials.parent  # one per bridge, shared by the instances of the home
+        folder = folder if folder.is_absolute() else ctx.data_dir / folder
+        self.home.glide = ColourGlide(self.home, cfg.glide, folder, ctx.tz)
+        self.talk = GlideTalk(self.home, cfg.glide, lambda: reply_language(ctx.settings))
+        return self.home.glide
+
+    def prompt(self) -> str | None:
+        from .glide_talk import GLIDE_PROMPT
+
+        return GLIDE_PROMPT
+
+    def mcp_servers(self) -> dict[str, McpServer]:
+        from .glide_talk import create_glide_server
+
+        return {"homeglide": create_glide_server(self.talk)}
+
+    def intercepts(self) -> list[Intercept]:
+        return [self.talk.handle]
+
+    def background(self) -> list[BackgroundTask]:
+        return [self.home.glide.background]
 
 
 class SmarthomeGroupsFeature(Feature):

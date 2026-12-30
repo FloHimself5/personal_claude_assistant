@@ -540,6 +540,11 @@ smarthome:
     leave_rooms: []           # empty = all lights
     unknown_is_away: false    # true: also when somebody else may still be home (Jarvis only knows where you are)
     only_admin: false         # true: only the admin instance acts (default: any, a claim file dedupes)
+  glide:                      # light mode "Colour glide" / "Farbverlauf": colour lamps move softly from colour to colour
+    enabled: true
+    lights: []                # what "colour glide" means without a name; empty = the colour lamps that are on
+    hours: 6                  # ends by itself after so many hours
+    night: "01:00-06:00"      # ends in this window when nobody has used it for an hour; "" = never
 
 kitchen:                      # shopping list, stock, recipes (data/kitchen.db); /shop /stock /cook
   # Recipes import: send Jarvis a recipe link, photo (cookbook page, handwritten card), PDF or text; he shows a
