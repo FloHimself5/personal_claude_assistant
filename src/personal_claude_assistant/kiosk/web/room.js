@@ -195,6 +195,8 @@
       list: () => rooms.map((r) => ({ id: r.id, name: r.name })),
       anyOn(id) { const r = rooms.find((x) => x.id === id); return !!r && anyOn(r); },
       waiting: isWaiting,
+      /** Names of the lamps in the picture that are lights, not plugs. */
+      lights(id) { const r = rooms.find((x) => x.id === id); return r ? r.lamps.filter((l) => l.kind !== "plug").map((l) => l.target) : []; },
       /** The room is opened: forget a state from an earlier visit, so a button never acts on it. */
       open() { if (Date.now() - fedAt > FRESH_MS) feeds = { home: undefined, plugs: undefined }; },
       feed(home, plugs) { if (home !== undefined || plugs !== undefined) fedAt = Date.now(); if (home !== undefined) feeds.home = home; if (plugs !== undefined) feeds.plugs = plugs; paint(); },

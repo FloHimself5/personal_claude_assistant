@@ -147,6 +147,7 @@ def test_no_inline_code_navigation_or_new_files():
         "orbgl.js",
         "room.js",
         "phones.js",
+        "glide.js",
         "idle.css",
         "style.css",
         "manrope.woff2",

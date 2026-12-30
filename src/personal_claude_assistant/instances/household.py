@@ -43,7 +43,7 @@ KEEP: dict[str, tuple[str, ...] | None] = {
     "transit": (
         "enabled", "provider", "efa_url", "api_url", "home", "home_stop_id", "products", "rate_per_minute",
     ),
-    "smarthome": ("hue", "aliases"),
+    "smarthome": ("hue", "aliases", "glide"),
     "plugs": ("devices", "timeout_seconds"),
     "kiosk": None,
     "kitchen": ("open_food_facts", "nonfood_keywords"),
@@ -61,6 +61,7 @@ FEATURES = frozenset(
         "kiosk_rooms",
         "device_actions",
         "smarthome_groups",
+        "smarthome_glide",
         "plugs",
         "party",
         "wall_todos",

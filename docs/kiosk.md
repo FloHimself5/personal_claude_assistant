@@ -164,6 +164,19 @@ without that connection the app would need a push that wakes it (for example FCM
 several phones all connected ones ring. The app's own Stop button silences the phone at once but does not report it, so the kiosk
 counts down until the minute is over; the app could call `POST /devices/ring/stop` then. It could also show `by: "kiosk"` on the ring itself.
 
+## Colour glide in the lights panel (`kiosk/web/glide.js`)
+The light mode of docs/fastpath.md ("Colour glide", "Farbverlauf") by touch. In the list of lights every group with colour lamps has a button
+beside its name, and the room picture has one for the colour lamps in it. It opens the choices in the panel's place: Off / On first, five palettes
+as colour strips, three speeds; "Back" returns. A tap shows on the lamps at once. While it runs the button is amber and names the palette, and
+the lights tile says "Glide: Ocean" with the colours at its top.
+- It uses `POST /home` `{"action": "glide"}` (docs/app-api.md), which a kiosk could already use for switching; no route was added. It reaches the
+  lights and groups of the bridge and nothing else, on a person's instance and on the household's (`tests/test_kiosk_glide.py`).
+- Another colour, a scene, "off" or "All off" ends it, as in the app; brightness does not.
+- **Misheard words:** the clear phrases need no model. For anything else ("Can't you party?") the kiosk's model has two narrow tools: `party` (start, stop;
+  only the plugs and lamps `party:` names) and `colour_glide` (start, stop, palette, speed; only `smarthome.glide.lights`, or the colour lamps
+  that are on). `party.phrases`, `media.stt_hotwords` and `smarthome.glide` go along with `new --household --like`; an instance created before needs the
+  lines copied by hand.
+
 ## Self-healing pairing (optional, off by default)
 `kiosk.auto_pair_local: true` lets a kiosk page that runs **on the server's own machine** get a new kiosk token
 without a code, e.g. after the instance's data was replaced and the old pairing is gone. The page calls

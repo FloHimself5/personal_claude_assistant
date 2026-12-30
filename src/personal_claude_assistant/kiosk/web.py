@@ -19,6 +19,7 @@ ASSETS: dict[str, str] = {
     "orbgl.js": "text/javascript; charset=utf-8",
     "room.js": "text/javascript; charset=utf-8",
     "phones.js": "text/javascript; charset=utf-8",
+    "glide.js": "text/javascript; charset=utf-8",
     "keyboard.js": "text/javascript; charset=utf-8",
     "idle.js": "text/javascript; charset=utf-8",
     "sky.js": "text/javascript; charset=utf-8",

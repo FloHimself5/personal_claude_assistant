@@ -85,6 +85,12 @@ class ColourGlideFeature(Feature):
 
         return {"homeglide": create_glide_server(self.talk)}
 
+    def turn_servers(self, chat: ChatRef) -> dict[str, McpServer]:
+        from ..core.kiosk import is_kiosk_session
+        from .glide_talk import create_kiosk_glide_server
+
+        return {"kiosk_glide": create_kiosk_glide_server(self.talk)} if is_kiosk_session(chat.key) else {}
+
     def intercepts(self) -> list[Intercept]:
         return [self.talk.handle]
 

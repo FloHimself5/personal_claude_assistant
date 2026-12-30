@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from ..config import PartyConfig
-from ..core.feature import BackgroundTask, Feature, FeatureContext, Intercept
+from ..core.feature import BackgroundTask, ChatRef, Feature, FeatureContext, Intercept, McpServer
+from ..core.kiosk import is_kiosk_session
 from ..plugs.quiet import common_dir
 from .service import PartyService
 
@@ -31,6 +32,13 @@ class PartyFeature(Feature):
 
     def intercepts(self) -> list[Intercept]:
         return [self.svc.handle] if self.svc else []
+
+    def turn_servers(self, chat: ChatRef) -> dict[str, McpServer]:
+        if not self.svc or not self.svc.names or not is_kiosk_session(chat.key):
+            return {}
+        from .kiosk_tool import create_party_server
+
+        return {"kiosk_party": create_party_server(self.svc, chat.key)}
 
     def background(self) -> list[BackgroundTask]:
         return [self.svc.background] if self.svc else []

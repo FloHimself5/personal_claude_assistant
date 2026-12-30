@@ -117,6 +117,8 @@
   Object.assign(T.de, window.JarvisRoom.STRINGS.de);
   Object.assign(T.en, window.JarvisPhones.STRINGS.en); // find a phone (phones.js)
   Object.assign(T.de, window.JarvisPhones.STRINGS.de);
+  Object.assign(T.en, window.JarvisGlide.STRINGS.en); // the light mode "Colour glide" (glide.js)
+  Object.assign(T.de, window.JarvisGlide.STRINGS.de);
   const t = (k) => T[lang][k] || T.en[k] || k;
 
   // ---------- state
@@ -720,6 +722,7 @@
     panel = null;
     roomView = "";
     ROOM.close();
+    GLIDE.close();
     clearInterval(timerView);
     clearTimeout(drawerAnim);
     d.classList.remove("grow");
@@ -741,6 +744,7 @@
     const opening = d.hidden || d.classList.contains("shrink") || panel !== name;
     TILES.endEdit();
     panel = name;
+    if (name !== "lights" || opening) GLIDE.close();
     if (name !== "lights") roomView = "";
     else if (opening) roomView = (ROOM.list()[0] || { id: "" }).id; // the room first, the lists one tap away
     clearTimeout(drawerAnim);
@@ -769,11 +773,16 @@
     const box = $("drawer-views");
     $("drawer-title").textContent = t(panel);
     $("drawer-title").classList.toggle("sr", on);
-    box.hidden = !on;
+    const glides = GLIDE.isOpen();
+    if (glides) { // the choices of "Colour glide": the button beside the title goes back
+      $("drawer-title").textContent = GLIDE.title();
+      $("drawer-title").classList.remove("sr");
+    }
+    box.hidden = !on || glides;
     box.textContent = "";
-    $("drawer-body").classList.toggle("room", !!roomView);
+    $("drawer-body").classList.toggle("room", !!roomView && !glides);
     paintAll();
-    if (!on) return;
+    if (box.hidden) return;
     rooms.map((r) => [r.name, "lights", r.id]).concat([[t("room_lights"), "lights", ""], [t("room_plugs"), "plugs", ""]]).forEach(([label, name, id]) => {
       const here = panel === name && roomView === id;
       const b = button(label, "seg" + (here ? " on" : ""), () => { if (panel !== name || roomView !== id) showView(name, id); });
@@ -792,16 +801,54 @@
     if (!id) body.appendChild(el("p", "muted", t("loading")));
     (name === "plugs" ? pPlugs : pLights)(body).catch(() => { if (panel === name && token) unavailable(body); });
   }
-  function paintAll() { // "All off" beside the picture
+  function paintAll() { // "All off" beside the picture, and its "Colour glide"
     const b = $("drawer-all");
+    if (GLIDE.isOpen()) { b.hidden = false; b.textContent = t("glide_back"); return; }
+    glideOnPicture();
     b.hidden = !roomView || ROOM.waiting(); // no button before the devices answered
     if (roomView) b.textContent = t(ROOM.anyOn(roomView) ? "room_alloff" : "room_allon");
+  }
+  // ----- "Colour glide" (glide.js): the button on the picture and in the rows; its choices take the panel's body
+  const GLIDE = window.JarvisGlide.create({
+    t, el, button, lang: () => lang, home: () => tileCache.home,
+    post: async (payload) => {
+      const r = await post("/home", payload);
+      if (!r.ok) throw new Error("glide " + r.status);
+      const j = await r.json();
+      if (j.home) { lastHome = j.home; tileCache.home = j.home; }
+    },
+    refresh: async () => { keep("home", await feed("/home?refresh=1", (j) => j)); renderTiles(); },
+    opened: () => { clearInterval(timerView); drawViews(); GLIDE.show(fill($("drawer-body"))); },
+    changed: () => renderTiles(),
+    fail: () => { if (token) banner(t("unavailable")); setTimeout(() => banner(""), 5000); },
+  });
+  let glidePill = "";
+  function glideOnPicture() {
+    const body = $("drawer-body");
+    const old = body.querySelector(".gl-pic");
+    const lamps = panel === "lights" && roomView && body.querySelector(".roompic") ? ROOM.lights(roomView) : [];
+    const targets = window.JarvisGlide.roomTargets(tileCache.home, lamps);
+    const key = targets.length ? JSON.stringify([lang, roomView, targets, window.JarvisGlide.running(tileCache.home, targets)]) : "";
+    if (old && key === glidePill) return; // the same button stays under the finger
+    if (old) old.remove();
+    glidePill = key;
+    if (!key) return;
+    const b = GLIDE.pill(ROOM.list().find((r) => r.id === roomView).name, targets);
+    b.classList.add("gl-pic");
+    body.appendChild(b);
+  }
+  function glideBack() {
+    GLIDE.close();
+    drawViews();
+    const body = fill($("drawer-body"));
+    if (!roomView) body.appendChild(el("p", "muted", t("loading")));
+    pLights(body).catch(() => { if (panel === "lights" && token) unavailable(body); });
   }
   async function pRoom(body) {
     ROOM.open();
     ROOM.show(body, roomView);
     paintAll();
-    const tick = async () => { if (panel === "lights" && roomView) await roomFeeds(); };
+    const tick = async () => { if (panel === "lights" && roomView && !GLIDE.isOpen()) await roomFeeds(); };
     clearInterval(timerView);
     timerView = setInterval(tick, 10000); // a lamp switched elsewhere shows here soon
     await tick();
@@ -822,7 +869,7 @@
     painted: () => paintAll(),
     refresh: () => { paintAll(); setTimeout(roomFeeds, 700); setTimeout(roomFeeds, 3000); },
   });
-  $("drawer-all").addEventListener("click", () => { if (roomView) ROOM.all(roomView); });
+  $("drawer-all").addEventListener("click", () => { if (GLIDE.isOpen()) glideBack(); else if (roomView) ROOM.all(roomView); });
   function shortFor(b, icon) { // on a small screen (style.css, .short) this icon stands for the button's word
     const svg = $("drawer-close").firstElementChild.cloneNode(true);
     svg.classList.add("sm");
@@ -895,6 +942,7 @@
     } catch (e) { if (e && e.message === "unauthorized") throw e; plugLights = []; }
   }
   async function pLights(body) {
+    if (GLIDE.isOpen()) return GLIDE.show(body);
     if (roomView) return pRoom(body);
     const r = await api("/home");
     await loadPlugLights();
@@ -908,7 +956,7 @@
         await loadPlugLights();
         const h = q.ok ? await q.json() : {};
         tileCache.home = q.ok ? h : null;
-        if (panel === "lights" && !roomView) drawLights(body, h);
+        if (panel === "lights" && !roomView && !GLIDE.isOpen()) drawLights(body, h);
       } catch (e) { /* keep what is shown */ }
     }, 30000);
   }
@@ -997,7 +1045,7 @@
   }
   function drawLights(body, home) {
     renderTiles();
-    if (panel !== "lights" || roomView) return; // another view was chosen meanwhile
+    if (panel !== "lights" || roomView || GLIDE.isOpen()) return; // another view was chosen meanwhile
     fill(body);
     const groups = (home.groups || []).filter((g) => g.grouped_light);
     const rooms = groups.slice();
@@ -1007,6 +1055,8 @@
       const row = el("div", "row light");
       row.bulb = el("span", "bulb");
       row.append(row.bulb, el("span", "grow", g.name));
+      const glides = window.JarvisGlide.groupTargets(tileCache.home, g);
+      if (glides.length) row.appendChild(GLIDE.pill(g.name, glides));
       const bar = sweepBar();
       row.bar = bar;
       const dimmable = g.all || g.brightness != null;
@@ -1052,7 +1102,7 @@
       const j = await r.json();
       const wait = 320 - (Date.now() - t0); // let the sweep land before the rows are redrawn
       if (wait > 0) await new Promise((res) => setTimeout(res, wait));
-      if (panel !== "lights" || roomView) return;
+      if (panel !== "lights" || roomView || GLIDE.isOpen()) return;
       if (j.home) { lastHome = j.home; tileCache.home = j.home; drawLights(body, j.home); } else pLights(body);
     } catch (e) { if (token) banner(t("unreach")); }
   }
@@ -1435,7 +1485,12 @@
     $("tile-lights").classList.toggle("on", lit.length > 0);
     const lightsKnown = home !== undefined || pl.length > 0;
     put("tile-lights-big", !lightsKnown ? "" : lit.length ? t("tile_on").replace("%s", lit.length) : t("tile_alloff"));
-    put("tile-lights-mid", !lightsKnown ? "" : lit.length ? lit.join(", ") : t("tile_nolight"));
+    const glides = GLIDE.badge(); // the running "Colour glide": its name instead of the rooms, its colours at the top
+    put("tile-lights-mid", !lightsKnown ? "" : glides ? glides.text : lit.length ? lit.join(", ") : t("tile_nolight"));
+    const mark = $("tile-lights-glide");
+    mark.textContent = "";
+    mark.hidden = !glides;
+    if (glides) mark.appendChild(glides.strip);
     // Plugs: the power they draw, and how many are on
     const on = (plugs || []).filter((p) => p.on);
     const watts = Math.round(on.reduce((sum, p) => sum + (p.power_w != null ? p.power_w : 0), 0));
@@ -2025,7 +2080,7 @@
   // ---------- auto-update: reload (while idle) when the served page code differs from the loaded one
   const sigOf = (txt) => txt.length + ":" + Array.from(txt).reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
   // every file of the page counts (script, orb script, stylesheet, html), not only app.js
-  const PAGE_FILES = [SCRIPT_URL, "/kiosk/orb.js", "/kiosk/orbgl.js", "/kiosk/keyboard.js", "/kiosk/skydata.js", "/kiosk/sky.js", "/kiosk/scene.js", "/kiosk/idle.js", "/kiosk/wakehook.js", "/kiosk/tiles.js", "/kiosk/room.js", "/kiosk/phones.js", "/kiosk/idle.css", "/kiosk/style.css", "/kiosk/index.html"];
+  const PAGE_FILES = [SCRIPT_URL, "/kiosk/orb.js", "/kiosk/orbgl.js", "/kiosk/keyboard.js", "/kiosk/skydata.js", "/kiosk/sky.js", "/kiosk/scene.js", "/kiosk/idle.js", "/kiosk/wakehook.js", "/kiosk/tiles.js", "/kiosk/room.js", "/kiosk/phones.js", "/kiosk/glide.js", "/kiosk/idle.css", "/kiosk/style.css", "/kiosk/index.html"];
   async function pageSig() {
     const parts = [];
     for (const u of PAGE_FILES) {

@@ -221,6 +221,31 @@ def create_glide_server(talk: GlideTalk) -> tuple[McpSdkServerConfig, list[str]]
     return create_sdk_mcp_server(name="homeglide", tools=glide_tools(talk)), list(NAMES)
 
 
+def create_kiosk_glide_server(talk: GlideTalk) -> tuple[McpSdkServerConfig, list[str]]:
+    """For the kiosk's model, when the words were misheard: like the bare phrase, it cannot name a lamp."""
+
+    @tool(
+        "colour_glide",
+        'The light mode "Colour glide" / "Farbverlauf": colour lamps move softly from colour to colour. '
+        "start when somebody asks for it or the words sound like it, stop to end it (the lamps go back). It "
+        "chooses the lamps itself.",
+        {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["start", "stop"]},
+                "palette": {"type": "string", "enum": list(PALETTES)},
+                "speed": {"type": "string", "enum": list(SPEEDS)},
+            },
+            "required": ["action"],
+        },
+    )
+    async def colour_glide(args: dict[str, Any]) -> dict[str, Any]:
+        text = await run_tool(talk, {k: args.get(k) for k in ("action", "palette", "speed")})
+        return {"content": [{"type": "text", "text": text}]}
+
+    return create_sdk_mcp_server(name="kiosk_glide", tools=[colour_glide]), ["mcp__kiosk_glide__colour_glide"]
+
+
 def add_to_json(out: dict[str, Any], view: dict[str, dict[str, str]]) -> None:
     """`GET /home`: the choices, and `glide` on every light and group in the mode (docs/app-api.md)."""
     out["glide"] = {

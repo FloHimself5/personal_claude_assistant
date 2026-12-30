@@ -18,7 +18,7 @@ KIOSK_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/kitchen/shopping"),
         ("POST", "/kitchen/shopping"),  # add / check / remove
         ("GET", "/home"),  # lights, read
-        ("POST", "/home"),  # lights, switch (the set-home location form is refused for a kiosk)
+        ("POST", "/home"),  # lights: switch, scene, colour glide (the set-home location form is refused)
         ("GET", "/plugs"),
         ("POST", "/plugs/{name}"),
         ("GET", "/todos"),  # read-only

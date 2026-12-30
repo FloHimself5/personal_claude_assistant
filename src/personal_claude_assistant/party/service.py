@@ -89,7 +89,13 @@ class PartyService:
         if wish is None or not self.names or msg.written is not None:  # written: sent hours ago, too late
             return None
         what, spoken = wish
-        lang = spoken or kiosk._langs.get(msg.session_key) or self.lang()
+        return await self.act(what, spoken or kiosk._langs.get(msg.session_key) or self.lang())
+
+    # anybody in the room may say it: it only blinks what the owner named, for seconds, a few times an hour
+    handle.kiosk_safe = True  # type: ignore[attr-defined]
+
+    async def act(self, what: str, lang: str) -> str:
+        """Start or stop; the sentence to say."""
         try:
             key = await self.start() if what == "start" else self.stop()
         except Exception:
@@ -97,9 +103,6 @@ class PartyService:
             key = "failed"
         log.info("party: %s -> %s", what, key)
         return line(key, lang)
-
-    # anybody in the room may say it: it only blinks what the owner named, for seconds, a few times an hour
-    handle.kiosk_safe = True  # type: ignore[attr-defined]
 
     # -- start and stop ----------------------------------------------------------------------------
     async def start(self) -> str:
