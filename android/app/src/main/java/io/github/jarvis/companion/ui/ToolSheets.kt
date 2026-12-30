@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.ui.kit.rememberDiscardAsk
+import io.github.jarvis.companion.ui.kit.FormSheet
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -35,11 +37,12 @@ enum class ToolSheet(val id: String) {
     }
 }
 
-/** The shared look of the tool sheets: a mono title above scrollable content. */
+/** The shared look of the tool sheets: a mono title above scrollable content; [typed] = words not sent yet, asked about before they are lost. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ToolSheetFrame(title: String, onDismiss: () -> Unit, snackbar: SnackbarHostState? = null, content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+fun ToolSheetFrame(title: String, onDismiss: () -> Unit, snackbar: SnackbarHostState? = null, typed: String = "", content: @Composable ColumnScope.() -> Unit) {
+    val leave = rememberDiscardAsk(typed.isNotBlank(), onDismiss)
+    FormSheet(typed.isNotBlank(), leave, onDismiss) {
         Box {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding().imePadding(),

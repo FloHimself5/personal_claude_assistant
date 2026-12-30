@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.ui.kit.rememberDiscardAsk
+import io.github.jarvis.companion.ui.kit.FormSheet
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -126,12 +128,15 @@ fun StockTakeSheet(c: StockTakeController) {
     val ctx = LocalContext.current
     LaunchedEffect(ui.toast) { ui.toast?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show(); c.toastShown() } }
     if (ui.step == StockStep.Closed) return
-    ModalBottomSheet(onDismissRequest = c::close) {
+    var typed by remember { mutableStateOf(false) } // words or photos not sent yet, or a list to go through
+    LaunchedEffect(ui.step) { typed = ui.step == StockStep.Review }
+    val leave = rememberDiscardAsk(typed, c::close)
+    FormSheet(typed, leave, c::close) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             MonoLabel(stringResource(R.string.ui_stocktake_title))
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             when (ui.step) {
-                StockStep.Setup -> SetupPage(ui, c)
+                StockStep.Setup -> SetupPage(ui, c) { typed = it }
                 StockStep.Analyzing, StockStep.Applying -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(vertical = 24.dp)) {
                     CircularProgressIndicator(color = Jarvis.Accent)
                     Text(stringResource(if (ui.step == StockStep.Analyzing) R.string.ui_stocktake_analyzing else R.string.ui_stocktake_applying), color = Jarvis.TextMuted)
@@ -151,11 +156,12 @@ private fun locationLabel(loc: String) = when (loc) {
 }
 
 @Composable
-private fun SetupPage(ui: StockTakeUi, c: StockTakeController) {
+private fun SetupPage(ui: StockTakeUi, c: StockTakeController, onTyped: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     var text by rememberSaveable { mutableStateOf("") }
-    var photos by remember { mutableStateOf<List<File>>(emptyList()) }
-    var cameraFile by remember { mutableStateOf<File?>(null) }
+    var photos by rememberSaveable { mutableStateOf<List<File>>(emptyList()) }
+    LaunchedEffect(text, photos) { onTyped(text.isNotBlank() || photos.isNotEmpty()) }
+    var cameraFile by rememberSaveable { mutableStateOf<File?>(null) }
     fun add(f: File) { photos = (photos + f).takeLast(3) }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(3)) { uris ->
         uris.take(3).forEach { u -> copyToTemp(ctx, u)?.let(::add) }

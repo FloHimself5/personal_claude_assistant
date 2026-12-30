@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.ui.kit.FormSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -276,7 +277,7 @@ private fun InterestFormSheet(edit: Interest?, kinds: List<Pair<String, String>>
     var spoiler by rememberSaveable { mutableStateOf(edit?.spoiler ?: false) }
     var saving by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
-    ModalBottomSheet(onDismissRequest = close, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    FormSheet(listOf(name, kind, strength, watch, spoiler), close) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(if (edit == null) R.string.int_add else R.string.int_edit_title), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
             TextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_name)) }, singleLine = true)

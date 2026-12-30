@@ -122,7 +122,7 @@ fun OfflineNote(offline: Boolean, asOf: Long, modifier: Modifier = Modifier) {
 @Composable
 fun PairAskDialog(count: Int, answer: (drop: Boolean) -> Unit) {
     AlertDialog(
-        onDismissRequest = {},
+        onDismissRequest = { answer(false) },
         title = { Text(stringResource(R.string.pair_ask_title)) },
         text = { Text(stringResource(R.string.pair_ask_text, count)) },
         confirmButton = { TextButton(onClick = { answer(true) }) { Text(stringResource(R.string.pair_ask_drop)) } },
@@ -136,7 +136,7 @@ fun QueueTroubleDialog() {
     val kind by QueueTrouble.state.collectAsStateWithLifecycle()
     val k = kind ?: return
     AlertDialog(
-        onDismissRequest = {},
+        onDismissRequest = QueueTrouble::seen,
         title = { Text(stringResource(R.string.queue_trouble_title)) },
         text = { Text(stringResource(if (k == QueueTrouble.Kind.DAMAGED) R.string.queue_damaged else R.string.queue_not_saved)) },
         confirmButton = { TextButton(onClick = QueueTrouble::seen) { Text(stringResource(android.R.string.ok)) } },

@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.ui.kit.FormSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -198,7 +199,7 @@ fun ContractFormSheet(edit: ContractItem?, c: ContractsController, close: () -> 
     var intent by rememberSaveable { mutableStateOf(edit?.intent ?: "keep") }
     val cents = ContractsLogic.cents(amount)
     val valid = name.isNotBlank() && cents != null && ContractsLogic.dateOk(start)
-    ModalBottomSheet(onDismissRequest = close, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    FormSheet(listOf(name, provider, amount, category, interval, start, minTerm, notice, eom, renewal, intent), close) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(if (edit == null) R.string.ctr_add else R.string.ctr_edit_title), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
             TextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ctr_f_name)) }, singleLine = true)

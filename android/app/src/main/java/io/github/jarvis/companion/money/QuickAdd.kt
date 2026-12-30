@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.money
 
+import io.github.jarvis.companion.ui.kit.rememberDiscardAsk
+import androidx.activity.compose.BackHandler
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -124,7 +126,10 @@ private fun QuickAddSheet(onClose: () -> Unit) {
     }
     LaunchedEffect(done) { if (done) { delay(if (later) 3_000 else 1_200); onClose() } }
 
-    Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable(onClick = onClose)) {
+    val typed = !done && (amount.isNotBlank() || what.isNotBlank())
+    val leave = rememberDiscardAsk(typed, onClose)
+    if (typed) BackHandler(onBack = leave)
+    Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable(onClick = leave)) {
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding().navigationBarsPadding()
                 .background(Jarvis.Panel, androidx.compose.foundation.shape.RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))

@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.ui.kit.rememberDiscardAsk
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -140,7 +141,7 @@ private fun CameraCropScanner(onDone: (List<File>) -> Unit) {
         CropDialog(file, onCropped = { out -> file.delete(); cropping = null; pages += out }, onCancel = { file.delete(); cropping = null; if (pages.isEmpty()) onDone(emptyList()) })
     } else if (pages.isNotEmpty() && shot == null) {
         AlertDialog(
-            onDismissRequest = {},
+            onDismissRequest = rememberDiscardAsk(true) { pages.forEach { it.delete() }; onDone(emptyList()) },
             title = { Text(stringResource(R.string.paper_pages, pages.size)) },
             confirmButton = { Pill(stringResource(R.string.paper_send_pages), strong = true) { onDone(pages.toList()) } },
             dismissButton = {

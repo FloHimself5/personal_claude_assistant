@@ -32,7 +32,7 @@ fun MessagesSheet(c: ToolSheetsController, onDismiss: () -> Unit) {
     val view = ui.view
     val recipients = view?.to.orEmpty()
     val to = picked?.takeIf { it in recipients } ?: recipients.firstOrNull()
-    ToolSheetFrame(stringResource(R.string.tool_messages_name), onDismiss) {
+    ToolSheetFrame(stringResource(R.string.tool_messages_name), onDismiss, typed = text) {
         ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         if (view != null && view.received == null && view.sent == null) {
             Text(stringResource(R.string.ts_msg_none), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)

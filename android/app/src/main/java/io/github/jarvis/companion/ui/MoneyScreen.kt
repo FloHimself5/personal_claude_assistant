@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.ui.kit.FormSheet
 import io.github.jarvis.companion.data.MoneyDates
 import androidx.compose.ui.res.stringResource
 import io.github.jarvis.companion.R
@@ -168,6 +169,7 @@ private fun TopBar(ui: MoneyUi, money: MoneyController) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(text) { if (text != ui.query) { delay(350); money.setQuery(text) } }
     LaunchedEffect(searching) { if (searching) runCatching { focus.requestFocus() } }
+    PageBackHandler(searching) { text = ""; money.setQuery(""); searching = false }
     if (searching) {
         TextField(
             text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), placeholder = { Text(stringResource(R.string.ui_search_description)) }, singleLine = true,
@@ -516,7 +518,7 @@ private fun EntrySheet(ui: MoneyUi, money: MoneyController, edit: MoneyRow?, ori
     var pickDate by remember { mutableStateOf(false) }
     val cents = amount.replace(',', '.').toBigDecimalOrNull()?.movePointRight(2)?.toLong()
     val dateOk = runCatching { LocalDate.parse(date) }.isSuccess
-    ModalBottomSheet(onDismissRequest = close, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    FormSheet(listOf(amount, desc, date, payerMe, category, split), close) {
         Column(Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(if (edit == null) R.string.ui_add_expense else R.string.mny_edit_expense), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
             TextField(amount, { amount = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_amount)) }, singleLine = true)

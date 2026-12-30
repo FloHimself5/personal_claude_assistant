@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.ui.kit.rememberDiscardAsk
+import io.github.jarvis.companion.ui.kit.FormSheet
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -63,6 +65,9 @@ import io.github.jarvis.companion.ui.kit.TextField
 
 enum class AddStep { Closed, Choose, Link, Photo, Text, Manual, Working, Review }
 
+/** The steps where something is entered; Back leads to the choice before them. */
+private val ENTRY = setOf(AddStep.Link, AddStep.Photo, AddStep.Text, AddStep.Manual)
+
 data class RecipeAddUi(
     val step: AddStep = AddStep.Closed,
     val draft: RecipeDraft? = null,
@@ -92,6 +97,9 @@ class RecipeAddController(
     fun open() = _state.update { RecipeAddUi(AddStep.Choose) }
     fun choose(step: AddStep) = _state.update { it.copy(step = step, error = null) }
     fun close() = _state.update { RecipeAddUi() }
+
+    /** One step back: a way to add leads to the choice of ways, the choice closes the sheet. */
+    fun back() = _state.update { if (it.step in ENTRY) it.copy(step = AddStep.Choose, error = null) else RecipeAddUi() }
     fun toastShown() = _state.update { it.copy(toast = null) }
 
     private fun create(block: suspend (Api) -> RecipeDraft, back: AddStep, cleanup: () -> Unit = {}) {
@@ -100,10 +108,11 @@ class RecipeAddController(
         scope.launch {
             try {
                 val d = block(a)
-                _state.update { it.copy(step = AddStep.Review, draft = d) }
+                // closed while the server was reading: the draft waits in the list and does not jump at the person
+                _state.update { if (it.step == AddStep.Working) it.copy(step = AddStep.Review, draft = d) else it }
                 onChanged()
             } catch (e: Exception) {
-                _state.update { it.copy(step = back, error = e.message ?: "$e") }
+                _state.update { if (it.step == AddStep.Working) it.copy(step = back, error = e.message ?: "$e") else it }
             } finally {
                 cleanup()
             }
@@ -229,17 +238,20 @@ fun RecipeAddSheet(c: RecipeAddController) {
     val ctx = LocalContext.current
     LaunchedEffect(ui.toast) { ui.toast?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show(); c.toastShown() } }
     if (ui.step == AddStep.Closed) return
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = c::close, sheetState = sheet) {
+    var typed by remember { mutableStateOf(false) }
+    val opened = remember(ui.draft?.id) { ui.draft }
+    LaunchedEffect(ui.step, ui.draft) { typed = ui.step == AddStep.Review && ui.draft != opened } // an unchanged draft waits in the list
+    val leave = rememberDiscardAsk(typed, c::back)
+    FormSheet(typed || ui.step in ENTRY, leave, c::close) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             MonoLabel(stringResource(if (ui.step == AddStep.Review) R.string.ui_recipe_review else R.string.ui_recipe_add))
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             when (ui.step) {
                 AddStep.Choose -> ChoosePage(c)
-                AddStep.Link -> LinkPage(ui, c)
-                AddStep.Text -> TextPage(c)
-                AddStep.Photo -> PhotoPage(c)
-                AddStep.Manual -> ManualPage(c)
+                AddStep.Link -> LinkPage(ui, c) { typed = it }
+                AddStep.Text -> TextPage(c) { typed = it }
+                AddStep.Photo -> PhotoPage(c) { typed = it }
+                AddStep.Manual -> ManualPage(c) { typed = it }
                 AddStep.Working -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(vertical = 24.dp)) {
                     CircularProgressIndicator(color = Jarvis.Accent)
                     Text(stringResource(R.string.ui_recipe_working), color = Jarvis.TextMuted)
@@ -283,8 +295,9 @@ private fun ChoosePage(c: RecipeAddController) {
 }
 
 @Composable
-private fun LinkPage(ui: RecipeAddUi, c: RecipeAddController) {
+private fun LinkPage(ui: RecipeAddUi, c: RecipeAddController, onTyped: (Boolean) -> Unit) {
     var url by rememberSaveable { mutableStateOf(ui.link) }
+    LaunchedEffect(url) { onTyped(url.isNotBlank()) }
     TextField(
         url, { url = it }, Modifier.fillMaxWidth(),
         label = { Text(stringResource(R.string.ui_recipe_url)) },
@@ -300,8 +313,9 @@ private fun LinkPage(ui: RecipeAddUi, c: RecipeAddController) {
 }
 
 @Composable
-private fun TextPage(c: RecipeAddController) {
+private fun TextPage(c: RecipeAddController, onTyped: (Boolean) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(text) { onTyped(text.isNotBlank()) }
     TextField(
         text, { text = it }, Modifier.fillMaxWidth().heightIn(max = 320.dp),
         label = { Text(stringResource(R.string.ui_recipe_text_hint)) },
@@ -314,10 +328,11 @@ private fun TextPage(c: RecipeAddController) {
 }
 
 @Composable
-private fun PhotoPage(c: RecipeAddController) {
+private fun PhotoPage(c: RecipeAddController, onTyped: (Boolean) -> Unit) {
     val ctx = LocalContext.current
-    var photos by remember { mutableStateOf<List<File>>(emptyList()) }
-    var cameraFile by remember { mutableStateOf<File?>(null) }
+    var photos by rememberSaveable { mutableStateOf<List<File>>(emptyList()) }
+    LaunchedEffect(photos) { onTyped(photos.isNotEmpty()) }
+    var cameraFile by rememberSaveable { mutableStateOf<File?>(null) }
     fun add(f: File) { photos = (photos + f).takeLast(3) }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(3)) { uris ->
         uris.take(3).forEach { u -> recipeTemp(ctx, u)?.let(::add) }
@@ -360,13 +375,14 @@ internal fun recipeTemp(ctx: android.content.Context, uri: android.net.Uri): Fil
 }.getOrNull()
 
 @Composable
-private fun ManualPage(c: RecipeAddController) {
+private fun ManualPage(c: RecipeAddController, onTyped: (Boolean) -> Unit) {
     var title by rememberSaveable { mutableStateOf("") }
     var servings by rememberSaveable { mutableStateOf("2") }
     var time by rememberSaveable { mutableStateOf("") }
     var tags by rememberSaveable { mutableStateOf("") }
     var ings by rememberSaveable { mutableStateOf("") }
     var steps by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(title, time, tags, ings, steps) { onTyped(listOf(title, time, tags, ings, steps).any { it.isNotBlank() }) }
     var preview by remember { mutableStateOf<List<DraftLine>>(emptyList()) }
     LaunchedEffect(ings) {
         delay(600) // debounce: split "200g Mehl" while typing, without a request per key

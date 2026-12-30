@@ -1,5 +1,8 @@
 package io.github.jarvis.companion.widget
 
+import androidx.compose.runtime.rememberUpdatedState
+import io.github.jarvis.companion.ui.kit.rememberDiscardAsk
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -117,6 +120,8 @@ internal fun TalkSheet(
     SideEffect { activity?.keepAwake(v.keepAwake) }
 
     var draft by rememberSaveable { mutableStateOf("") }
+    val leave = rememberDiscardAsk(draft.isNotBlank(), onClose)
+    if (draft.isNotBlank()) BackHandler(onBack = leave)
     val field = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -141,9 +146,10 @@ internal fun TalkSheet(
     val compact = WindowInsets.isImeVisible || conf.screenHeightDp < 520 || conf.fontScale > 1.6f
     val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
+    val leaveNow by rememberUpdatedState(leave)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         // a tap on the home screen behind the sheet closes it (TalkBack uses the close button)
-        Box(Modifier.fillMaxSize().background(Color(0x80000000)).pointerInput(Unit) { detectTapGestures { onClose() } })
+        Box(Modifier.fillMaxSize().background(Color(0x80000000)).pointerInput(Unit) { detectTapGestures { leaveNow() } })
         Column(
             Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
                 .widthIn(max = 640.dp).fillMaxWidth().clip(shape).background(Jarvis.Panel, shape)
@@ -161,7 +167,7 @@ internal fun TalkSheet(
                     color = if (v.orb == OrbState.NEEDS_YOU) Jarvis.Warn else Jarvis.Text,
                 )
                 TalkButton(stringResource(R.string.talk_open_app), onClick = onOpenApp)
-                IconButton(onClick = onClose, Modifier.size(TOUCH)) {
+                IconButton(onClick = leave, Modifier.size(TOUCH)) {
                     Icon(LineIcons.Close, stringResource(R.string.talk_close), tint = Jarvis.TextMuted)
                 }
             }

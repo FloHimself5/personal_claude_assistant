@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.vault
 
+import io.github.jarvis.companion.ui.kit.rememberDiscardAsk
 import android.app.Activity
 import android.graphics.BitmapFactory
 import android.widget.Toast
@@ -297,7 +298,7 @@ private fun ItemsScreen(vm: VaultViewModel, ui: VaultUi) {
     var adding by remember { mutableStateOf(false) }
     var noteOpen by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<VaultEntry?>(null) }
-    var photo by remember { mutableStateOf<File?>(null) }
+    var photo by rememberSaveable { mutableStateOf<File?>(null) } // only where it lies, while the camera is open
     val busy = ui.busy != null
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> if (uris.isNotEmpty()) vm.addUris(uris) }
@@ -490,7 +491,7 @@ private fun NoteDialog(onDismiss: () -> Unit, onSave: (String, String, Boolean) 
     var body by remember { mutableStateOf("") }
     var hidden by remember { mutableStateOf(false) }
     VaultDialog(
-        R.string.vault_add_note, onDismiss,
+        R.string.vault_add_note, rememberDiscardAsk(title.isNotBlank() || body.isNotBlank(), onDismiss),
         confirm = { TextButton(onClick = { onSave(title, body, hidden) }, enabled = body.isNotBlank()) { Text(stringResource(R.string.vault_save), color = if (body.isNotBlank()) Jarvis.Accent else Jarvis.TextMuted) } },
         dismiss = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = Jarvis.Text) } },
     ) {

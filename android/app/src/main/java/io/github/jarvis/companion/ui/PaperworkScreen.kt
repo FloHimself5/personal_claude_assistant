@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.ui.kit.FormSheet
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -173,8 +174,7 @@ private fun ReviewSheet(d: PaperDraft, ui: PaperworkUi, c: PaperworkController) 
         summary = PaperworkLogic.summaryWithNotes(summary, read), action = action,
     )
     val savedText = stringResource(R.string.paper_saved)
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = c::closeReview, sheetState = sheet) {
+    FormSheet(listOf(sender, type, date, deadlines, amount, refs, summary, action), c::closeReview) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),

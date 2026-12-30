@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.ui.kit.rememberDiscardAsk
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -158,8 +159,9 @@ private fun IdeaAdd(notes: NotesController) {
 @Composable
 private fun LearnedEditDialog(item: LearnedItem, notes: NotesController, onClose: () -> Unit) {
     var text by rememberSaveable(item.id) { mutableStateOf(item.text) }
+    val leave = rememberDiscardAsk(text != item.text, onClose)
     AlertDialog(
-        onDismissRequest = onClose,
+        onDismissRequest = leave,
         title = { Text(stringResource(R.string.learned_edit)) },
         text = { TextField(text, { text = it }, Modifier.fillMaxWidth()) },
         confirmButton = {
@@ -232,8 +234,9 @@ private fun JournalToday(days: List<Note>, notes: NotesController) {
 @Composable
 private fun NoteEditDialog(n: Note, notes: NotesController, onClose: () -> Unit) {
     var text by rememberSaveable(n.id) { mutableStateOf(n.text) }
+    val leave = rememberDiscardAsk(text != n.text, onClose)
     AlertDialog(
-        onDismissRequest = onClose,
+        onDismissRequest = leave,
         title = { Text(stringResource(R.string.notes_edit)) },
         text = { TextField(text, { text = it }, Modifier.fillMaxWidth()) },
         confirmButton = {
