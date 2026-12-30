@@ -147,7 +147,7 @@ def test_own_phrases_and_language():
 def test_config_presets_nothing_and_has_limits():
     cfg = Settings().party
     assert (cfg.enabled, cfg.plugs, cfg.hue.lights) == (False, [], [])
-    for bad in ({"seconds": 31}, {"phrases": ["!!"]}, {"hue": {"step_seconds": 1}}):
+    for bad in ({"seconds": 61}, {"phrases": ["!!"]}, {"hue": {"step_seconds": 1}}):
         with pytest.raises(ValidationError):
             PartyConfig(**bad)
     assert party_service.BEAT >= 1 and party_service.MIN_GAP >= 0.5 and party_service.MAX_SECONDS == 60
