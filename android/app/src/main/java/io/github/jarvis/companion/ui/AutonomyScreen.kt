@@ -14,8 +14,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -51,13 +52,14 @@ fun AutonomyScreen(c: AutonomyController, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     var levelsOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { c.refresh() }
-    BackHandler(enabled = levelsOpen) { levelsOpen = false } // Back on Levels returns to the feed first
+    PageBackHandler(enabled = levelsOpen) { levelsOpen = false } // Back on Levels returns to the feed first
     LaunchedEffect(levelsOpen) { if (levelsOpen) c.refreshLevels() }
     LaunchedEffect(ui.error) {
         // with data on screen the failure is a toast; without it the page says "offline" calmly
         if (ui.error != null && ui.feed != null) { Toast.makeText(ctx, ui.error, Toast.LENGTH_LONG).show(); c.errorShown() }
     }
-    if (levelsOpen) LevelsPage(c, ui, { levelsOpen = false }, modifier) else FeedPage(c, ui, { levelsOpen = true }, modifier)
+    val scroll = rememberLazyListState() // up here: the feed is found where it was left
+    if (levelsOpen) LevelsPage(c, ui, { levelsOpen = false }, modifier) else FeedPage(c, ui, scroll, { levelsOpen = true }, modifier)
 }
 
 @Composable
@@ -73,7 +75,7 @@ private fun rememberNowSec(): Long {
 }
 
 @Composable
-private fun FeedPage(c: AutonomyController, ui: AutonomyUi, openLevels: () -> Unit, modifier: Modifier) {
+private fun FeedPage(c: AutonomyController, ui: AutonomyUi, scroll: LazyListState, openLevels: () -> Unit, modifier: Modifier) {
     val zone = remember { ZoneId.systemDefault() }
     val now = rememberNowSec()
     val feed = ui.feed
@@ -82,7 +84,7 @@ private fun FeedPage(c: AutonomyController, ui: AutonomyUi, openLevels: () -> Un
     val shownKind = kind?.takeIf { k -> kinds.any { it.first == k } }
     val days = remember(feed, shownKind) { feed?.let { f -> AutonomyLogic.groupByDay(f.items.filter { shownKind == null || it.kind == shownKind }, zone) }.orEmpty() }
     PullToRefreshBox(isRefreshing = ui.loading, onRefresh = c::refresh, modifier = modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), scroll, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 HeaderCard(feed?.meta, ui.busy.contains(AutonomyController.SWITCH), now, zone, c::setPaused, openLevels)
             }

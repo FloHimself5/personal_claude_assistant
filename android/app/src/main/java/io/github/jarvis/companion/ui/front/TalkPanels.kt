@@ -176,7 +176,7 @@ fun BoxScope.QuestionCard(vm: AppViewModel, talk: JarvisTalk, bottom: Dp, busy: 
 fun BoxScope.TypeBox(talk: JarvisTalk) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    var value by remember { mutableStateOf(TextFieldValue(talk.draft, TextRange(talk.draft.length))) }
+    var value by remember(talk.given) { mutableStateOf(TextFieldValue(talk.draft, TextRange(talk.draft.length))) }
     LaunchedEffect(Unit) { focus.requestFocus(); keyboard?.show() }
     val send = {
         if (value.text.isNotBlank()) {

@@ -18,7 +18,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,8 +47,9 @@ fun OnboardingScreen(vm: AppViewModel, done: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val ui by vm.connections.state.collectAsStateWithLifecycle()
-    var step by remember { mutableStateOf(0) }
-    var address by remember { mutableStateOf("") }
+    var step by rememberSaveable { mutableStateOf(0) }
+    BackHandler { if (step > 0) step = 0 else (ctx as? android.app.Activity)?.moveTaskToBack(true) } // never the page hidden behind these steps
+    var address by rememberSaveable { mutableStateOf("") }
     var hint by remember { mutableStateOf<String?>(null) }
     var ticked by remember { mutableStateOf(Onboarding.ITEMS.map { it.first }.toSet()) }
     var queue by remember { mutableStateOf<List<String>>(emptyList()) }

@@ -44,15 +44,18 @@ import androidx.compose.foundation.rememberScrollState
 private val BASE_TABS = listOf(R.string.ui_tab_shopping, R.string.ui_tab_stock, R.string.ui_tab_recipes)
 
 /** Kitchen page (More → Kitchen, `features.kitchen`): shopping list, stock, recipes and purchase scanning;
+ *  [initialTab] is shown at first and again whenever [tabAsk] counts up (a link into the open page);
  *  a fourth tab "Week" (the meal plan) when [weekOn] (`features.mealplan`). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, initialTab: Int = 0, onAddExpense: (ExpenseOffer) -> Unit = {}, weekOn: Boolean = false) {
+fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, initialTab: Int = 0, tabAsk: Int = 0, onAddExpense: (ExpenseOffer) -> Unit = {}, weekOn: Boolean = false) {
     val ui by kitchen.state.collectAsStateWithLifecycle()
     val weekUi by kitchen.week.state.collectAsStateWithLifecycle()
     val TABS = if (weekOn) BASE_TABS + R.string.ui_tab_week else BASE_TABS
     LaunchedEffect(weekOn) { if (weekOn && !weekUi.loaded) kitchen.week.refresh() }
     var tab by rememberSaveable { mutableIntStateOf(initialTab.coerceIn(0, TABS.lastIndex)) }
+    var asked by rememberSaveable { mutableIntStateOf(tabAsk) }
+    LaunchedEffect(tabAsk) { if (tabAsk != asked) { asked = tabAsk; tab = initialTab.coerceIn(0, TABS.lastIndex) } }
     val pager = rememberPagerState(initialPage = tab) { TABS.size }
     LaunchedEffect(tab) { if (pager.currentPage != tab) pager.animateScrollToPage(tab) }
     LaunchedEffect(pager.settledPage) { if (pager.targetPage == pager.settledPage) tab = pager.settledPage }

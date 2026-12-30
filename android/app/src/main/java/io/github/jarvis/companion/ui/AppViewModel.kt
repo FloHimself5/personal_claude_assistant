@@ -467,6 +467,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openMessage(id: String) = _state.update { it.copy(openMessageId = id) }
 
+    /** The message a notification pointed at is not in the conversation any more: stop looking for it. */
+    fun messageGone(id: String) = _state.update { if (it.openMessageId == id) it.copy(openMessageId = null) else it }
+
     fun messageOpened() = _state.update { it.copy(openMessageId = null) }
 
     fun setBackgroundConnection(on: Boolean) {
@@ -792,9 +795,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 staged = Staging.stage(ctx, d.request.items, uploadCap())
                 val m = uploadWithRetry(staged, text)
+                val waiting = _state.value.share != null // closed meanwhile: the person has gone on, no jump into the chat
                 _state.update { it.copy(share = null) }
                 upsert(m)
-                openMessage(m.id)
+                if (waiting) openMessage(m.id)
             } catch (e: Exception) {
                 if (io.github.jarvis.companion.data.OfflineLogic.isOffline(e) && staged.isNotEmpty() && queueUpload(staged, text)) {
                     _state.update { it.copy(share = null) }
@@ -991,6 +995,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun goTo(name: String) = _state.update { it.copy(goTo = name) }
 
+    /** Kept here so a turned phone does not lose the open text box, the draft or the answer. */
+    var talk: io.github.jarvis.companion.ui.front.JarvisTalk? = null
+
     fun wentTo() = _state.update { it.copy(goTo = null) }
 
     fun launched() = _state.update { it.copy(launch = null) }
@@ -1062,9 +1069,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 Downloads.save(getApplication(), f, v.name, v.mime)
-                setError(str(R.string.vm_saved_dl))
+                android.widget.Toast.makeText(getApplication(), str(R.string.vm_saved_dl), android.widget.Toast.LENGTH_SHORT).show() // the viewer covers the snackbar
             } catch (e: Exception) {
-                setError(str(R.string.vm_save_failed, e.message ?: e))
+                android.widget.Toast.makeText(getApplication(), str(R.string.vm_save_failed, e.message ?: e), android.widget.Toast.LENGTH_LONG).show()
             }
         }
     }

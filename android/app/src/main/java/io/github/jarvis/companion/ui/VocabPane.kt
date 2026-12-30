@@ -65,6 +65,7 @@ fun VocabPane(ui: LearnUi, learn: LearnController, speak: (String) -> Unit, modi
     val base = ui.settings?.baseLanguage ?: "de"
     val page = ui.vocab
     val selecting = ui.selected.isNotEmpty()
+    PageBackHandler(selecting || ui.query.isNotEmpty()) { if (selecting) learn.clearSelection() else learn.setQuery("") }
     Column(modifier) {
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -1,7 +1,6 @@
 package io.github.jarvis.companion.ui
 
 import android.content.Context
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,6 +37,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -115,7 +115,9 @@ fun FilesScreen(c: FilesController, onOpen: (LibItem) -> Unit, onChat: () -> Uni
     var grid by remember { mutableStateOf(gridPref(ctx).getBoolean("grid", false)) }
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { c.refresh(); c.loadKept(ctx) }
-    BackHandler(enabled = ui.view != FilesView.HOME || ui.query.isNotEmpty() || ui.detail != null) { if (ui.detail != null) c.show(null) else c.back() }
+    PageBackHandler(enabled = ui.view != FilesView.HOME || ui.query.isNotEmpty() || ui.selected.isNotEmpty()) { if (ui.selected.isNotEmpty()) c.clearSelection() else c.back() }
+    val lists = rememberSaveableStateHolder() // a level left for a deeper one is found where it was scrolled to
+    LaunchedEffect(ui.view) { if (ui.view == FilesView.HOME) { lists.removeState(FilesView.KIND); lists.removeState(FilesView.SENDERS) } }
 
     val undoText = ui.undo?.let { stringResource(undoRes(it.kind)) }
     val undoLabel = stringResource(R.string.files_undo)
@@ -152,9 +154,9 @@ fun FilesScreen(c: FilesController, onOpen: (LibItem) -> Unit, onChat: () -> Uni
             PullToRefreshBox(isRefreshing = ui.loading, onRefresh = { c.refresh(); if (ui.view == FilesView.KIND) c.loadList() }, modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
                 ui.results != null -> ResultsList(c, ui.results.orEmpty(), ui.query) { c.show(it) }
-                ui.view == FilesView.HOME -> HomeList(c, ui, onVault)
-                ui.view == FilesView.KIND -> KindList(c, ui, grid, onGrid = { grid = it; gridPref(ctx).edit().putBoolean("grid", it).apply() })
-                ui.view == FilesView.SENDERS -> SendersList(c, ui)
+                ui.view == FilesView.HOME -> lists.SaveableStateProvider(FilesView.HOME) { HomeList(c, ui, onVault) }
+                ui.view == FilesView.KIND -> lists.SaveableStateProvider(FilesView.KIND) { KindList(c, ui, grid, onGrid = { grid = it; gridPref(ctx).edit().putBoolean("grid", it).apply() }) }
+                ui.view == FilesView.SENDERS -> lists.SaveableStateProvider(FilesView.SENDERS) { SendersList(c, ui) }
                 else -> StorageList(c, ui)
             }
             }

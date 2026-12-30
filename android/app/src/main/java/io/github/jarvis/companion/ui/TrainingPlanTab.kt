@@ -1,6 +1,5 @@
 package io.github.jarvis.companion.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,17 +45,19 @@ import io.github.jarvis.companion.ui.kit.TextField
 
 /** Plan: the list of workout types, a type's exercises, and the set editor of one exercise. Edits go through the outbox. */
 @Composable
-fun TrainingPlanTab(training: TrainingController) {
+fun TrainingPlanTab(training: TrainingController, onStarted: () -> Unit) {
     val ui by training.state.collectAsStateWithLifecycle()
     var typeId by rememberSaveable { mutableStateOf<Int?>(null) }
     var exId by rememberSaveable { mutableStateOf<Int?>(null) }
     val types = ui.state?.templates.orEmpty().filter { !it.archived }
     val type = typeId?.let { id -> types.firstOrNull { it.id == id } }
-    BackHandler(typeId != null) { if (exId != null) exId = null else typeId = null }
     val item = exId?.let { e -> type?.plan?.firstOrNull { it.exerciseId == e } }
+    // on what is shown, not on the stored ids: a type that is gone must not cost a press
+    PageBackHandler(type != null) { if (item != null) exId = null else typeId = null }
+    LaunchedEffect(ui.state, typeId) { if (ui.state != null && typeId != null && type == null) { typeId = null; exId = null } }
     when {
         type != null && item != null -> SetEditor(training, type, item) { exId = null }
-        type != null -> TypeDetail(training, type, onOpen = { exId = it }, onBack = { typeId = null })
+        type != null -> TypeDetail(training, type, onOpen = { exId = it }, onBack = { typeId = null }, onStarted = onStarted)
         else -> TypeList(training, types, onOpen = { typeId = it })
     }
 }
@@ -84,7 +85,7 @@ private fun TypeList(training: TrainingController, types: List<WoTemplate>, onOp
 }
 
 @Composable
-private fun TypeDetail(training: TrainingController, type: WoTemplate, onOpen: (Int) -> Unit, onBack: () -> Unit) {
+private fun TypeDetail(training: TrainingController, type: WoTemplate, onOpen: (Int) -> Unit, onBack: () -> Unit, onStarted: () -> Unit) {
     val ui by training.state.collectAsStateWithLifecycle()
     val de = isDe()
     val unit = ui.unit
@@ -133,7 +134,7 @@ private fun TypeDetail(training: TrainingController, type: WoTemplate, onOpen: (
     var note by remember(type.id) { mutableStateOf(type.note) }
     LaunchedEffect(note) { if (note != type.note) { delay(700); training.editType(type, note = note) } }
     TextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_tr_note)) }, minLines = 1, maxLines = 4)
-    if (ui.active == null && type.plan.isNotEmpty()) Button(onClick = { training.start(type.id) }, Modifier.fillMaxWidth().height(56.dp)) { Text(stringResource(R.string.ui_wo_start_named, type.name)) }
+    if (ui.active == null && type.plan.isNotEmpty()) Button(onClick = { training.start(type.id); onStarted() }, Modifier.fillMaxWidth().height(56.dp)) { Text(stringResource(R.string.ui_wo_start_named, type.name)) }
     if (renaming) {
         var name by remember { mutableStateOf(type.name) }
         AlertDialog(

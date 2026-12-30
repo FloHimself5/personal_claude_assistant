@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import io.github.jarvis.companion.ui.kit.Card
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -110,14 +111,21 @@ class DashboardHost(private val context: Context, val base: String) {
     /** First open: go straight to the dashboard when a session cookie exists, else sign in first. */
     fun start(force: Boolean = false) {
         if (started && !force) return
+        resumeAt?.let { at -> open(at); return }
         started = true
         val hasCookie = CookieManager.getInstance().getCookie(DashboardLinks.home(base))?.contains(COOKIE) == true
         if (hasCookie && !force) web.loadUrl(DashboardLinks.home(base)) else needLogin("/")
     }
 
-    /** Open a dashboard page (`/health-data`, `/#h-jobs`, …), signing in first when needed. */
+    /** The page to show again after the phone was turned (this view is built anew then). */
+    var resumeAt: String? = null
+    var onPlace: (String) -> Unit = {}
+
+    /** Open a dashboard page (`/health-data`, `/#h-jobs`, …), signing in first when needed. Back leaves it: pages of earlier visits are forgotten. */
     fun open(path: String) {
         error = null
+        resumeAt = null
+        clearHistoryAfterLogin = true
         if (!started) {
             started = true
             val hasCookie = CookieManager.getInstance().getCookie(DashboardLinks.home(base))?.contains(COOKIE) == true
@@ -231,7 +239,8 @@ class DashboardHost(private val context: Context, val base: String) {
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-            canGoBack = view.canGoBack()
+            canGoBack = view.canGoBack() && !clearHistoryAfterLogin
+            if (url != null) onPlace(DashboardLinks.nextPath(base, url))
         }
     }
 }
@@ -241,7 +250,9 @@ class DashboardHost(private val context: Context, val base: String) {
 fun rememberDashboardHost(vm: AppViewModel, base: String): DashboardHost {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val host = remember(base) { DashboardHost(context, base) }
+    var place by rememberSaveable(base) { mutableStateOf<String?>(null) }
+    val host = remember(base) { DashboardHost(context, base).also { it.resumeAt = place } }
+    host.onPlace = { place = it }
     host.login = { next ->
         scope.launch {
             try {

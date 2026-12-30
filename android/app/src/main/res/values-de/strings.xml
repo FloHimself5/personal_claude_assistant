@@ -1330,6 +1330,7 @@
     <string name="post_unsub_done">Abgemeldet</string>
     <string name="post_cancel">Abbrechen</string>
     <string name="post_back">Zurück</string>
+    <string name="form_discard_title">Eingaben verwerfen?</string>
     <string name="post_discard_title">Entwurf verwerfen?</string>
     <string name="post_discard">Verwerfen</string>
     <string name="post_keep_editing">Weiter bearbeiten</string>

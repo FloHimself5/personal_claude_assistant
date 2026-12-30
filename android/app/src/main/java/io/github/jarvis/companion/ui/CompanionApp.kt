@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -75,17 +76,14 @@ fun CompanionApp(vm: AppViewModel) {
     // Where the user is and where they came from (Back); tab and page are what is on screen now.
     remember(appCtx) { FrontStore.init(appCtx) }
     val newLayout = FrontStore.screen == StartScreen.NEW
-    var nav by rememberSaveable(stateSaver = NavStackSaver) { mutableStateOf(NavStack(NavState(if (newLayout) Sections.FRONT else Sections.JARVIS, null))) }
-    val tab = nav.here.tab
-    val page = nav.here.page
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val focus = remember { SettingsFocus() }
     val retap = remember { TabRetap() }
     val server = state.serverUrl
     val dashboard = if (state.paired && server != null) rememberDashboardHost(vm, server) else null
-    // the front page shows the right tiles at once from what the server offered last time
-    val status = state.status ?: if (newLayout && state.paired) vm.savedStatus else null
+    // the front page shows the right tiles (the bar its tabs) at once from what the server offered last time
+    val status = state.status ?: if (state.paired) vm.savedStatus else null
     val features = status?.features
     val admin = Roles.isAdmin(status?.role)
     val avail: (String) -> Boolean = { Sections.available(it, features, dashboard != null, admin) }
@@ -93,6 +91,9 @@ fun CompanionApp(vm: AppViewModel) {
     val pinned = store.pinned(avail)
     // The new layout has no bar: the front page is the only "tab", every section is a page.
     val tabs = if (newLayout) FRONT_TABS else pinned + Sections.MORE
+    var nav by rememberSaveable(stateSaver = NavStackSaver) { mutableStateOf(NavStack(NavState(tabs.first(), null))) }
+    val tab = nav.here.tab
+    val page = nav.here.page
     val tabsNow = rememberUpdatedState(tabs)
     val pager = rememberPagerState(initialPage = tabs.indexOf(tab).coerceAtLeast(0)) { tabsNow.value.size }
     val start = NavState(tabs.first(), null)
@@ -104,16 +105,22 @@ fun CompanionApp(vm: AppViewModel) {
     }
     // Open a section: its tab when pinned, else a sub-page of More (deep links, widgets, tools).
     // Every entry point (deep link, notification, tool, search, card) goes through EntryPoints: Health is a full page.
+    var runTool: (String) -> Unit = {} // set below: tools and pages open each other
+    var kitchenTab by rememberSaveable { mutableIntStateOf(0) }
+    var kitchenAsk by rememberSaveable { mutableIntStateOf(0) }
+    val pageUnknown = stringResource(R.string.card_open_unknown)
     val open: (String) -> Unit = { raw ->
         val id = when (val t = EntryPoints.resolve(raw)) {
             is NavTarget.Conn -> { vm.connections.openSheet(t.card); MorePage.CONNECTIONS }
             is NavTarget.System -> { io.github.jarvis.companion.assist.AssistSettings.open(appCtx); null }
-            is NavTarget.Tool -> { vm.goTo(LauncherPins.goTo(t.id)); null } // handled below like a launcher shortcut
-            is NavTarget.Page -> t.id
+            is NavTarget.Tool -> { runTool(t.id); null }
+            is NavTarget.Page -> t.id.takeIf(EntryPoints::known) ?: null.also { scope.launch { snackbar.showSnackbar(pageUnknown) } }
         }
+        if (id == MorePage.KITCHEN) kitchenTab = 0 // the shopping list, unless openKitchen asks for more
         (EntryPoints.resolve(raw) as? NavTarget.Page)?.let { focus.ask(it.id, it.section) }
         if (id != null) nav = nav.go(if (id == Sections.MORE) NavState(id, null) else if (id in tabs) nav.here.copy(tab = id) else NavState(Sections.MORE, id))
     }
+    val openKitchen: (Int) -> Unit = { t -> open(MorePage.KITCHEN); kitchenTab = t; kitchenAsk++ }
     val openDashboard: ((String) -> Unit)? = dashboard?.let { host ->
         { path: String -> host.open(path); open(MorePage.DASHBOARD) }
     }
@@ -130,7 +137,6 @@ fun CompanionApp(vm: AppViewModel) {
     val inboxCount = inboxUi.count
     val pins = remember(appCtx) { ToolPinStore(appCtx) }
     pins.admin = admin
-    var kitchenTab by rememberSaveable { mutableIntStateOf(0) }
     var toolSheet by rememberSaveable { mutableStateOf<String?>(null) }
     // "Lights off" / "Leaving home": all lights off at once, Undo puts them back as they were.
     val lightsDone = stringResource(R.string.ts_lights_off_done)
@@ -147,7 +153,7 @@ fun CompanionApp(vm: AppViewModel) {
     }
     val openTool: (Tool) -> Unit = { t ->
         when (val a = t.action) {
-            is ToolAction.Page -> { kitchenTab = a.kitchenTab; if (a.page == MorePage.KITCHEN) vm.kitchen.enter(a.kitchenView); open(a.page) }
+            is ToolAction.Page -> if (a.page == MorePage.KITCHEN) { vm.kitchen.enter(a.kitchenView); openKitchen(a.kitchenTab) } else open(a.page)
             is ToolAction.Dashboard -> openDashboard?.invoke(a.path)
             is ToolAction.GoTab -> open(when (a.tab) { "today" -> Sections.TODAY; "home" -> Sections.HOME; else -> Sections.JARVIS })
             is ToolAction.Send -> ask(appCtx.getString(a.textRes))
@@ -159,17 +165,17 @@ fun CompanionApp(vm: AppViewModel) {
             ToolAction.LightsOff -> lightsOff()
         }
     }
+    runTool = { id -> ToolRegistry.find(id)?.let(openTool) }
     // Cards and inbox items: every target goes through EntryPoints; unknown ones show a hint, never the chat.
-    val cardUnknown = stringResource(R.string.card_open_unknown)
     val openCard: (String) -> Unit = { name ->
         val linkId = InboxLogic.linkId(name)
         if (linkId != null) { vm.inbox.focus(linkId); open(Sections.INBOX) } else when (val route = EntryPoints.cardRoute(name)) {
-            null -> scope.launch { snackbar.showSnackbar(cardUnknown) }
+            null -> scope.launch { snackbar.showSnackbar(pageUnknown) }
             "mealplan", "recipes", "paperwork" -> vm.goTo(route)
             else -> open(route)
         }
     }
-    val openTools = { kitchenTab = 0; open(if (newLayout) FrontPages.ALL_APPS else Sections.MORE) } // the Tools screen is the Apps tab now
+    val openTools = { open(if (newLayout) FrontPages.ALL_APPS else Sections.MORE) } // the Tools screen is the Apps tab now
     val appsHost = AppsHost(open, openTool, remember(appCtx) { MorePrefs(appCtx) }, store, avail, pins, state.status?.features.orEmpty(), admin, bar = !newLayout)
     // launcher shortcuts follow the pins (re-published when pins, features or role change)
     val pinnedNow = pins.pinned(state.status?.features.orEmpty())
@@ -183,21 +189,34 @@ fun CompanionApp(vm: AppViewModel) {
         onDispose { LinkOpener.inApp = null; LinkOpener.deepLink = null }
     }
 
-    // Back: viewer > dashboard history > the place visited before > the first tab (later handlers win).
+    // Back: dashboard history > the place visited before > the first tab (later handlers win).
     val goBack: () -> Unit = { nav.back(start)?.let { nav = it.fit(tabs) } }
+    // The arrow on a page is the same press as Back: it closes what is open in the page first.
+    val presses = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    val pressBack: () -> Unit = { presses?.onBackPressed() ?: goBack() }
     val onSubPage = tab == Sections.MORE && page != null
     BackHandler(enabled = state.paired && !onSubPage && nav.canGoBack(start), onBack = goBack)
     val (backProgress, backEdge) = SubPageBackHandler(state.paired && onSubPage, goBack)
     BackHandler(enabled = page == MorePage.DASHBOARD && tab == Sections.MORE && dashboard?.canGoBack == true) { dashboard?.web?.goBack() }
     BackHandler(enabled = tab == MorePage.DASHBOARD && dashboard?.canGoBack == true) { dashboard?.web?.goBack() }
-    BackHandler(enabled = state.viewer != null) { vm.closeViewer() }
 
     // Notifications, shortcuts, tile, widgets and Today "chat" rows land on the Jarvis tab.
+    // What is asked for from outside must not come up under a sheet, a file or a dialog that is still open.
+    val closeLayers = {
+        vm.closeViewer(); toolSheet = null; vm.closeReceiptCard()
+        io.github.jarvis.companion.car.DriveMode.screen = false
+    }
+    // one jump per message: the id stays until the chat has found the message, a turned phone must not jump again
+    var jumpedTo by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(state.openMessageId) {
-        if (state.openMessageId != null) open(Sections.JARVIS)
+        if (state.openMessageId != null && state.openMessageId != jumpedTo) { closeLayers(); open(Sections.JARVIS) }
+        jumpedTo = state.openMessageId
     }
     LaunchedEffect(state.launch) {
         if (state.launch == null) return@LaunchedEffect
+        closeLayers()
+        // on the conversation its own text field takes the words, not a second box over it
+        if (nav.here.place == Sections.JARVIS && (state.launch == Launch.KEYBOARD || state.launch == Launch.CHAT)) return@LaunchedEffect
         if (!newLayout) return@LaunchedEffect open(Sections.JARVIS)
         val draft = state.draft
         when (state.launch) {
@@ -212,17 +231,18 @@ fun CompanionApp(vm: AppViewModel) {
         vm.launched()
     }
     LaunchedEffect(state.goTo) {
+        if (state.goTo != null) closeLayers()
         when (state.goTo) {
             "today" -> open(Sections.TODAY)
             "home" -> open(Sections.HOME)
             "money" -> open(Sections.MONEY)
             "jarvis" -> open(Sections.JARVIS)
-            "shopping" -> open(MorePage.KITCHEN)
-            "recipes" -> { kitchenTab = 2; open(MorePage.KITCHEN) }
+            "shopping" -> openKitchen(0)
+            "recipes" -> openKitchen(2)
             "paperwork" -> open(MorePage.PAPERWORK)
             "did" -> open(MorePage.DID)
             "inbox" -> open(Sections.INBOX)
-            "mealplan" -> { kitchenTab = 3; vm.kitchen.week.refresh(); open(MorePage.KITCHEN) }
+            "mealplan" -> { vm.kitchen.week.refresh(); openKitchen(3) }
             "post" -> open(Sections.POST)
             "learn", "learn_session" -> {
                 if (state.goTo == "learn_session") vm.learn.requestStart()
@@ -284,7 +304,7 @@ fun CompanionApp(vm: AppViewModel) {
             MorePage.DASHBOARD -> if (dashboard != null) DashboardScreen(dashboard)
             Sections.TRAINING -> TrainingScreen(vm.training)
             MorePage.HEALTH -> HealthPage(vm, state.status?.features, openDashboard?.let { { it("/health-data") } })
-            MorePage.KITCHEN -> KitchenScreen(vm.kitchen, initialTab = kitchenTab, onAddExpense = vm.money::addOffer, weekOn = features?.get("mealplan") == true)
+            MorePage.KITCHEN -> KitchenScreen(vm.kitchen, initialTab = kitchenTab, tabAsk = kitchenAsk, onAddExpense = vm.money::addOffer, weekOn = features?.get("mealplan") == true)
             MorePage.LEARN -> LearnScreen(vm.learn, onChat = { vm.prefill(it) }, onStartPlacement = { vm.sendInChat(it) })
             MorePage.NOTES -> NotesScreen(
                 vm.notes, onOpenLists = if (state.status?.features?.get("lists") == true) ({ open(MorePage.LISTS) }) else null,
@@ -294,7 +314,7 @@ fun CompanionApp(vm: AppViewModel) {
             MorePage.FILES -> FilesScreen(
                 vm.files,
                 onOpen = { vm.openFile("", it.filename.ifBlank { it.title }, it.mime, libraryId = it.id) },
-                onChat = { open(Sections.JARVIS) },
+                onChat = { if (nav.here.place == MorePage.FILES) open(Sections.JARVIS) }, // not when the person has gone on meanwhile
                 onVault = { io.github.jarvis.companion.vault.VaultActivity.open(appCtx) },
             )
             MorePage.INTERESTS -> InterestsScreen(vm.interests)
@@ -338,12 +358,14 @@ fun CompanionApp(vm: AppViewModel) {
                 FrontHost(
                     vm, state, talk, nav, backProgress, avail, features.orEmpty(), padding,
                     title = { if (it == Sections.MORE) stringResource(R.string.front_more) else MorePage.title(it) },
-                    open = open, openCard = openCard, goBack = goBack, close = { nav = nav.home(start) }, say = { snackbar.showSnackbar(it) },
+                    open = open, openCard = openCard, goBack = pressBack, close = { nav = nav.home(start) }, say = { snackbar.showSnackbar(it) },
                 ) { shown ->
                     if (shown == Sections.MORE) MoreList(avail, inboxNow, badges, open)
-                    else MorePane(state, vm, shown, goBack, { open(it ?: Sections.MORE) }, openDashboard, badges, store, avail, content, selfScroll, appsHost, inboxCount, ask)
+                    else MorePane(state, vm, shown, pressBack, { open(it ?: Sections.MORE) }, openDashboard, badges, store, avail, content, selfScroll, appsHost, inboxCount, ask)
                 }
             } else {
+                val pages = rememberSaveableStateHolder()
+                val visits = rememberVisits(nav)
                 // Swipe between the pinned tabs; an open More sub-page or the file viewer pins the pager.
                 HorizontalPager(
                     state = pager,
@@ -360,10 +382,10 @@ fun CompanionApp(vm: AppViewModel) {
                         }
                     } else Modifier
                     Box(Modifier.fillMaxSize().then(slide)) {
-                        CompositionLocalProvider(LocalTabId provides id) {
+                        CompositionLocalProvider(LocalTabId provides id, LocalPageActive provides (id == tab)) {
                         when {
                             id == null -> {}
-                            id == Sections.MORE -> MorePane(state, vm, page, goBack, { nav = if (it == null) nav.up(NavState(Sections.MORE, null)) else nav.go(NavState(Sections.MORE, it)) }, openDashboard, badges, store, avail, content, selfScroll, appsHost, inboxCount, ask)
+                            id == Sections.MORE -> pages.SaveableStateProvider((page ?: id).let { it + "#" + (visits[it] ?: 0) }) { MorePane(state, vm, page, pressBack, { nav = if (it == null) nav.up(NavState(Sections.MORE, null)) else nav.go(NavState(Sections.MORE, it)) }, openDashboard, badges, store, avail, content, selfScroll, appsHost, inboxCount, ask) }
                             id in native -> content(id)
                             else -> MoreSubPage(MorePage.title(id), null, scroll = id !in selfScroll) { content(id) }
                         }

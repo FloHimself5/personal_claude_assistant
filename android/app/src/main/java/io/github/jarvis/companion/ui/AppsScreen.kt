@@ -291,6 +291,7 @@ fun AppsScreen(
                     val sub = when {
                         AppItem.isArea(e.id) -> Spaces.ofArea(AppItem.id(e.id))?.let { spaceTitle(it.id) }
                         AppItem.isTool(e.id) -> Spaces.ofTool(AppItem.id(e.id))?.let { spaceTitle(it.id) }
+                        e.id.startsWith(FilesController.FILE) -> stringResource(R.string.sec_files_title)
                         else -> stringResource(R.string.page_settings)
                     }
                     Column(

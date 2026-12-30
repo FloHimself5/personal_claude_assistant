@@ -1,5 +1,18 @@
 package io.github.jarvis.companion.ui.kit
 
+import kotlinx.coroutines.launch
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -188,8 +201,67 @@ fun AlertDialog(
 @Composable
 fun ModalBottomSheet(
     onDismissRequest: () -> Unit, modifier: Modifier = Modifier, sheetState: SheetState = rememberModalBottomSheetState(), content: @Composable ColumnScope.() -> Unit,
-) = CompositionLocalProvider(LocalStep provides 1) {
-    M3ModalBottomSheet(onDismissRequest, modifier, sheetState, containerColor = Jarvis.Panel, contentColor = Jarvis.Text, tonalElevation = 0.dp, content = content)
+) = BackSheet(onDismissRequest, modifier, sheetState, null, content)
+
+/** Back closes a sheet with one press; Material would first shrink a tall one to half its height. [onBack] = something else than closing. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BackSheet(onDismissRequest: () -> Unit, modifier: Modifier, sheetState: SheetState, onBack: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) =
+    CompositionLocalProvider(LocalStep provides 1) {
+        val scope = rememberCoroutineScope()
+        M3ModalBottomSheet(
+            onDismissRequest, modifier, sheetState, containerColor = Jarvis.Panel, contentColor = Jarvis.Text, tonalElevation = 0.dp,
+            properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
+        ) {
+            BackHandler { onBack?.invoke() ?: scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismissRequest() } }
+            content()
+        }
+    }
+
+/**
+ * A sheet with a form in it: Back, a swipe down and a tap beside it ask before anything typed is lost. [fields] is what the
+ * form holds now; it counts as changed when it differs from what the form was opened with.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FormSheet(fields: List<Any?>, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val changed = rememberChanged(fields)
+    val leave = rememberDiscardAsk(changed, onClose)
+    FormSheet(changed, leave, onClose, content)
+}
+
+/** [leave] is asked instead of closing while [hold] is true. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FormSheet(hold: Boolean, leave: () -> Unit, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val held by rememberUpdatedState(hold)
+    val leaveNow by rememberUpdatedState(leave)
+    val sheet = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { to -> if (to == SheetValue.Hidden && held) { leaveNow(); false } else true },
+    )
+    BackSheet(onClose, Modifier, sheet, leave.takeIf { hold }, content)
+}
+
+/** Whether [fields] differ from what they were when the form was opened. */
+@Composable
+fun rememberChanged(fields: List<Any?>): Boolean {
+    val now = fields.toString()
+    val first = rememberSaveable { now }
+    return now != first
+}
+
+/** The way out of a form: closes it, or asks first when something was typed ([changed]). */
+@Composable
+fun rememberDiscardAsk(changed: Boolean, close: () -> Unit): () -> Unit {
+    var ask by remember { mutableStateOf(false) }
+    if (ask) AlertDialog(
+        onDismissRequest = { ask = false },
+        title = { Text(stringResource(R.string.form_discard_title)) },
+        confirmButton = { TextButton(onClick = { ask = false; close() }) { Text(stringResource(R.string.post_discard)) } },
+        dismissButton = { TextButton(onClick = { ask = false }) { Text(stringResource(R.string.post_keep_editing)) } },
+    )
+    return { if (changed) ask = true else close() }
 }
 
 /** A page over the page (map, running workout, driving): the bars behind the clock and the gesture line have its colour too. */

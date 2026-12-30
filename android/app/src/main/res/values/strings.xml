@@ -1417,6 +1417,7 @@
     <string name="post_unsub_done">Unsubscribed</string>
     <string name="post_cancel">Cancel</string>
     <string name="post_back">Back</string>
+    <string name="form_discard_title">Discard what you entered?</string>
     <string name="post_discard_title">Discard draft?</string>
     <string name="post_discard">Discard</string>
     <string name="post_keep_editing">Keep editing</string>

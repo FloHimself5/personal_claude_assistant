@@ -1,6 +1,5 @@
 package io.github.jarvis.companion.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +18,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -61,18 +63,21 @@ fun PostScreen(post: PostController) {
             post.urlOpened()
         }
     }
+    var scrolledTab by rememberSaveable { mutableStateOf(ui.tab) }
     var askDiscard by remember { mutableStateOf(false) }
     val draftBack: () -> Unit = {
         if (MailLogic.shouldConfirmDiscard(ui.draft, ui.draftOriginal)) askDiscard = true else post.discardDraft()
     }
-    BackHandler(enabled = ui.open != null) { if (ui.draft != null) draftBack() else post.close() }
+    PageBackHandler(enabled = ui.open != null) { if (ui.draft != null) draftBack() else post.close() }
+    val scroll = rememberLazyListState() // up here: the list is found where it was left
+    LaunchedEffect(ui.tab) { if (ui.tab != scrolledTab) { scrolledTab = ui.tab; scroll.scrollToItem(0) } }
     val snackbar = remember { SnackbarHostState() }
     UndoBar(post.undo, snackbar) { res, u -> res.getString(R.string.post_archived, u.count) }
     Box(Modifier.fillMaxSize()) {
         when {
             ui.open != null && ui.draft != null -> DraftEditor(ui, post, onBack = draftBack)
             ui.open != null -> MailDetail(ui, post)
-            else -> Overview(ui, post)
+            else -> Overview(ui, post, scroll)
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = io.github.jarvis.companion.ui.front.LocalOrbSpace.current))
     }
@@ -120,13 +125,13 @@ private fun catLabel(c: String) = stringResource(
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun Overview(ui: PostUi, post: PostController) {
+private fun Overview(ui: PostUi, post: PostController, scroll: LazyListState) {
     val list = MailLogic.section(ui.mails, ui.tab)
     val yesterday = stringResource(R.string.post_yesterday)
     val now = Instant.now()
     val zone = ZoneId.systemDefault()
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = ui.syncing, onRefresh = { post.sync() }, modifier = Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), scroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

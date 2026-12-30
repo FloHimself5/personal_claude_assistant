@@ -206,6 +206,7 @@ fun ChatScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val voice = rememberVoice(vm) { text -> input = if (input.isBlank()) text else input.trimEnd() + " " + text }
 
+    val scope0 = rememberCoroutineScope()
     val ctx = LocalContext.current
     // No notifications while the chat is on screen; clear the ones already shown.
     LifecycleResumeEffect(Unit) {
@@ -229,6 +230,7 @@ fun ChatScreen(
                 vm.messageOpened()
                 return@LaunchedEffect
             } // not loaded yet: show the newest until it arrives
+            if (state.connected && state.messages.isNotEmpty()) scope0.launch { delay(5_000); vm.messageGone(target) } // it is older than what is kept here
         }
         // follow only when the reader is already at the bottom (or a message of their own was just added)
         if (rows.isNotEmpty() && (atBottom || last?.isUser == true)) {
@@ -239,7 +241,7 @@ fun ChatScreen(
     // Today rows / chips that prefill the composer.
     LaunchedEffect(state.draft) {
         state.draft?.let {
-            input = it
+            input = io.github.jarvis.companion.ui.front.TalkLogic.join(input, it)
             vm.draftUsed()
             focus.requestFocus()
             keyboard?.show()
@@ -349,9 +351,10 @@ private fun OfflineChip(vm: AppViewModel) {
     val q by vm.offline.state.collectAsStateWithLifecycle()
     if (q.pending.isEmpty()) return
     MonoLabel(stringResource(R.string.offline_waiting, q.pending.size), Modifier.padding(horizontal = 14.dp, vertical = 4.dp), color = Jarvis.Accent)
-    if (q.oldAsk > 0) {
+    var later by remember { mutableStateOf(false) } // back: ask again when the conversation is opened next time
+    if (q.oldAsk > 0 && !later) {
         io.github.jarvis.companion.ui.kit.AlertDialog(
-            onDismissRequest = {},
+            onDismissRequest = { later = true },
             title = { Text(stringResource(R.string.offline_old_title, q.oldAsk)) },
             text = { Text(stringResource(R.string.offline_old_body)) },
             confirmButton = { TextButton(onClick = { vm.offline.answerOld(true) }) { Text(stringResource(R.string.offline_old_send)) } },
@@ -515,7 +518,7 @@ private fun Composer(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     var menu by remember { mutableStateOf(false) }
-    var cameraFile by remember { mutableStateOf<File?>(null) }
+    var cameraFile by rememberSaveable { mutableStateOf<File?>(null) }
 
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
         vm.attach(uris.map { it.toString() })

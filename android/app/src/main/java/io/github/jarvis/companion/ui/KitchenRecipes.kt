@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import io.github.jarvis.companion.R
 import android.content.pm.PackageManager
 import android.widget.Toast
@@ -200,8 +201,8 @@ private fun PhotoHeader(r: RecipeSummary, kitchen: KitchenController) {
     val ctx = LocalContext.current
     val busy = kitchen.state.collectAsState().value.photoBusy
     var choosing by remember { mutableStateOf(false) }
-    var cameraFile by remember { mutableStateOf<File?>(null) }
-    var cropFile by remember { mutableStateOf<File?>(null) } // picked/taken photo waiting for the crop step
+    var cameraFile by rememberSaveable { mutableStateOf<File?>(null) }
+    var cropFile by rememberSaveable { mutableStateOf<File?>(null) } // picked/taken photo waiting for the crop step
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { recipeTemp(ctx, it) }?.let { cropFile = it }
     }

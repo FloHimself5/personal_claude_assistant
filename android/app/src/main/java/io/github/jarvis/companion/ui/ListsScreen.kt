@@ -1,6 +1,5 @@
 package io.github.jarvis.companion.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +21,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -52,16 +53,17 @@ fun ListsScreen(lists: ListsController) {
     val ui by lists.state.collectAsState()
     LaunchedEffect(Unit) { lists.refresh() }
     val detail = ui.detail
-    BackHandler(enabled = detail != null) { lists.close() }
-    if (detail == null) Overview(ui, lists) else Detail(ui, lists)
+    PageBackHandler(enabled = detail != null) { lists.close() }
+    val scroll = rememberLazyListState() // up here: the list is found where it was left
+    if (detail == null) Overview(ui, lists, scroll) else Detail(ui, lists)
 }
 
 @Composable
-private fun Overview(ui: ListsUi, lists: ListsController) {
+private fun Overview(ui: ListsUi, lists: ListsController, scroll: LazyListState) {
     var creating by rememberSaveable { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
-        Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        Modifier.fillMaxSize().padding(horizontal = 16.dp), scroll,
         verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp),
     ) {

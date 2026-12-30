@@ -17,6 +17,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -100,6 +101,10 @@ class JarvisTalk(private val vm: AppViewModel) {
     val recording: Boolean get() = vm.state.value.ptt != PttPhase.IDLE
     val cardFirst: Boolean get() = TalkLogic.cardFirst(questions, seen) && panel != TalkPanel.CARD
 
+    /** Counts the texts put into the box from outside, so an open box shows the new one. */
+    var given by mutableIntStateOf(0)
+        private set
+
     /** Starts listening; true when the microphone is on. */
     fun start(): Boolean {
         val a = vm.pttDown(micGranted())
@@ -126,9 +131,10 @@ class JarvisTalk(private val vm: AppViewModel) {
         }
     }
 
-    fun write(text: String = "") {
+    /** Opens the text box: with [text] in it, or with what was typed there and not sent. */
+    fun write(text: String? = null) {
         cancel()
-        draft = text
+        if (text != null) { draft = text; given++ }
         panel = TalkPanel.TYPE
     }
 
@@ -165,7 +171,7 @@ class JarvisTalk(private val vm: AppViewModel) {
 }
 
 @Composable
-fun rememberJarvisTalk(vm: AppViewModel): JarvisTalk = remember(vm) { JarvisTalk(vm) }
+fun rememberJarvisTalk(vm: AppViewModel): JarvisTalk = remember(vm) { vm.talk ?: JarvisTalk(vm).also { vm.talk = it } }
 
 /** Keeps [talk] up to date: orb state, open questions, level and time of a recording, the microphone permission. */
 @Composable

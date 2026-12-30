@@ -73,6 +73,9 @@ data class Exchange(val state: ExchangeState, val question: String?, val answer:
 /** Pure rules of "Jarvis at your side" (unit tested). */
 object TalkLogic {
     private const val JUST_SENT_S = 10
+    /** Words put into the chat's text field by a page: behind what is typed there already, never instead of it. */
+    fun join(typed: String, given: String): String = if (typed.isBlank() || typed == given) given else typed.trimEnd() + "\n" + given
+
     /** Remembers the newest stored message; what comes later belongs to the question asked now. */
     fun mark(messages: List<Message>, nowSeconds: Double): Asked = Asked(messages.mapNotNull { it.id.toLongOrNull() }.maxOrNull() ?: 0L, nowSeconds)
 

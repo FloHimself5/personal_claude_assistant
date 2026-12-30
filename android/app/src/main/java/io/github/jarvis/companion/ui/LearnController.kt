@@ -125,7 +125,10 @@ class LearnController(
     }
 
     /** A widget tapped "▶ 5 min": start the short session as soon as the data is loaded. */
-    fun requestStart() = _state.update { it.copy(autoStart = true) }
+    fun requestStart() {
+        _state.update { it.copy(autoStart = true) }
+        refresh() // with the page already open nothing else would load, and the session would start at some later moment
+    }
 
     /** The short session offered when the streak is at risk (about 5 minutes). */
     fun startShortSession() = startSession(LearnLogic.FIVE_MIN_CARDS)

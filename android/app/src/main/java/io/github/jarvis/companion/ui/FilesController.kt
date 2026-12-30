@@ -476,7 +476,10 @@ class FilesController(private val scope: CoroutineScope, private val api: () -> 
 
     /** Hits of [query] among the files seen so far; each leads to the Files page. */
     fun searchLocal(query: String): List<SettingsEntry> =
-        FilesLogic.matchLocal(index.values.toList().asReversed(), query).map { AppsSearch.areaEntry(MorePage.FILES, it.title, it.sender) }
+        FilesLogic.matchLocal(index.values.toList().asReversed(), query).map { SettingsEntry(FILE + it.id, it.title, it.sender) }
+
+    /** Shows the sheet of a file found by [searchLocal]. */
+    fun showFound(entryId: String) = show(index[entryId.removePrefix(FILE)])
 
     /** Registered in [AppsSearch.providers]: file names in the Apps search. */
     class Search(private val files: FilesController) : SearchProvider {
@@ -492,6 +495,7 @@ class FilesController(private val scope: CoroutineScope, private val api: () -> 
     }
 
     companion object {
+        const val FILE = "file:"
         private const val HOME = "files.home"
         private const val LIST = "files.list."
         private const val PAGE = 100

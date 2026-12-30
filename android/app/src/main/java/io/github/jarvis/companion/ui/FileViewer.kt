@@ -30,7 +30,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -57,6 +56,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import io.github.jarvis.companion.ui.kit.DropdownMenu
+import io.github.jarvis.companion.ui.kit.FullScreenDialog
 import io.github.jarvis.companion.ui.kit.LineIcons
 
 private const val MAX_TEXT = 1024 * 1024
@@ -67,7 +67,8 @@ private const val MAX_IMAGE_PX = 2048
 fun FileViewer(v: ViewerState, vm: AppViewModel) {
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+    // its own window: on top of a sheet that opened it, and Back closes it first whatever the page behind it does with Back
+    FullScreenDialog({ vm.closeViewer() }, color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { vm.closeViewer() }) { Icon(LineIcons.Back, "Close") }

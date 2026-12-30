@@ -25,6 +25,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -49,6 +50,7 @@ import io.github.jarvis.companion.ui.AppViewModel
 import io.github.jarvis.companion.ui.Jarvis
 import io.github.jarvis.companion.ui.MorePage
 import io.github.jarvis.companion.ui.NavStack
+import io.github.jarvis.companion.ui.rememberVisits
 import io.github.jarvis.companion.ui.RowBadge
 import io.github.jarvis.companion.ui.Sections
 import io.github.jarvis.companion.ui.UiState
@@ -147,6 +149,7 @@ fun FrontHost(
         if (id == Sections.JARVIS || talk.panel != TalkPanel.ANSWER || exchange?.state == ExchangeState.ANSWERED) talk.close()
         open(id)
     }
+    LaunchedEffect(inSection) { if (inSection) board.editing = false }
     LaunchedEffect(inSection) { if (!inSection && (talk.panel == TalkPanel.CARD || talk.panel == TalkPanel.TYPE)) talk.close() }
     DisposableEffect(place) { // the conversation shows everything itself
         val chat = place == Sections.JARVIS
@@ -159,15 +162,7 @@ fun FrontHost(
 
     val motion = rememberPanelMotion(inSection)
     val holder = rememberSaveableStateHolder()
-    // a page opened anew starts at its top; going back to one finds it as it was left
-    val visits = remember { HashMap<String, Int>() }
-    val before = remember { mutableStateOf(emptyList<String>()) }
-    val visit = remember(nav.places) {
-        val all = nav.places.map { it.place }
-        if (place !in before.value) visits[place] = (visits[place] ?: 0) + 1
-        before.value = all
-        visits.toMap()
-    }
+    val visit = rememberVisits(nav)
 
     val typing = WindowInsets.isImeVisible
     val side = inSection && TalkLogic.sideOrb(place, Sections.FRONT, Sections.JARVIS)
@@ -210,9 +205,11 @@ fun FrontHost(
             onOpen = { talk.close(); openCard(it) }, onAll = { talk.close(); open(Sections.INBOX) },
         )
         if (talk.panel == TalkPanel.TYPE) Box(Modifier.fillMaxSize().imePadding()) { TypeBox(talk) }
-        BackHandler(board.editing) { board.editing = false }
-        BackHandler(talk.listening || talk.panel == TalkPanel.CARD || talk.panel == TalkPanel.TYPE || (inSection && talk.panel == TalkPanel.ANSWER)) {
-            if (talk.listening) talk.cancel() else talk.close()
+        // Back asks the handler that came last: these join when they are needed, and again after another page (with its own
+        // handlers) came in below, so what lies over the page always closes before anything in the page.
+        if (board.editing && !inSection) BackHandler { board.editing = false }
+        if (talk.listening || talk.panel == TalkPanel.CARD || talk.panel == TalkPanel.TYPE || (inSection && talk.panel == TalkPanel.ANSWER)) key(place) {
+            BackHandler { if (talk.listening) talk.cancel() else talk.close() }
         }
     }
 }

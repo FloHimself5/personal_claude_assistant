@@ -36,14 +36,14 @@ import io.github.jarvis.companion.ui.kit.Button
 fun TrainingScreen(training: TrainingController) {
     val ui by training.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var showActive by remember { mutableStateOf(false) }
+    var showActive by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { training.refresh() }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) { // the page brings the side margins
         SegmentedControl(listOf(stringResource(R.string.ui_tr_tab_today), stringResource(R.string.ui_tr_tab_plan), stringResource(R.string.ui_tr_tab_history)), tab) { tab = it }
         AsOfMarker(ui.asOf, ui.stale, Modifier.padding(horizontal = 0.dp))
         when (tab) {
             0 -> TrainingToday(training, onStarted = { showActive = true }, onContinue = { showActive = true })
-            1 -> TrainingPlanTab(training)
+            1 -> TrainingPlanTab(training) { showActive = true }
             else -> TrainingHistory(training)
         }
     }

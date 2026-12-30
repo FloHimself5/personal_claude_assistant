@@ -3,7 +3,6 @@ package io.github.jarvis.companion.ui
 import androidx.compose.ui.res.stringResource
 import io.github.jarvis.companion.R
 import android.speech.tts.TextToSpeech
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -88,7 +87,7 @@ fun LearnScreen(learn: LearnController, onChat: (String) -> Unit, onStartPlaceme
         if (tab == 2) learn.loadProgress()
     }
     val session = ui.session
-    BackHandler(enabled = session != null) { learn.endSession() }
+    PageBackHandler(enabled = session != null) { learn.endSession() }
     Column(modifier.fillMaxSize()) {
         when {
             ui.off -> Note(stringResource(R.string.lrn_off))

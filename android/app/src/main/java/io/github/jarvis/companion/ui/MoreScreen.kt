@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.ui.kit.FormSheet
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -287,7 +288,7 @@ internal fun HelpSheet(onSend: (String, String) -> Unit, onClose: () -> Unit) {
         "Learning" to R.string.help_topic_learning, "Lidl" to R.string.help_topic_lidl, "Calendar" to R.string.help_topic_calendar,
         "Other" to R.string.help_topic_other,
     )
-    ModalBottomSheet(onDismissRequest = onClose) {
+    FormSheet(listOf(text), onClose) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TextField(
                 text, { if (it.length <= HelpRequest.MAX_TEXT) text = it }, Modifier.fillMaxWidth(),
@@ -353,6 +354,7 @@ fun rememberOpenSetting(vm: AppViewModel, open: (String) -> Unit): (String) -> U
     return { id ->
         when {
             id == MorePage.ASSISTANT -> AssistSettings.open(ctx)
+            id.startsWith(FilesController.FILE) -> { open(MorePage.FILES); vm.files.showFound(id) }
             id.startsWith(CONN_PREFIX) -> when (val t = EntryPoints.resolve(id)) {
                 is NavTarget.Page -> open(t.id) // Health: the full page
                 else -> { vm.connections.openSheet(id.removePrefix(CONN_PREFIX)); open(MorePage.CONNECTIONS) }

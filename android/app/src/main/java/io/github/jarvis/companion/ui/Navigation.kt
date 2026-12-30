@@ -1,13 +1,17 @@
 package io.github.jarvis.companion.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -58,6 +62,29 @@ fun Modifier.blocksPagerSwipe(): Modifier = pointerInput(Unit) {
         }
     }
 }
+
+/**
+ * How often each place was opened anew; the number belongs to the key of the page's saved state. A page opened anew starts
+ * at its top, going back to one finds it as it was left. Saved with the page's own state: a turned phone finds it again.
+ */
+@Composable
+fun rememberVisits(nav: NavStack): Map<String, Int> {
+    val visits = rememberSaveable { HashMap<String, Int>() }
+    var before by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    return remember(nav.places) {
+        val place = nav.here.place
+        if (place !in before) visits[place] = (visits[place] ?: 0) + 1
+        before = ArrayList(nav.places.map { it.place })
+        HashMap(visits)
+    }
+}
+
+/** Whether the page is the one on screen: the classic layout keeps the neighbours of a tab alive beside it. */
+val LocalPageActive = compositionLocalOf { true }
+
+/** Back inside a page (a detail, a folder, an open search); silent while the page is only a hidden neighbour. */
+@Composable
+fun PageBackHandler(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled && LocalPageActive.current, onBack)
 
 /** Predictive back for a More sub-page: returns (progress 0..1, swipe edge) so the page can slide while the gesture runs. */
 @Composable

@@ -232,9 +232,9 @@ fun TodayScreen(
     val runAction: (TodayItem) -> Unit = { item ->
         item.action?.let { a ->
             when (a.kind) {
-                TodayActionKind.CHAT -> onChat(a.value)
+                TodayActionKind.CHAT -> { sheet = null; onChat(a.value) }
                 TodayActionKind.ACTION -> { onSend(a.value); today.refreshSoon() }
-                TodayActionKind.URL -> LinkOpener.open(ctx, a.value)
+                TodayActionKind.URL -> { sheet = null; LinkOpener.open(ctx, a.value) }
             }
         }
     }
