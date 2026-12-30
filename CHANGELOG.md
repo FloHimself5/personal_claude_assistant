@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.8.18 (2026-12-30) — Party party
+- **Party**: "Hey Jarvis, party party" makes a plug of your choice blink about once a second, for example the Christmas tree, while Hue lamps glide slowly through strong colours. At the kiosk, in the app and in every chat, without a model call. "Party stop" ends it; afterwards everything is as it was before. At most one minute and six parties an hour, because the plug has a mechanical switch. Off by default: config section `party`.
+
 ## 0.8.17 (2026-12-30) — The glass orb as the app icon
 - **New app icon**: the glass orb with the dot drawing its trail, on the phone (also as a one-colour themed icon and in notifications), in the browser tab and on the Mac. It follows your accent colour, now all six of them. All sizes come from `scripts/make_icons.py`.
 
