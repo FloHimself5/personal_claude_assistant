@@ -514,13 +514,14 @@
   }
 
   // ---------- chat / events
+  let answer = null; // id of the answer on screen: a streamed one grows by edits of the same message
   function render(m) {
     if (!m || m.id == null) return;
     const had = seen.get(m.id);
     seen.set(m.id, true);
     const echo = echoText(m);
     if (m.role === "user") {
-      if (!had) say("");
+      if (!had) { say(""); answer = null; }
       // a voice note arrives with empty text: its transcript follows as a 🎙️ echo message, so empty is not a failure
       if (!had && hasWords(m.text)) setHeard("text", m.text); // only a NEW message: a redraw must not restart the fade
     } else if (echo !== null) { // the transcript of a voice message: "I heard", not Jarvis's answer
@@ -531,9 +532,10 @@
         if (heard.mode === "transcribing") setHeard("fail"); // the server said why it could not transcribe
         busy = false; sending = false;
         if (m.text) say(m.text);
+        answer = m.id;
         wake();
         TILES.replyArrived(); // a command may have changed lights, plugs, the list: refresh tiles and panel now
-      }
+      } else if (m.id === answer) say(m.text);
     }
     if (m.role !== "user" && m.audio && m.audio.url) playReply(m.audio.url);
     if (!had) refreshOrb();
@@ -627,6 +629,7 @@
     audioWindow = Date.now() + 120000;
     setHeard("text", text);
     say("");
+    answer = null; // a late edit of the answer before must not come back
     refreshOrb();
     try {
       const r = await post("/chat?lang=" + lang, { text: text, lang: lang, client_msg_id: "k" + Date.now() });
