@@ -47,7 +47,7 @@ class KioskWakeFeature(Feature):
 
 
 class KioskRoomsFeature(Feature):
-    """Pictures of a room with lamps to tap, in the kiosk lights panel (private data, kiosk only)."""
+    """Pictures of a room with lamps to tap: kiosk lights panel and the app's Home section (private data)."""
 
     name = "kiosk_rooms"
     config_section = "kiosk"
@@ -76,11 +76,23 @@ class KioskRoomsFeature(Feature):
         def rooms(device: Any = Depends(kiosk_only)) -> dict[str, Any]:  # noqa: B008
             return {"rooms": store.rooms()}
 
-        @router.get("/kiosk/rooms/{room}/{picture}")
-        def room_picture(room: str, picture: str, device: Any = Depends(kiosk_only)) -> Response:  # noqa: B008
+        def send(room: str, picture: str) -> Response:
             found = store.picture(room, picture)
             if found is None:
                 raise HTTPException(404, "not found")
             data, media = found
             headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
             return Response(data, media_type=media, headers=headers)
+
+        @router.get("/kiosk/rooms/{room}/{picture}")
+        def room_picture(room: str, picture: str, device: Any = Depends(kiosk_only)) -> Response:  # noqa: B008
+            return send(room, picture)
+
+        # the app's Home section: every paired phone, like GET /home (a kiosk has its own routes above)
+        @router.get("/home/rooms")
+        def home_rooms(device: Any = Depends(deps.auth)) -> dict[str, Any]:  # noqa: B008
+            return {"rooms": store.rooms_with_versions()}
+
+        @router.get("/home/rooms/{room}/{picture}")
+        def home_room_picture(room: str, picture: str, device: Any = Depends(deps.auth)) -> Response:  # noqa: B008
+            return send(room, picture)

@@ -511,6 +511,24 @@ and the `scenes` of the room the lights are in. Switching the entry switches eve
 
 `404` when `smarthome.enabled` is off, `502` when the bridge is unreachable or refuses (message in `detail`).
 
+### `GET /home/rooms`, `GET /home/rooms/{room}/{picture}`
+
+The room pictures of the Home section, the same as on a kiosk (private folder, manifest and layers: docs/kiosk.md, "Room
+picture"). For every paired phone, like `GET /home`; a kiosk device gets `403` and uses its `/kiosk/rooms` routes.
+
+```json
+{"rooms": [{"id": "shed", "name": "Garden shed", "width": 1500, "height": 1240, "day": "day.webp", "dusk": "dusk.webp",
+  "always": [{"image": "lantern.webp", "day_opacity": 0.25}],
+  "lamps": [{"image": "bench.webp", "day_opacity": 0.4, "kind": "light|plug", "target": "<name in Jarvis>",
+             "name": "<label>", "standby_w": null}],
+  "versions": {"dusk.webp": "<tag>", "bench.webp": "<tag>"}}]}
+```
+
+`rooms` is empty when no room is installed; the app then shows only its lists (also on `404` from an older server). A
+picture's tag changes with its file: the app keeps each picture on the phone and loads it again only for a new tag, so Home
+opens with the picture without a connection (the lamps then rest, their state is unknown). Only pictures the manifest lists
+are served, everything else is `404`. Switching: `POST /home` and `POST /plugs/{name}`.
+
 ### `GET /plugs`, `POST /plugs/{name}`
 
 Shelly smart plugs (`plugs.enabled`; routes exist only then). `GET` returns

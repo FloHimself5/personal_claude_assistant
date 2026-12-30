@@ -171,6 +171,8 @@ folder is private data of the instance, never part of the repo, and is read on e
 - The state from an earlier visit is not shown: until the devices answer, the switches rest and "All off / All on" is hidden.
 - With the look "Always dark" (default) the dusk picture shows all day; else day or dusk follows the glance's sun, without
   a location 7:00 to 19:00.
+- The app's Home section shows the same room (`GET /home/rooms`, docs/app-api.md); there a tap on the glowing thing in
+  the picture switches it too.
 - Routes: `GET /kiosk/rooms` and `GET /kiosk/rooms/{room}/{picture}`, for kiosk devices only (`403` for others). Only
   pictures a valid manifest lists are served; paths, links and other files answer `404`. A broken room is skipped with one
   log line. The page fetches the pictures with its token and shows them as `blob:` images.

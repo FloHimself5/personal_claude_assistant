@@ -172,6 +172,36 @@ async def test_routes_answer_a_kiosk_only(parts, clock, tmp_path):  # noqa: F811
             assert r.status_code in (403, 404), path
 
 
+async def test_the_app_gets_the_rooms_with_versions_under_home(parts, clock, tmp_path):  # noqa: F811
+    ch, devices = parts
+    kiosk, _, _ = pair(devices, "Wall", ROLE_KIOSK)
+    phone, _, _ = pair(devices, "Phone")
+    folder = make_room(tmp_path)
+    picture = f"{PREFIX}/home/rooms/shed/bench.webp"
+    async with make_client(ch, devices, clock, tmp_path) as c:
+        for path in (f"{PREFIX}/home/rooms", picture):
+            assert (await c.get(path)).status_code == 401
+            assert (await c.get(path, headers=kiosk)).status_code == 403  # has its own routes
+        (room,) = (await c.get(f"{PREFIX}/home/rooms", headers=phone)).json()["rooms"]
+        assert {k: v for k, v in room.items() if k != "versions"} == RoomStore(tmp_path).rooms()[0]
+        assert set(room["versions"]) == {f"{n}.webp" for n in ("dusk", "day", "lantern", "bench", "heat")}
+        r = await c.get(picture, headers=phone)
+        assert r.status_code == 200 and r.content == b"RIFFbench"
+        assert (await c.get(f"{PREFIX}/home/rooms/shed/room.json", headers=phone)).status_code == 404
+        (folder / "bench.webp").write_bytes(b"RIFF a new picture")
+        (again,) = (await c.get(f"{PREFIX}/home/rooms", headers=phone)).json()["rooms"]
+        changed = {n for n, v in again["versions"].items() if v != room["versions"][n]}
+        assert changed == {"bench.webp"}
+
+
+async def test_no_room_installed_is_an_empty_list_for_the_app(parts, clock, tmp_path):  # noqa: F811
+    ch, devices = parts
+    phone, _, _ = pair(devices, "Phone")
+    async with make_client(ch, devices, clock, tmp_path) as c:
+        r = await c.get(f"{PREFIX}/home/rooms", headers=phone)
+        assert r.status_code == 200 and r.json() == {"rooms": []}
+
+
 def test_the_room_routes_only_read():
     rooms = {(m, p) for m, p in KIOSK_ROUTES if "/kiosk/rooms" in p}
     assert rooms == {("GET", "/kiosk/rooms"), ("GET", "/kiosk/rooms/{room}/{picture}")}

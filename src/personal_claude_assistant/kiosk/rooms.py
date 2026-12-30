@@ -1,14 +1,17 @@
-"""Room pictures for the kiosk's lights panel: `<data_dir>/kiosk_rooms/<room>/room.json` + pictures.
+"""Room pictures for the kiosk's lights panel and the app's Home section.
+
+Files: `<data_dir>/kiosk_rooms/<room>/room.json` + pictures.
 
 Optional and private: the folder lives in the instance's data, never in the repo. One base picture by day,
 one by night, and one picture per lamp that holds only that lamp's light (transparent elsewhere); the page
 adds the pictures of the lamps that are on. The manifest names each lamp's light or plug as Jarvis knows it;
-switching goes through the kiosk's ordinary light and plug routes, nothing here can switch anything.
+switching goes through the ordinary light and plug routes, nothing here can switch anything.
 
 Files are looked up by the names the manifest lists, never by a path from the request."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -97,6 +100,11 @@ class Room(_Strict):
         }
 
 
+def _version(file: Path) -> str:
+    st = file.stat()
+    return hashlib.sha256(f"{st.st_mtime_ns}-{st.st_size}".encode()).hexdigest()[:16]
+
+
 class RoomStore:
     """Reads the folder on every call, so adding or changing a room needs no restart."""
 
@@ -147,6 +155,19 @@ class RoomStore:
             if room:
                 out.append(room.view(name))
         return out[:MAX_ROOMS]
+
+    def rooms_with_versions(self) -> list[dict[str, Any]]:
+        """`rooms()` plus `versions` {picture: tag}; a tag changes with its file (the app keeps pictures)."""
+        out = []
+        for room in self.rooms():
+            folder = self.root / room["id"]
+            names = [room["dusk"], room["day"], *(x["image"] for x in (*room["always"], *room["lamps"]))]
+            try:
+                versions = {n: _version(folder / n) for n in names if n}
+            except OSError:  # a picture was just taken away
+                continue
+            out.append({**room, "versions": versions})
+        return out
 
     def picture(self, room_id: str, picture: str) -> tuple[bytes, str] | None:
         """(bytes, media type) of a picture the room's manifest lists, else None."""
