@@ -440,6 +440,28 @@ async def test_token_provider_missing_and_refresh(tmp_path, monkeypatch):
     assert await tp.token() == "fresh"
 
 
+@pytest.mark.parametrize(
+    ("error", "expected"), [("TransportError", CalendarError), ("RefreshError", CalendarAuthError)]
+)
+async def test_token_refresh_offline_is_not_an_auth_error(tmp_path, monkeypatch, error, expected):
+    """Offline while the hourly token is due: the calendar is unreachable, the consent is not revoked."""
+    from google.auth import exceptions
+
+    class Creds:
+        valid = False
+        refresh_token = "r"
+
+        def refresh(self, request):
+            raise getattr(exceptions, error)("x")
+
+    tp = TokenProvider(tmp_path)
+    (tmp_path / auth.TOKEN_FILE).write_text("{}")
+    monkeypatch.setattr(tp, "_load", Creds)
+    with pytest.raises((CalendarError, CalendarAuthError)) as e:
+        await tp.token()
+    assert e.type is expected
+
+
 def test_consent_needs_client_file(tmp_path):
     with pytest.raises(CalendarAuthError, match="client_secret.json"):
         auth.run_consent(tmp_path)

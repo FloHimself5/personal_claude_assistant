@@ -122,6 +122,35 @@ async def test_run_logs_calendar_outage_as_warning_and_keeps_going(caplog):
     assert any("unreachable" in r.getMessage() for r in caplog.records)
 
 
+async def test_run_offline_at_token_refresh_logs_no_error(tmp_path, monkeypatch, caplog):
+    from google.auth.exceptions import TransportError
+
+    from personal_claude_assistant.calendar_g.auth import TOKEN_FILE, TokenProvider
+    from personal_claude_assistant.calendar_g.client import GoogleCalendarClient
+
+    stop = asyncio.Event()
+
+    class Creds:
+        valid = False
+        refresh_token = "r"
+
+        def refresh(self, request):
+            raise TransportError("offline")
+
+    tokens = TokenProvider(tmp_path)
+    (tmp_path / TOKEN_FILE).write_text("{}")
+    monkeypatch.setattr(tokens, "_load", Creds)
+    live, _ = make()
+    live.calendar, live.interval = GoogleCalendarClient(tokens), 0.01
+    with caplog.at_level(logging.WARNING):
+        task = asyncio.create_task(live.run(stop))
+        await asyncio.sleep(0.1)
+        stop.set()
+        await task
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert any("unreachable" in r.getMessage() for r in caplog.records)
+
+
 async def test_bot_down_past_departure_stays_quiet():
     live, sent = make()
     assert await live.tick(at(9, 40)) == 0 and not sent

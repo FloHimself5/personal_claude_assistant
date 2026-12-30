@@ -9,6 +9,8 @@ import os
 from pathlib import Path
 from typing import Any
 
+from .client import CalendarError
+
 log = logging.getLogger(__name__)
 
 SCOPES = [
@@ -53,9 +55,13 @@ class TokenProvider:
         )
 
     def _refresh(self, creds: Any) -> None:
+        from google.auth.exceptions import TransportError
         from google.auth.transport.requests import Request
 
-        creds.refresh(Request())
+        try:
+            creds.refresh(Request())
+        except TransportError as e:  # offline: the consent is still good, so not a CalendarAuthError
+            raise CalendarError(f"Google Calendar unreachable: {type(e).__name__}") from e
         save_token(self.token_path, creds)
 
     async def token(self) -> str:
@@ -70,6 +76,8 @@ class TokenProvider:
                     raise CalendarAuthError("token expired without refresh token; run `uv run calendar-auth`")
                 try:
                     await asyncio.to_thread(self._refresh, creds)
+                except CalendarError:
+                    raise
                 except Exception as e:
                     self._creds = None
                     raise CalendarAuthError(f"token refresh failed ({type(e).__name__})") from e
