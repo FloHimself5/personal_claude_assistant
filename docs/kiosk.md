@@ -60,6 +60,59 @@ agent one each), pair again, and switch `alex`'s wake word on again if step 2 sw
 `jarvis-instances remove home`: the folder goes to `archive/`, it leaves the shares, and everybody's Jarvis deletes what it had
 published. Shared kitchen and lights stay as they are.
 
+### The same as commands, in order
+On a server that already runs a version with the household instance. `.venv/bin/` and not `uv run`, which could remove installed extras.
+`HAND` marks the places where somebody has to stand at the screen; a code is good for 10 minutes.
+
+```bash
+# ==== SWITCH: on the server, in the checkout ====
+ADMIN=alex; OTHER=sam
+.venv/bin/jarvis-instances new home --household --like $ADMIN        # starts it, too
+# only if the output says "no shared kitchen yet" / "no shared home yet" (restarts the two others):
+#   .venv/bin/jarvis-instances share kitchen $ADMIN $OTHER home --apply --restart
+#   .venv/bin/jarvis-instances share home $ADMIN $OTHER home --apply --restart
+less ~/Jarvis/instances/home/config.yaml                             # place, stop, plugs, party
+.venv/bin/jarvis-instances restart home
+.venv/bin/jarvis-instances share wall $ADMIN $OTHER home --apply     # to-dos of both; no restart
+.venv/bin/jarvis-instances list                                      # home: HEALTH ok
+PORT=$(.venv/bin/jarvis-instances list | awk '$1=="home"{print $2}')
+tailscale serve --bg --https=$PORT http://127.0.0.1:$PORT
+grep public_url ~/Jarvis/instances/home/config.yaml                  # = SERVER below
+JARVIS_HOME=~/Jarvis/instances/home .venv/bin/assistant kiosk create "Screen agent"    # code 1
+JARVIS_HOME=~/Jarvis/instances/home .venv/bin/assistant kiosk create "Wall"            # code 2
+
+# ==== SWITCH: on the machine with the screen, in its checkout ====
+SERVER=https://<your host>:<port>                                    # from public_url
+cd ~/.config/jarvis-kiosk-screen && cp config.yaml config.yaml.before && cp token token.before && cd -
+sed -i "s|^server:.*|server: $SERVER|" ~/.config/jarvis-kiosk-screen/config.yaml
+.venv/bin/python -m personal_claude_assistant.kiosk_screen pair      # HAND 1: type code 1 (works over ssh)
+systemctl --user restart jarvis-kiosk-screen
+# HAND 2, at the screen: the page asks for a code: type code 2
+.venv/bin/python -m personal_claude_assistant.kiosk_screen check     # "connection ok, paired as a kiosk"
+# try: a lamp, "TV lights", a plug, the shopping list, "what is due today?", "party party"
+# do not revoke the old pairings yet: the way back needs them
+
+# ==== BACK: on the server ====
+ADMIN=alex
+JARVIS_HOME=~/Jarvis/instances/$ADMIN .venv/bin/assistant kiosk create "Wall back"     # code 3
+
+# ==== BACK: on the machine with the screen ====
+cd ~/.config/jarvis-kiosk-screen && cp config.yaml.before config.yaml && cp token.before token && cd -
+systemctl --user restart jarvis-kiosk-screen                         # the agent is paired as before, no code
+# HAND, at the screen: type code 3
+
+# ==== BACK: on the server, once the screen works ====
+PORT=$(.venv/bin/jarvis-instances list | awk '$1=="home"{print $2}')
+tailscale serve --https=$PORT off
+.venv/bin/jarvis-instances remove home                               # archived; the to-dos on the wall are deleted
+```
+
+Without a screen agent (browser on the server itself): instead of the part for the screen machine, set `kiosk.wake_word.enabled: false` for
+`$ADMIN` if it was on and restart it, open `http://127.0.0.1:$PORT/kiosk`, type code 2. Back: the old address, code 3, the wake word on again.
+
+When the new one is settled: `JARVIS_HOME=~/Jarvis/instances/$ADMIN .venv/bin/assistant kiosk list`, then `kiosk revoke "<name>"` for the old
+page and agent.
+
 **Everybody's to-dos.** Each person's Jarvis picks what its own kiosk would show (due today or overdue; never private-tagged ones,
 bills, notes, or what came from mails and other automations) and writes only that, as short titles with their date, to
 `<root>/shared/wall/cache/todos-<instance>.json`. The household's Jarvis reads those files, for current members of the share `wall` only,
