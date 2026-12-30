@@ -12,3 +12,5 @@ they differ.
 5. `uv run ruff check . --fix && uv run ruff format . && uv run pytest -q`; `cd android && ./gradlew assembleDebug`.
 6. Commit. For a new minor (`0.x.0`), review the README Architecture section first (`tests/test_readme.py`
    fails until the `readme-for` marker matches) and tag the commit: `git tag v0.x.0`.
+7. Update the server, then publish the app to it: `scripts/publish_app.py <ssh-host>`
+   ([updating.md](updating.md#the-phone-app)). Every phone is offered it; nothing installs without a tap.

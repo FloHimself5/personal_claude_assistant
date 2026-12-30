@@ -1,21 +1,20 @@
 """Per-instance app update channels: which APK build an instance offers its phone (docs/app-api.md).
 
-``every`` serves the moving build output; ``major`` and ``manual`` serve a copy the admin released (or a
-minor bump released automatically) into ``<instance data>/app_release/``, so a later build does not change
-what that phone is offered. The copy sits next to a one-element ``output-metadata.json``, which keeps
-``ApkSource`` usable unchanged."""
+``every`` (the default for everyone) serves the newest published app; ``major`` and ``manual`` serve a copy
+the admin released (or a minor bump released automatically) into ``<instance data>/app_release/``, so a later
+app does not change what that phone is offered. The copy sits next to its own ``output-metadata.json``, which
+keeps ``ApkSource`` usable unchanged."""
 
 from __future__ import annotations
 
 import json
 import logging
-import re
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .update import ApkSource
+from .update import META, ApkSource, PublishedApk, parse_version, server_can_serve
 
 log = logging.getLogger("assistant")
 
@@ -23,22 +22,15 @@ CHANNELS = ("every", "major", "manual")
 RELEASE_DIR = "app_release"
 APK_NAME = "app-release.apk"
 LABELS = {
-    "every": "updates: every build",
+    "every": "updates: every release",
     "major": "updates: major only (released by admin)",
     "manual": "updates: only builds released by admin",
 }
 
 
-def effective_channel(configured: str | None, role: str) -> str:
-    """The configured channel, else ``every`` for the admin and ``major`` for a user instance."""
-    if configured in CHANNELS:
-        return configured
-    return "major" if role == "user" else "every"
-
-
-def parse_version(text: str) -> tuple[int, int, int] | None:
-    m = re.match(r"\s*v?(\d+)\.(\d+)(?:\.(\d+))?", text or "")
-    return (int(m[1]), int(m[2]), int(m[3] or 0)) if m else None
+def effective_channel(configured: str | None) -> str:
+    """The configured channel, else ``every``, whatever the instance's role."""
+    return configured if configured in CHANNELS else "every"
 
 
 def is_bigger(build: str, released: str) -> bool:
@@ -56,7 +48,7 @@ def release_build(apk: Path, dest: Path, by: str = "admin") -> dict[str, Any]:
     LookupError when there is no readable build."""
     info = ApkSource(apk).info()
     if info is None:
-        raise LookupError("no app build found (run ./gradlew :app:assembleDebug in android/)")
+        raise LookupError("no app found (publish one with scripts/publish_app.py)")
     dest.mkdir(parents=True, exist_ok=True)
     tmp = dest / (APK_NAME + ".tmp")
     shutil.copyfile(apk, tmp)
@@ -64,9 +56,10 @@ def release_build(apk: Path, dest: Path, by: str = "admin") -> dict[str, Any]:
     meta = {
         "elements": [
             {"versionCode": info["versionCode"], "versionName": info["version"], "outputFile": APK_NAME}
-        ]
+        ],
+        "published": {k: info[k] for k in ("sha256", "min_server", "notes") if k in info},
     }
-    (dest / "output-metadata.json").write_text(json.dumps(meta), "utf-8")
+    (dest / META).write_text(json.dumps(meta), "utf-8")
     note = {
         "version": info["version"],
         "versionCode": info["versionCode"],
@@ -80,8 +73,10 @@ def release_build(apk: Path, dest: Path, by: str = "admin") -> dict[str, Any]:
 class UpdateOffer:
     """What ``/app/update``, ``/app/apk`` and the ping offer; quacks like ``ApkSource`` (path, info)."""
 
-    def __init__(self, build: ApkSource, data_dir: Path, channel: str) -> None:
-        self.build, self.channel = build, channel
+    def __init__(
+        self, build: ApkSource | PublishedApk, data_dir: Path, channel: str, server: str = ""
+    ) -> None:
+        self.build, self.channel, self.server = build, channel, server
         self.dir = release_dir(data_dir)
         self.released = ApkSource(self.dir / APK_NAME)
 
@@ -100,7 +95,9 @@ class UpdateOffer:
             return False
         try:
             built, current = self.build.info(), self.released.info()
-            if built and current and is_bigger(built["version"], current["version"]):
+            if not built or not server_can_serve(self.server, built["min_server"]):
+                return False  # keep offering the released one
+            if current and is_bigger(built["version"], current["version"]):
                 release_build(self.build.path, self.dir, by="auto")
                 log.info("app update %s released automatically (major channel)", built["version"])
                 return True
@@ -109,5 +106,7 @@ class UpdateOffer:
         return False
 
     def info(self) -> dict[str, Any] | None:
+        """None as well while the app needs a newer server than this one (update the server first)."""
         self.refresh()
-        return (self.build if self.channel == "every" else self.released).info()
+        info = (self.build if self.channel == "every" else self.released).info()
+        return info if info and server_can_serve(self.server, info["min_server"]) else None

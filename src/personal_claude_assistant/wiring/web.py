@@ -326,7 +326,7 @@ def _mount_app_api(
             driving_file=settings.data_dir / "driving.json",
             admin_ops=dctx,
             notice_defaults=(settings.notifications.quiet, list(settings.notifications.digests)),
-            apk_path=_apk_path(settings.base_dir, upd.apk_path) if upd.enabled else None,
+            apk=_apk_source(settings.base_dir, upd.apk_path) if upd.enabled else None,
             release_data_dir=settings.data_dir,
             update_channel=upd.channel,
             features={
@@ -373,6 +373,16 @@ def _inbox_rules(settings: object) -> object:
     from ..app_api.inbox_rules import InboxRules
 
     return InboxRules.from_config(settings.app.inbox)  # type: ignore[attr-defined]
+
+
+def _apk_source(base_dir: Path, apk_path: Path | None) -> object:
+    """The app to offer: an ``apk_path`` of one's own, else what is published for this machine, else the
+    Gradle build. The old default path written out in a config counts as unset."""
+    from ..app_api.update import DEFAULT_APK, ApkSource, PublishedApk, published_dir
+
+    if apk_path is not None and apk_path != DEFAULT_APK:
+        return ApkSource(_apk_path(base_dir, apk_path))
+    return PublishedApk(published_dir(), _apk_path(base_dir, DEFAULT_APK))
 
 
 def _apk_path(base_dir: Path, apk_path: Path) -> Path:

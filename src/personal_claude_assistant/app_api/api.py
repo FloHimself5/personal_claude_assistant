@@ -31,10 +31,12 @@ from ..media.stt_text import clean_lang
 from ..util.clock import written_at
 from . import help as help_request
 from .devices import Device, DeviceStore
+from .download import add_download_routes, apk_response
 from .inbox_state import InboxState
 from .kiosk_local import PER_MINUTE as LOCAL_PAIR_PER_MINUTE
 from .kiosk_local import LocalKioskPairing, is_local_request
 from .kiosk_routes import check_kiosk_request
+from .release import UpdateOffer, effective_channel
 from .update import ApkSource, ApkWatcher
 
 log = logging.getLogger(__name__)
@@ -194,6 +196,7 @@ def app_api_router(
     location_body: int = 64 * 1024,
     rate_per_minute: int = 120,
     apk_path: Path | None = None,
+    apk: Any | None = None,
     release_data_dir: Path | None = None,
     update_channel: str | None = None,
     features: dict[str, bool] | None = None,
@@ -378,29 +381,25 @@ def app_api_router(
         if not channel.ready:
             raise HTTPException(503, "assistant is not ready")
 
-    apk: Any = ApkSource(apk_path) if apk_path is not None else None
-    if apk is not None and release_data_dir is not None:
-        from .release import UpdateOffer, effective_channel
-
-        apk = UpdateOffer(apk, release_data_dir, effective_channel(update_channel, role))
-    apk_watch = ApkWatcher(apk, channel) if apk is not None else None
+    if apk is None and apk_path is not None:
+        apk = ApkSource(apk_path)
+    offer: UpdateOffer | None = None
+    if apk is not None:  # without a release store there is only the newest app
+        chan = effective_channel(update_channel) if release_data_dir is not None else "every"
+        offer = UpdateOffer(apk, release_data_dir or Path(), chan, version)
+    apk_watch = ApkWatcher(offer, channel) if offer is not None else None
+    add_download_routes(router, devices, offer, secret, device_auth, clock=clock, wall=wall)
 
     @router.get("/app/update")
     async def app_update(device: Authed) -> dict[str, Any]:
-        info = await asyncio.to_thread(apk.info) if apk else None
-        extra = {"channel": apk.channel, "channel_label": apk.label} if hasattr(apk, "channel") else {}
+        info = await asyncio.to_thread(offer.info) if offer else None
+        named = offer is not None and release_data_dir is not None
+        extra = {"channel": offer.channel, "channel_label": offer.label} if named else {}
         return {**info, **extra} if info else {"available": False, **extra}
 
     @router.get("/app/apk")
     async def app_apk(device: Authed) -> Response:
-        info = await asyncio.to_thread(apk.info) if apk else None
-        if not info or apk is None:
-            raise HTTPException(404, "no update available")
-        return FileResponse(
-            apk.path,
-            media_type="application/vnd.android.package-archive",
-            filename=f"jarvis-{info['version']}.apk",
-        )
+        return await apk_response(offer)
 
     @router.post("/chat")
     async def chat(request: Request, device: Authed) -> dict[str, Any]:

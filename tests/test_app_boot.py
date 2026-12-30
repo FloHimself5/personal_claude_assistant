@@ -435,6 +435,9 @@ OPEN_ROUTES = {
     ("POST", "/admin/api/v1/pair"),
     # opt-in kiosk.auto_pair_local: no token, but loopback peer + loopback Host + no proxy headers, else 404
     ("POST", "/api/v1/kiosk/pair/local"),
+    # the app for a phone without it: a page without data; a one-time code (rate limited) gives a link
+    ("GET", "/api/v1/app/get"),
+    ("POST", "/api/v1/app/get/link"),
     ("GET", "/admin/pair"),
     ("POST", "/admin/pair"),
     ("GET", "/admin/welcome"),  # the admin console's "not paired" page

@@ -44,8 +44,8 @@ class Chan:
 
 
 def test_channel_defaults_and_version_rule():
-    assert effective_channel(None, "admin") == "every" and effective_channel(None, "user") == "major"
-    assert effective_channel("manual", "admin") == "manual"
+    assert effective_channel(None) == "every" and effective_channel("bogus") == "every"
+    assert effective_channel("manual") == "manual"
     assert is_bigger("0.6.0", "0.5.9") and is_bigger("1.0.0", "0.9.9")
     assert not is_bigger("0.5.4", "0.5.3") and not is_bigger("0.5.3", "0.6.0") and not is_bigger("x", "0.5.0")
 
@@ -107,6 +107,7 @@ def world(tmp_path, monkeypatch):
         [Instance("alex", 8787, role="admin"), Instance("sam", 8788, role="user")], root, admin="alex"
     )
     (root / "instances" / "sam" / "data").mkdir(parents=True)
+    (root / "instances" / "sam" / "config.yaml").write_text("app: {app_update: {channel: manual}}")
     build(repo, "0.5.1", 10, b"one")
     monkeypatch.setattr(appupdate, "REPO", repo)
     return repo, root
@@ -134,6 +135,23 @@ def test_cli_app_release_copies_and_audits(world, capsys):
     )
     assert audit_rows(root) == [("cli", "app.release", "sam")]
     assert cli.main(["--root", str(root), "app-release", "nobody"]) == 1
+
+
+def test_release_takes_the_published_app_and_says_when_it_has_no_effect(world):
+    repo, root = world
+    app = root / "shared" / "app"
+    app.mkdir(parents=True)
+    (app / "jarvis-30.apk").write_bytes(b"published")
+    el = {"versionCode": 30, "versionName": "0.7.0", "outputFile": "jarvis-30.apk"}
+    pub = {"min_server": "0.6.0", "notes": {"en": "New."}}
+    (app / "output-metadata.json").write_text(json.dumps({"elements": [el], "published": pub}))
+    assert "0.7.0" in appupdate.release_to("sam", root) and appupdate.state("sam", root)["build"] == "0.7.0"
+    store = root / "instances" / "sam" / "data" / "app_release"
+    info = ApkSource(store / "app-release.apk").info()
+    assert info["notes"] == {"en": "New."} and info["min_server"] == "0.6.0"
+    (root / "instances" / "sam" / "config.yaml").write_text("app: {enabled: true}")
+    assert "anyway" in appupdate.release_to("sam", root)
+    assert appupdate.state("sam", root)["offered"] == ""  # not the old copy: its phone gets every release
 
 
 def test_chat_command_is_admin_only_and_audited(world):

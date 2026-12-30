@@ -26,6 +26,31 @@ connection drops it goes on, and `--status` shows the result.
 A dry run changes nothing: no file or git ref in the checkout, nothing in the Jarvis folder. It looks at the new
 version in a temporary folder that it removes again; only uv may add to its download cache.
 
+## The phone app
+
+The server has no Android build, so the app is built elsewhere and copied over. On the machine with the build:
+
+```
+cd android && ./gradlew :app:assembleDebug && cd ..
+scripts/publish_app.py <ssh-host> --dry-run      # checks everything, changes nothing
+scripts/publish_app.py <ssh-host>                # host also from JARVIS_UPDATE_HOST
+```
+
+It goes to `<root>/shared/app/`, where all instances of that server find it without a restart. The script reads
+version and signing certificate from the APK (it needs the Android build-tools) and refuses an older app or one with
+another certificate. The file is checked on the server before it is switched, so a broken connection changes nothing.
+"What's new" comes from `CHANGELOG.md`; `--notes "..."` and `--notes-de "..."` replace it.
+
+- **On the phone**: a banner on the start page and the row More > App update, with Update and Later. Later hides the
+  banner for that version; the row stays. Nothing is installed without a tap. The first time, Android asks for
+  the permission to install apps from Jarvis; the app opens that setting.
+- **Order**: the app is offered once the server runs the app's own version, so either order works. `--min-server
+  0.8.15` names an older server version when that is enough.
+- **A phone without the app**, or with a very old one: More > App update > "Get the app on another phone" on a paired
+  phone, `/app download` in the chat or `uv run app-pair --download` show a QR code. It opens a page that downloads
+  the app; the code works once, for 10 minutes. No cable and no wireless debugging. Pair a new phone afterwards.
+- **Fewer updates for one person**: `app.app_update.channel: major` or `manual` ([instances.md](instances.md)).
+
 ## The first update of a server without this command
 
 A version from before this command has no `jarvis-instances update`. The script brings the updater from `origin/main`

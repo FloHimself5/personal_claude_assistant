@@ -319,7 +319,7 @@ def _update_label(settings):
     from ..app_api.release import LABELS, effective_channel
 
     def label() -> str:
-        return LABELS[effective_channel(settings.app.app_update.channel, settings.instance.role)]
+        return LABELS[effective_channel(settings.app.app_update.channel)]
 
     return label
 

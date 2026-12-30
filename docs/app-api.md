@@ -115,21 +115,40 @@ admin's Instances page shows which app version each paired phone runs (never the
 
 ### `GET /app/update`, `GET /app/apk`
 
-Self-update of the companion app. `GET /app/update` returns the newest APK the server holds:
-`{"version": "0.4.4", "versionCode": 27, "size": 12345678, "sha256": "<hex>", "built_at": "<ISO UTC>"}`, or
-`{"available": false}` (disabled, no APK). `GET /app/apk` streams that file (404 when unavailable). Both need the
-normal device token. The source is `app.app_update.apk_path` (default
-`android/app/build/outputs/apk/debug/app-debug.apk`, relative to the base dir; `enabled: false` turns it off);
-version and code come from `output-metadata.json` beside it, the sha256 is cached by mtime. The app compares
-`versionCode` with its own, downloads, verifies the hash and installs via the system installer.
+Self-update of the companion app. `GET /app/update` returns the app this server offers:
+`{"version": "0.4.4", "versionCode": 27, "size": 12345678, "sha256": "<hex>", "built_at": "<ISO UTC>",
+"min_server": "0.4.4", "notes": {"en": "...", "de": "..."}, "channel", "channel_label"}`, or
+`{"available": false}` (disabled, no APK, or the app needs a newer server). `notes` (a short "what's new") is there
+only when it was published with the app. `GET /app/apk` streams that file (404 when unavailable). Both need the
+normal device token. The app compares `versionCode` with its own, shows an offer and, only after a tap on Update,
+downloads, verifies the hash and hands the file to the system installer.
 
-**Update channels** (`app.app_update.channel`, per instance): `every` (default for the admin instance) serves the
-moving build output; `major` (default for a user instance) serves a copy in `<data_dir>/app_release/` and releases
-the newest build into it by itself only when its minor/major part is higher than the released one (0.5.x ->
-0.6.0); `manual` serves only what the admin released. A released copy does not change when a later build
-appears. Before the first release, `major`/`manual` offer nothing. With the release store in play the response
-also has `channel` and `channel_label` (e.g. "updates: major only (released by admin)"), also when `available`
-is false. The `app_update` ping follows the same rule: it fires when the served file changes, not on every build.
+**Source.** One folder per machine, for all its instances: `<JARVIS_ROOT>/shared/app/`, filled by
+`scripts/publish_app.py` ([updating.md](updating.md)). It holds the APK and `output-metadata.json`, which names the
+APK file, version, sha256, certificate, notes and `min_server`. A file whose hash differs is not offered. While
+nothing is published there, the checkout's own Gradle build is offered. `app.app_update.apk_path` names another APK
+(relative to the base dir, `output-metadata.json` beside it) and wins over both; `enabled: false` turns it all off.
+
+**Server first.** An app is offered only when the running server is at least `min_server`; without that entry it is
+the app's own version. So publishing before the server update is harmless: the offer appears after the update.
+
+**Update channels** (`app.app_update.channel`, per instance): `every` (default for everyone) offers each published
+app; `major` offers a copy in `<data_dir>/app_release/` and releases the newest app into it by itself only when its
+minor/major part is higher than the released one (0.5.x -> 0.6.0); `manual` offers only what the admin released.
+Before the first release, `major`/`manual` offer nothing. `channel` and `channel_label` are also sent when
+`available` is false. The `app_update` ping fires when the offered file changes (checked every 5 minutes).
+
+### `GET /app/get`, `POST /app/get/link`, `GET /app/get/apk`, `POST /app/download-code`
+
+For a phone without the app, or with one that is too old. `POST /app/download-code` (device token, not a kiosk)
+returns `{"code", "path", "expires"}`; the app shows `<server><path>#<code>` as a QR code (More > App update).
+`/app download` in the chat and `uv run app-pair --download` make the same code. The other phone's browser opens the
+page `/app/get` (no data in it), which posts `{"code"}` to `/app/get/link` and gets
+`{"url", "version", "size"}`: a signed link, relative to the page, valid for 15 minutes.
+
+The code is one-time, valid for 10 minutes, stored as a hash and limited to 10 tries per minute, like a pairing
+code. It is kept apart from the pairing codes: it only downloads the app and never becomes a device token. Errors:
+401 wrong, used or expired code; 404 no app to offer (the code stays valid); 429 too many tries; 403 bad link.
 
 ### Offline queue and `client_id`
 

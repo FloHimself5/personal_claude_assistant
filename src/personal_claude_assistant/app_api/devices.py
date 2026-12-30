@@ -38,6 +38,10 @@ CREATE TABLE IF NOT EXISTS app_pair_codes (
     used REAL,
     role TEXT NOT NULL DEFAULT 'owner'
 );
+CREATE TABLE IF NOT EXISTS app_download_codes (
+    code_hash TEXT PRIMARY KEY,
+    expires REAL NOT NULL
+);
 """
 
 
@@ -127,6 +131,27 @@ class DeviceStore:
         )
         self._db.commit()
         return token, Device(int(cur.lastrowid or 0), name, row[0], now, None, None, row[1])
+
+    def new_download_code(self, ttl: float = CODE_TTL) -> tuple[str, float]:
+        """A one-time code that only fetches the app (``app_api/download.py``). Kept apart from the pairing
+        codes, so it can never become a device token."""
+        now = self.clock()
+        code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LEN))
+        with self._db.lock:
+            self._db.execute("DELETE FROM app_download_codes WHERE expires < ?", (now,))
+            self._db.execute("INSERT INTO app_download_codes VALUES (?,?)", (_hash(code), now + ttl))
+            self._db.commit()
+        return code, now + ttl
+
+    def redeem_download(self, code: str) -> bool:
+        """Use a download code once."""
+        with self._db.lock:
+            cur = self._db.execute(
+                "DELETE FROM app_download_codes WHERE code_hash = ? AND expires >= ?",
+                (_hash(normalize_code(code)), self.clock()),
+            )
+            self._db.commit()
+            return cur.rowcount == 1
 
     def pair_local_kiosk(self, user_id: str, name: str) -> tuple[str, Device]:
         """A kiosk token without a code (`kiosk.auto_pair_local`, checked by the caller). One device per name:

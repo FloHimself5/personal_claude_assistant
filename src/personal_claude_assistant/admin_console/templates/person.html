@@ -191,11 +191,11 @@
   </section>
   <section class="section"><div class="st"><h2>App updates</h2></div>
     <div class="list">
-      <div class="li"><div class="lab">Offered to {{ p.name }}<small>{% if app.released_by %}released by {{ app.released_by }}{% else %}the channel decides (<code>app.app_update.channel</code>){% endif %}</small></div><div class="val">{{ app.offered or "every build" }}</div></div>
+      <div class="li"><div class="lab">Offered to {{ p.name }}<small>{% if app.released_by %}released by {{ app.released_by }}{% else %}the channel decides (<code>app.app_update.channel</code>){% endif %}</small></div><div class="val">{{ app.offered or "every release" }}</div></div>
       <div class="li"><div class="lab">Newest build</div><div class="val">{{ app.build or "–" }}</div>
         {{ act("apprelease", p.name, back, "Release to " ~ p.name ~ "…", sheet=true, disabled=not app.build) }}</div>
     </div>
-    <p class="help">A released copy is what that phone is offered until you release again.</p>
+    <p class="help">On the channels major and manual, a released copy is what that phone is offered until you release again.</p>
   </section>
 {% endif %}
 </div>

@@ -743,7 +743,7 @@ async def test_app_update_follows_channel(parts, clock, tmp_path):
     apk = make_apk(tmp_path, code=10, name="0.5.1")
     data = tmp_path / "data"
     kw = {"apk_path": apk, "release_data_dir": data}
-    async with make_client(ch, devices, clock, tmp_path, role="user", **kw) as c:  # default: major
+    async with make_client(ch, devices, clock, tmp_path, role="user", update_channel="major", **kw) as c:
         r = (await c.get("/api/v1/app/update", headers=auth)).json()
         assert r["available"] is False and "major only" in r["channel_label"]
         assert (await c.get("/api/v1/app/apk", headers=auth)).status_code == 404
@@ -753,8 +753,71 @@ async def test_app_update_follows_channel(parts, clock, tmp_path):
         assert info["version"] == "0.5.1" and info["channel"] == "major"
         make_apk(tmp_path, code=20, name="0.6.0")
         assert (await c.get("/api/v1/app/update", headers=auth)).json()["version"] == "0.6.0"
-    async with make_client(ch, devices, clock, tmp_path, role="user", update_channel="every", **kw) as c:
+    async with make_client(ch, devices, clock, tmp_path, role="user", **kw) as c:  # the default for everyone
         assert (await c.get("/api/v1/app/update", headers=auth)).json()["channel"] == "every"
+
+
+async def test_app_newer_than_the_server_is_not_offered(parts, clock, tmp_path):
+    ch, devices = parts
+    auth = pair(devices)
+    apk = make_apk(tmp_path, code=99, name="1.3.0")  # the test server is 1.2
+    async with make_client(ch, devices, clock, tmp_path, apk_path=apk) as c:
+        assert (await c.get("/api/v1/app/update", headers=auth)).json() == {"available": False}
+        assert (await c.get("/api/v1/app/apk", headers=auth)).status_code == 404
+        assert (await c.post("/api/v1/app/download-code", headers=auth)).status_code == 404
+
+
+async def test_download_page_code_and_link(parts, clock, tmp_path):
+    from personal_claude_assistant.app_api.download import LINK_TTL, download_link
+
+    ch, devices = parts
+    auth = pair(devices)
+    async with make_client(ch, devices, clock, tmp_path, apk_path=make_apk(tmp_path)) as c:
+        page = await c.get("/api/v1/app/get", headers={"Accept-Language": "de-DE,en;q=0.5"})
+        assert page.status_code == 200 and "Herunterladen" in page.text and "0.4.4" not in page.text
+        assert "default-src 'none'" in page.headers["content-security-policy"]
+        assert "Download" in (await c.get("/api/v1/app/get")).text
+
+        assert (await c.post("/api/v1/app/download-code")).status_code == 401
+        d = (await c.post("/api/v1/app/download-code", headers=auth)).json()
+        assert download_link("https://h.example/", d["code"]) == f"https://h.example{d['path']}#{d['code']}"
+        # it only downloads: never a device token, and a pairing code is no download code
+        body = {"code": d["code"], "device_name": "x"}
+        assert (await c.post("/api/v1/pair", json=body)).status_code == 401
+        pairing, _ = devices.new_code(USER)
+        assert (await c.post("/api/v1/app/get/link", json={"code": pairing})).status_code == 401
+
+        r = await c.post("/api/v1/app/get/link", json={"code": d["code"].lower()})
+        assert r.status_code == 200 and r.json()["version"] == "0.4.4"
+        url = "/api/v1/app/" + r.json()["url"]
+        assert (await c.post("/api/v1/app/get/link", json={"code": d["code"]})).status_code == 401  # once
+        got = await c.get(url)
+        assert got.content == b"PK-fake-apk" and "attachment" in got.headers["content-disposition"]
+        assert (await c.get(url)).status_code == 200  # a broken download can be repeated
+        for bad in (
+            url[:-1] + ("0" if url[-1] != "0" else "1"),
+            "/api/v1/app/get/apk",
+            url.replace("exp=", "exp=9"),
+        ):
+            assert (await c.get(bad)).status_code == 403
+        clock.t += LINK_TTL + 1
+        assert (await c.get(url)).status_code == 403
+
+        late, _ = devices.new_download_code()
+        clock.t += 601
+        assert (await c.post("/api/v1/app/get/link", json={"code": late})).status_code == 401
+        codes = [
+            (await c.post("/api/v1/app/get/link", json={"code": "NOPE2345"})).status_code for _ in range(11)
+        ]
+        assert codes[-1] == 429
+
+
+async def test_download_code_survives_a_server_without_an_app(parts, clock, tmp_path):
+    ch, devices = parts
+    code, _ = devices.new_download_code()
+    async with make_client(ch, devices, clock, tmp_path) as c:
+        assert (await c.post("/api/v1/app/get/link", json={"code": code})).status_code == 404
+    assert devices.redeem_download(code) and not devices.redeem_download(code)
 
 
 def test_apk_path_falls_back_to_code_checkout(tmp_path):

@@ -1502,11 +1502,13 @@ class AppUpdateConfig(BaseModel):
     """Self-update of the companion app: the server offers a newer APK (``GET /app/update``, ``/app/apk``)."""
 
     enabled: bool = True
-    apk_path: Path = Path("android/app/build/outputs/apk/debug/app-debug.apk")
-    """Relative paths resolve against the base dir; ``output-metadata.json`` sits next to the APK."""
+    apk_path: Path | None = None
+    """None: the app published for this machine (``<JARVIS_ROOT>/shared/app/``, ``scripts/publish_app.py``),
+    else the checkout's own Gradle build. A path of your own (relative to the base dir) wins over both;
+    ``output-metadata.json`` sits next to the APK."""
     channel: Literal["every", "major", "manual"] | None = None
-    """Which builds this instance's phone is offered: every (default for admin), major (default for a user
-    instance: only a higher minor/major version, or one the admin released), manual (only released ones)."""
+    """Which versions this instance's phone is offered: every (default for everyone), major (only a higher
+    minor/major version, or one the admin released), manual (only released ones)."""
 
 
 class AppInboxConfig(BaseModel):

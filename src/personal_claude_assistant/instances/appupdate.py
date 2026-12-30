@@ -11,34 +11,46 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from ..app_api.release import release_build, release_dir
-from ..app_api.update import ApkSource
+import yaml
+
+from ..app_api.release import effective_channel, release_build, release_dir
+from ..app_api.update import DEFAULT_APK, ApkSource, PublishedApk, published_dir
 from .home import instance_dir, jarvis_root
 from .launchd import REPO
 from .registry import load
 
 log = logging.getLogger(__name__)
 
-BUILD_APK = Path("android/app/build/outputs/apk/debug/app-debug.apk")
-
 
 def data_dir(name: str, root: Path | None = None) -> Path:
     return instance_dir(name, root) / "data"
 
 
-def build_apk(repo: Path | None = None) -> Path:
-    return (repo or REPO) / BUILD_APK
+def build_apk(repo: Path | None = None, root: Path | None = None) -> Path:
+    """The app published on this machine, else the newest Gradle build of the checkout."""
+    return PublishedApk(published_dir(root), (repo or REPO) / DEFAULT_APK).path
+
+
+def channel(name: str, root: Path | None = None) -> str:
+    """The update channel in the instance's config.yaml (``every`` when unset or unreadable)."""
+    try:
+        cfg = yaml.safe_load((instance_dir(name, root) / "config.yaml").read_text("utf-8"))
+        return effective_channel(cfg["app"]["app_update"]["channel"])
+    except (OSError, ValueError, yaml.YAMLError, KeyError, TypeError):
+        return "every"
 
 
 def state(name: str, root: Path | None = None, repo: Path | None = None) -> dict[str, Any]:
-    """``{offered, released_by, build}``: the version this instance's store offers and the newest build."""
-    built = ApkSource(build_apk(repo)).info()
+    """``{offered, released_by, build}``: the released copy this instance's phone is offered ("" on the
+    channel ``every``, which offers the newest app) and the newest app on this machine."""
+    built = ApkSource(build_apk(repo, root)).info()
     offered, by = "", ""
-    try:
-        note = json.loads((release_dir(data_dir(name, root)) / "release.json").read_text("utf-8"))
-        offered, by = str(note.get("version", "")), str(note.get("by", ""))
-    except (OSError, ValueError):
-        pass
+    if channel(name, root) != "every":
+        try:
+            note = json.loads((release_dir(data_dir(name, root)) / "release.json").read_text("utf-8"))
+            offered, by = str(note.get("version", "")), str(note.get("by", ""))
+        except (OSError, ValueError):
+            pass
     return {"offered": offered, "released_by": by, "build": built["version"] if built else ""}
 
 
@@ -54,11 +66,13 @@ def release_to(
     if name not in {i.name for i in load(root)}:
         raise LookupError(f"unknown instance {name!r}")
     try:
-        note = release_build(build_apk(repo), release_dir(data_dir(name, root)), by=actor)
+        note = release_build(build_apk(repo, root), release_dir(data_dir(name, root)), by=actor)
     except LookupError as e:
         _audit(audit, root, actor, name, f"failed: {e}", {})
         raise
     line = f"{name}: app {note['version']} released (served from its own copy)"
+    if channel(name, root) == "every":
+        line += "; its channel is every, so its phone is offered each published app anyway"
     _audit(audit, root, actor, name, line, {"version": note["version"], "versionCode": note["versionCode"]})
     return line
 

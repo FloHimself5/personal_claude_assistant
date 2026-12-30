@@ -457,7 +457,7 @@ plugins: {}
 app:
   enabled: false
   user_id: ""                 # owner the app speaks as; empty = first channels.discord.allowed_users entry
-  # app_update: {enabled: true, apk_path: android/app/build/outputs/apk/debug/app-debug.apk}   # offer a newer APK to the app
+  # app_update: {channel: every}   # every (default) | major | manual: which published apps the phone is offered
   session: separate           # separate (own conversation) | shared (the Discord main channel's conversation)
   rate_per_minute: 120        # per device
   max_upload_mb: 20

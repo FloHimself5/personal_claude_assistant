@@ -1,4 +1,4 @@
-"""Pairing a phone: `/app pair|devices|revoke <name>` chat command and the `uv run app-pair` CLI."""
+"""Pairing a phone: `/app pair|download|devices|revoke <name>` chat command and the `uv run app-pair` CLI."""
 
 from __future__ import annotations
 
@@ -15,10 +15,14 @@ from urllib.parse import quote
 
 from ..core.interfaces import Channel, IncomingMessage, OutgoingMessage
 from .devices import CODE_TTL, DeviceStore
+from .download import download_link, download_text
 
 log = logging.getLogger(__name__)
 
-USAGE = "Usage: /app pair | /app devices | /app revoke <name> | /app updates | /app release <name> (admin)"
+USAGE = (
+    "Usage: /app pair | /app download | /app devices | /app revoke <name> | /app updates | "
+    "/app release <name> (admin)"
+)
 APP_CHANNEL = "app"
 
 
@@ -32,6 +36,7 @@ def pair_text(public_url: str, code: str, expires: float) -> str:
         f"Pairing code: **{code}** (one-time, valid {int(CODE_TTL // 60)} min, until {until})",
         f"Link: `{pair_link(public_url or '<dashboard.public_url>', code)}`",
         "Scan the QR code in the Jarvis app (or type the code).",
+        "No app on the phone yet: `/app download` or `uv run app-pair --download`.",
     ]
     if not public_url:
         lines.insert(0, "Note: dashboard.public_url is empty; set it so the app knows where to connect.")
@@ -83,10 +88,14 @@ def app_command(
                 return "Usage: /app revoke <name>"
             n = store.revoke(rest)
             return f"Revoked {n} device(s)." if n else "No active device with that name."
-        if verb != "pair":
+        if verb == "download":  # fine from the app too: it only fetches the APK the app can fetch anyway
+            code, expires = store.new_download_code()
+            text, link = download_text(public_url, code, expires), download_link(public_url, code)
+        elif verb == "pair":
+            code, expires = store.new_code(user_id)
+            text, link = pair_text(public_url, code, expires), pair_link(public_url, code)
+        else:
             return USAGE
-        code, expires = store.new_code(user_id)
-        text = pair_text(public_url, code, expires)
         if not public_url:
             return text
         from ..util.qr import qr_png
@@ -94,12 +103,12 @@ def app_command(
         tmp_dir.mkdir(parents=True, exist_ok=True)
         png = tmp_dir / f"pair-{secrets.token_hex(4)}.png"
         try:
-            png.write_bytes(qr_png(pair_link(public_url, code)))
+            png.write_bytes(qr_png(link))
             await channels[msg.channel].send(
                 OutgoingMessage(msg.chat_id, text, reply_to=msg.message_id, files=[png])
             )
         except Exception:
-            log.exception("could not post the pairing QR code")
+            log.exception("could not post the QR code")
             return text
         finally:
             png.unlink(missing_ok=True)
@@ -118,6 +127,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--config", default="config.yaml")
     parser.add_argument("--list", action="store_true", help="list paired devices")
     parser.add_argument("--revoke", metavar="NAME", help="revoke a paired device")
+    parser.add_argument("--download", action="store_true", help="QR code for a phone without the app")
     args = parser.parse_args(argv)
     try:
         settings = load_settings(args.config)
@@ -133,13 +143,18 @@ def main(argv: list[str] | None = None) -> None:
             return
         user = owner_id(settings)
         public_url = settings.dashboard.public_url
-        code, expires = store.new_code(user)
+        if args.download:
+            code, expires = store.new_download_code()
+            text, link = download_text(public_url, code, expires), download_link(public_url, code)
+        else:
+            code, expires = store.new_code(user)
+            text, link = pair_text(public_url, code, expires), pair_link(public_url, code)
         if not settings.app.enabled:
             print("NOTE: app.enabled is false in config.yaml; set it to true and restart.\n")
-        print(pair_text(public_url, code, expires).replace("**", ""))
+        print(text.replace("**", ""))
         if public_url:
             print()
-            print(qr_text(pair_link(public_url, code)))
+            print(qr_text(link))
     finally:
         store.close()
 

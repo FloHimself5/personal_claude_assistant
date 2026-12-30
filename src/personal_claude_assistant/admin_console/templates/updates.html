@@ -5,7 +5,7 @@
 {% block heading %}Updates{% endblock %}
 {% block sub %}server version and update checks · app releases per phone{% endblock %}
 {% block tools %}
-{% call about() %}<p>Each phone is offered builds per <code>app.app_update.channel</code> (every, major, manual; default admin every, user major). A released copy is what that phone is offered until you release again. Releases ask you to type the name and are audited.</p>{% endcall %}
+{% call about() %}<p>Each phone is offered the newest published app (<code>app.app_update.channel</code> every, the default). On the channels major and manual it is offered the copy you released, until you release again. Releases ask you to type the name and are audited.</p>{% endcall %}
 {% endblock %}
 {% block main %}
 <div class="page">
@@ -22,7 +22,7 @@
   <section class="section"><div class="st"><h2>Phone app</h2></div>
     <div class="list">
       {% for u in users %}
-      <div class="li"><div class="lab"><b>{{ u.name }}</b><small>offered {{ u.app_offered or "every build" }}{% if u.app_released_by %} · released by {{ u.app_released_by }}{% endif %}{% if u.app_versions %} · in use {{ u.app_versions|join(", ") }}{% endif %}</small></div>
+      <div class="li"><div class="lab"><b>{{ u.name }}</b><small>offered {{ u.app_offered or "every release" }}{% if u.app_released_by %} · released by {{ u.app_released_by }}{% endif %}{% if u.app_versions %} · in use {{ u.app_versions|join(", ") }}{% endif %}</small></div>
         <span class="val">{{ u.app_build or "no build" }}</span>
         {{ act("apprelease", u.name, "/admin/system/updates", "Release to " ~ u.name ~ "…", sheet=true, disabled=not u.app_build) }}</div>
       {% endfor %}
