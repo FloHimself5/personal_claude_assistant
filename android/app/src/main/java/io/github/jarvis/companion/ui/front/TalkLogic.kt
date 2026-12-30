@@ -70,11 +70,33 @@ data class Asked(val after: Long, val at: Double)
 /** The last question and his answer to it, taken from the one conversation. */
 data class Exchange(val state: ExchangeState, val question: String?, val answer: Message?)
 
+/**
+ * The words in the text box. [offered] = what the box held right after a page or a widget put its words in: left untouched
+ * these are not the user's words and go again, back to what was typed [before].
+ */
+data class DraftBox(val text: String = "", val before: String = "", val offered: String? = null) {
+    private val untouched get() = offered != null && text == offered
+
+    fun type(t: String) = copy(text = t)
+
+    fun offer(words: String): DraftBox {
+        val typed = if (untouched) before else text
+        val all = TalkLogic.join(typed, words)
+        return DraftBox(all, typed, all)
+    }
+
+    /** The box closes without sending. */
+    fun closed() = DraftBox(if (untouched) before else text)
+}
+
 /** Pure rules of "Jarvis at your side" (unit tested). */
 object TalkLogic {
     private const val JUST_SENT_S = 10
     /** Words put into the chat's text field by a page: behind what is typed there already, never instead of it. */
     fun join(typed: String, given: String): String = if (typed.isBlank() || typed == given) given else typed.trimEnd() + "\n" + given
+
+    /** Back on the front page the card and the text box of a section close; [was]/[now]: in a section before and now. */
+    fun closesOnReturn(was: Boolean, now: Boolean, panel: TalkPanel): Boolean = was && !now && (panel == TalkPanel.CARD || panel == TalkPanel.TYPE)
 
     /** Remembers the newest stored message; what comes later belongs to the question asked now. */
     fun mark(messages: List<Message>, nowSeconds: Double): Asked = Asked(messages.mapNotNull { it.id.toLongOrNull() }.maxOrNull() ?: 0L, nowSeconds)

@@ -82,7 +82,20 @@ data class RecipeAddUi(
     val busy: Boolean = false,
     /** Link prefilled from a share. */
     val link: String = "",
-)
+    /** The draft as the server has it; what differs from it is lost with the sheet. */
+    val synced: RecipeDraft? = null,
+) {
+    val edited: Boolean get() = draft != synced
+
+    /** The server has read it. Closed meanwhile: the draft waits in the list and does not jump at the person. */
+    fun arrived(d: RecipeDraft) = if (step == AddStep.Working) copy(step = AddStep.Review, draft = d, synced = d) else this
+
+    /** It could not be read. Closed meanwhile: said in passing instead of on the sheet. */
+    fun failed(back: AddStep, message: String) = if (step == AddStep.Working) copy(step = back, error = message) else copy(toast = message)
+
+    /** The edits are stored; [d] is the server's version. */
+    fun stored(d: RecipeDraft) = if (draft?.id == d.id) copy(draft = d, synced = d, busy = false) else copy(busy = false)
+}
 
 /** Add recipe (Link · Photo · Upload file · Text · Manual) → one draft → review (products, duplicates) → Save / Discard. */
 class RecipeAddController(
@@ -94,6 +107,9 @@ class RecipeAddController(
     private val _state = MutableStateFlow(RecipeAddUi())
     val state: StateFlow<RecipeAddUi> = _state
 
+    /** The reading that counts; an older one that ends later must not take over the sheet. */
+    private var run = 0
+
     fun open() = _state.update { RecipeAddUi(AddStep.Choose) }
     fun choose(step: AddStep) = _state.update { it.copy(step = step, error = null) }
     fun close() = _state.update { RecipeAddUi() }
@@ -104,15 +120,16 @@ class RecipeAddController(
 
     private fun create(block: suspend (Api) -> RecipeDraft, back: AddStep, cleanup: () -> Unit = {}) {
         val a = api() ?: return cleanup()
+        val me = ++run
         _state.update { it.copy(step = AddStep.Working, error = null) }
         scope.launch {
             try {
                 val d = block(a)
-                // closed while the server was reading: the draft waits in the list and does not jump at the person
-                _state.update { if (it.step == AddStep.Working) it.copy(step = AddStep.Review, draft = d) else it }
+                _state.update { if (me == run) it.arrived(d) else it }
                 onChanged()
             } catch (e: Exception) {
-                _state.update { if (it.step == AddStep.Working) it.copy(step = back, error = e.message ?: "$e") else it }
+                val text = e.message ?: "$e"
+                _state.update { if (me == run) it.failed(back, text) else it.copy(toast = text) }
             } finally {
                 cleanup()
             }
@@ -169,7 +186,7 @@ class RecipeAddController(
         scope.launch {
             try {
                 val fresh = a.recipeDraftPatch(d.id, RecipeDraftLogic.patchBody(d))
-                _state.update { it.copy(draft = fresh, busy = false) }
+                _state.update { it.stored(fresh) }
                 then?.invoke(a, fresh)
             } catch (e: Exception) {
                 _state.update { it.copy(busy = false, error = e.message ?: "$e") }
@@ -183,7 +200,7 @@ class RecipeAddController(
             _state.update { RecipeAddUi(toast = str.get(R.string.ui_recipe_saved)) }
             onChanged()
         } else {
-            _state.update { it.copy(draft = RecipeDraftLogic.parse(res), askDuplicate = true) }
+            _state.update { it.stored(RecipeDraftLogic.parse(res)).copy(askDuplicate = true) }
         }
     }
 
@@ -238,25 +255,24 @@ fun RecipeAddSheet(c: RecipeAddController) {
     val ctx = LocalContext.current
     LaunchedEffect(ui.toast) { ui.toast?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show(); c.toastShown() } }
     if (ui.step == AddStep.Closed) return
-    var typed by remember { mutableStateOf(false) }
-    val opened = remember(ui.draft?.id) { ui.draft }
-    LaunchedEffect(ui.step, ui.draft) { typed = ui.step == AddStep.Review && ui.draft != opened } // an unchanged draft waits in the list
+    var entered by remember(ui.step) { mutableStateOf(false) }
+    val typed = entered || (ui.step == AddStep.Review && ui.edited) // a stored draft waits in the list
     val leave = rememberDiscardAsk(typed, c::back)
-    FormSheet(typed || ui.step in ENTRY, leave, c::close) {
+    FormSheet(typed, leave, c::close, back = leave) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             MonoLabel(stringResource(if (ui.step == AddStep.Review) R.string.ui_recipe_review else R.string.ui_recipe_add))
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             when (ui.step) {
                 AddStep.Choose -> ChoosePage(c)
-                AddStep.Link -> LinkPage(ui, c) { typed = it }
-                AddStep.Text -> TextPage(c) { typed = it }
-                AddStep.Photo -> PhotoPage(c) { typed = it }
-                AddStep.Manual -> ManualPage(c) { typed = it }
+                AddStep.Link -> LinkPage(ui, c) { entered = it }
+                AddStep.Text -> TextPage(c) { entered = it }
+                AddStep.Photo -> PhotoPage(c) { entered = it }
+                AddStep.Manual -> ManualPage(c) { entered = it }
                 AddStep.Working -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(vertical = 24.dp)) {
                     CircularProgressIndicator(color = Jarvis.Accent)
                     Text(stringResource(R.string.ui_recipe_working), color = Jarvis.TextMuted)
                 }
-                AddStep.Review -> ui.draft?.let { ReviewPage(ui, it, c) }
+                AddStep.Review -> ui.draft?.let { ReviewPage(ui, it, c) { entered = it } }
                 AddStep.Closed -> Unit
             }
         }
@@ -426,8 +442,9 @@ private fun LinePreview(l: DraftLine) {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun ReviewPage(ui: RecipeAddUi, d: RecipeDraft, c: RecipeAddController) {
+private fun ReviewPage(ui: RecipeAddUi, d: RecipeDraft, c: RecipeAddController, onTyped: (Boolean) -> Unit) {
     var newLine by rememberSaveable(d.id) { mutableStateOf("") }
+    LaunchedEffect(newLine) { onTyped(newLine.isNotBlank()) }
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         d.duplicate?.let { dup ->
             item { Text(stringResource(R.string.ui_recipe_dup, dup.title), color = Jarvis.Warn, style = MaterialTheme.typography.bodySmall) }

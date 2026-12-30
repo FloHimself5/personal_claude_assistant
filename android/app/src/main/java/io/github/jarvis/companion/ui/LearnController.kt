@@ -104,7 +104,7 @@ class LearnController(
                     ?: Cached(a.learnToday(), now(), false)
                 val t = r.value
                 _state.update { it.copy(today = t, settings = t.settings ?: it.settings, loading = false, off = false, error = null, asOf = r.asOf, stale = r.stale) }
-                if (_state.value.autoStart) startShortSession()
+                if (_state.value.autoStart && !running) startShortSession()
             } catch (e: Exception) {
                 fail(e)
             }
@@ -124,8 +124,12 @@ class LearnController(
         }
     }
 
+    /** A session with cards left; the summary of a finished one does not count. */
+    private val running get() = _state.value.session.let { it != null && it.phase != SessionPhase.DONE }
+
     /** A widget tapped "▶ 5 min": start the short session as soon as the data is loaded. */
     fun requestStart() {
+        if (running) return // it goes on
         _state.update { it.copy(autoStart = true) }
         refresh() // with the page already open nothing else would load, and the session would start at some later moment
     }

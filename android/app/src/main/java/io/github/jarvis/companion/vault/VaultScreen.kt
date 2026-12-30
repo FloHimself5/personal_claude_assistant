@@ -96,6 +96,20 @@ fun VaultScreen(vm: VaultViewModel, activity: Activity, onDone: () -> Unit) {
     var about by remember { mutableStateOf(false) }
     var changeOpen by remember { mutableStateOf(false) }
 
+    // up here, not in the list: the answer of the camera must find its place whatever this screen shows by then
+    var photo by rememberSaveable { mutableStateOf<File?>(null) } // only where it lies, while the camera is open
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = photo
+        photo = null
+        if (f != null) { if (ok) vm.addPhoto(f) else VaultFiles.wipe(f) }
+    }
+    val takePhoto: () -> Unit = {
+        val f = VaultFiles.newPhoto(ctx)
+        photo = f
+        camera.launch(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f))
+    }
+    LaunchedEffect(ui.phase) { if (VaultFiles.mustWipe(ui.phase)) photo?.let { VaultFiles.wipe(it); photo = null } }
+
     LaunchedEffect(ui.importDone) {
         if (ui.importDone) {
             ui.message?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show() }
@@ -135,7 +149,7 @@ fun VaultScreen(vm: VaultViewModel, activity: Activity, onDone: () -> Unit) {
                         }
                         VaultPhase.SETUP -> SetupScreen(vm, ui.busy != null)
                         VaultPhase.LOCKED -> UnlockScreen(vm, ui, ui.busy != null, quick)
-                        VaultPhase.UNLOCKED -> ItemsScreen(vm, ui)
+                        VaultPhase.UNLOCKED -> ItemsScreen(vm, ui, takePhoto)
                     }
                 }
             }
@@ -293,20 +307,13 @@ private fun UnlockScreen(vm: VaultViewModel, ui: VaultUi, busy: Boolean, onQuick
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ItemsScreen(vm: VaultViewModel, ui: VaultUi) {
-    val ctx = LocalContext.current
+private fun ItemsScreen(vm: VaultViewModel, ui: VaultUi, takePhoto: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var noteOpen by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<VaultEntry?>(null) }
-    var photo by rememberSaveable { mutableStateOf<File?>(null) } // only where it lies, while the camera is open
     val busy = ui.busy != null
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> if (uris.isNotEmpty()) vm.addUris(uris) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val f = photo
-        photo = null
-        if (f != null) { if (ok) vm.addPhoto(f) else VaultFiles.wipe(f) }
-    }
 
     Box(Modifier.fillMaxSize()) {
         if (ui.items.isEmpty()) EmptyState()
@@ -336,9 +343,7 @@ private fun ItemsScreen(vm: VaultViewModel, ui: VaultUi) {
                 SheetRow(LineIcons.Folder, R.string.vault_add_file, R.string.vault_add_file_sub) { adding = false; pick.launch(arrayOf("*/*")) }
                 SheetRow(LineIcons.Camera, R.string.vault_add_photo, R.string.vault_add_photo_sub) {
                     adding = false
-                    val f = VaultFiles.newPhoto(ctx)
-                    photo = f
-                    camera.launch(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f))
+                    takePhoto()
                 }
                 SheetRow(LineIcons.Note, R.string.vault_add_note, R.string.vault_add_note_sub) { adding = false; noteOpen = true }
             }

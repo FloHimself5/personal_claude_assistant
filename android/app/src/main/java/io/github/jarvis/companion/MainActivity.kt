@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && !again) handleIntent(intent)
         io.github.jarvis.companion.widget.WidgetRefresh.all(applicationContext)
         io.github.jarvis.companion.car.DriveMode.init(this)
-        setContent { CompanionTheme { CompanionApp(vm) } }
+        setContent { CompanionTheme { androidx.compose.runtime.key(vm.account) { CompanionApp(vm) } } }
     }
 
     override fun onNewIntent(intent: Intent) {

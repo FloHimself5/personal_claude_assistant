@@ -130,7 +130,7 @@ class FilesController(private val scope: CoroutineScope, private val api: () -> 
 
     // ---- navigation ----
 
-    fun home() = _state.update { it.copy(view = FilesView.HOME, kind = null, sender = null, year = null, tag = null, items = emptyList(), total = 0, results = null, query = "") }
+    fun home() = _state.update { it.copy(view = FilesView.HOME, kind = null, sender = null, year = null, tag = null, items = emptyList(), total = 0, results = null, query = "", selected = emptySet()) }
 
     fun openKind(kind: String?, sender: String? = null) {
         _state.update { it.copy(view = FilesView.KIND, kind = kind, sender = sender, year = null, tag = null, sort = LibSort.DATE, descending = true, items = emptyList(), total = 0) }

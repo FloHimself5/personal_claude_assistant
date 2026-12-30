@@ -1,6 +1,15 @@
 package io.github.jarvis.companion
 
 import io.github.jarvis.companion.data.Strings
+import io.github.jarvis.companion.data.RecipeDraftLogic
+import io.github.jarvis.companion.ui.RecipeAddUi
+import io.github.jarvis.companion.ui.StockStep
+import io.github.jarvis.companion.ui.StockTakeUi
+import io.github.jarvis.companion.ui.front.DraftBox
+import io.github.jarvis.companion.ui.front.TalkPanel
+import io.github.jarvis.companion.vault.VaultFiles
+import io.github.jarvis.companion.vault.VaultPhase
+import org.json.JSONObject
 import io.github.jarvis.companion.ui.AddStep
 import io.github.jarvis.companion.ui.EntryPoints
 import io.github.jarvis.companion.ui.OPEN_PREFIX
@@ -48,5 +57,55 @@ class BackAndLinksTest {
         assertEquals(AddStep.Choose, c.state.value.step)
         c.back()
         assertEquals(AddStep.Closed, c.state.value.step)
+    }
+
+    private fun draft(title: String) = RecipeDraftLogic.parse(JSONObject("""{"draft":{"id":"d1","title":"$title","servings":2,"lines":[],"steps":[]}}"""))
+
+    @Test fun onlyEditsTheServerDoesNotHaveAreAskedAbout() {
+        val ui = RecipeAddUi(AddStep.Working).arrived(draft("Soup"))
+        assertEquals(AddStep.Review, ui.step)
+        assertFalse(ui.edited)
+        val changed = ui.copy(draft = draft("Stew"))
+        assertTrue(changed.edited)
+        assertFalse(changed.stored(draft("Stew")).edited)
+    }
+
+    @Test fun aSheetClosedWhileReadingStaysClosedAndTheFailureIsSaid() {
+        val closed = RecipeAddUi()
+        assertEquals(closed, closed.arrived(draft("Soup")))
+        assertEquals(RecipeAddUi(toast = "no"), closed.failed(AddStep.Link, "no"))
+        assertEquals(AddStep.Link, RecipeAddUi(AddStep.Working).failed(AddStep.Link, "no").step)
+
+        val stock = StockTakeUi()
+        assertEquals(stock, stock.answered(StockStep.Analyzing) { copy(step = StockStep.Review) })
+        assertEquals(StockTakeUi(toast = "no"), stock.failed(StockStep.Analyzing, StockStep.Setup, "no"))
+        assertEquals(StockStep.Review, StockTakeUi(StockStep.Analyzing).answered(StockStep.Analyzing) { copy(step = StockStep.Review) }.step)
+    }
+
+    @Test fun wordsPutIntoTheBoxDoNotReplaceOwnOnesAndGoAgainWhenUntouched() {
+        val own = DraftBox().type("half a sentence")
+        val offered = own.offer("milk")
+        assertEquals("half a sentence\nmilk", offered.text)
+        assertEquals("half a sentence", offered.closed().text)
+        assertEquals("half a sentence\nmilk and eggs", offered.type("half a sentence\nmilk and eggs").closed().text)
+        assertEquals("half a sentence\nbread", offered.offer("bread").text)
+        assertEquals("", DraftBox().offer("milk").closed().text)
+    }
+
+    @Test fun theTextBoxClosesOnlyWhenASectionIsLeft() {
+        assertTrue(TalkLogic.closesOnReturn(was = true, now = false, TalkPanel.TYPE))
+        assertFalse(TalkLogic.closesOnReturn(was = false, now = false, TalkPanel.TYPE)) // turned, or opened with the box
+        assertFalse(TalkLogic.closesOnReturn(was = true, now = false, TalkPanel.ANSWER))
+    }
+
+    @Test fun aVaultPhotoGoesWhenTheVaultIsLocked() {
+        assertTrue(VaultFiles.mustWipe(VaultPhase.LOCKED))
+        assertFalse(VaultFiles.mustWipe(VaultPhase.UNLOCKED))
+        assertFalse(VaultFiles.mustWipe(VaultPhase.LOADING))
+    }
+
+    @Test fun theDashboardIsNotOfferedToRoleUser() {
+        assertFalse(Sections.available("dashboard", emptyMap(), hasDashboard = true, admin = false))
+        assertTrue(Sections.available("dashboard", emptyMap(), hasDashboard = true, admin = true))
     }
 }

@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.ui.front
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -83,6 +84,7 @@ fun FrontHost(
     padding: PaddingValues,
     title: @Composable (String) -> String,
     open: (String) -> Unit,
+    openFresh: (String) -> Unit,
     openCard: (String) -> Unit,
     goBack: () -> Unit,
     close: () -> Unit,
@@ -147,10 +149,12 @@ fun FrontHost(
         board.editing = false
         // an answer that was read stays here; one still on its way follows the user into the section
         if (id == Sections.JARVIS || talk.panel != TalkPanel.ANSWER || exchange?.state == ExchangeState.ANSWERED) talk.close()
-        open(id)
+        openFresh(id)
     }
     LaunchedEffect(inSection) { if (inSection) board.editing = false }
-    LaunchedEffect(inSection) { if (!inSection && (talk.panel == TalkPanel.CARD || talk.panel == TalkPanel.TYPE)) talk.close() }
+    // only when a section is left: a turned phone and a start with the text box open run through here too
+    var wasInSection by rememberSaveable { mutableStateOf(inSection) }
+    LaunchedEffect(inSection) { if (TalkLogic.closesOnReturn(wasInSection, inSection, talk.panel)) talk.close(); wasInSection = inSection }
     DisposableEffect(place) { // the conversation shows everything itself
         val chat = place == Sections.JARVIS
         if (chat) talk.close()

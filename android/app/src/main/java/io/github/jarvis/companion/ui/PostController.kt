@@ -204,6 +204,12 @@ class PostController(
         }
     }
 
+    /** Back to the list; a draft with own words waits there as unsent. */
+    fun leave() {
+        keepEdits()
+        close()
+    }
+
     fun close() = _state.update { it.copy(open = null, body = "", draft = null, prepared = false, reviewed = false, redacted = "") }
 
     /** Summary on demand: one redacted Claude call for this mail. */

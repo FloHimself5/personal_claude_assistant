@@ -145,7 +145,7 @@ object Sections {
         TRAINING -> features == null || features["workouts"] == true
         MorePage.LOCATION -> false
         MorePage.CAR -> features == null || features["parking"] == true
-        MorePage.DASHBOARD -> hasDashboard
+        MorePage.DASHBOARD -> hasDashboard && admin
         MorePage.SERVER -> admin && features?.get("instances") == true
         else -> true
     }

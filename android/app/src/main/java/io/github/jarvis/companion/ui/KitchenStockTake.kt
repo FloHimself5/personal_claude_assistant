@@ -61,7 +61,11 @@ data class StockTakeUi(
     val error: String? = null,
     /** Last apply summary, shown as a toast once. */
     val toast: String? = null,
-)
+) {
+    /** The answer to a request made in [during]; closed meanwhile it changes nothing on screen, a failure is said in passing. */
+    fun answered(during: StockStep, then: StockTakeUi.() -> StockTakeUi) = if (step == during) then() else this
+    fun failed(during: StockStep, back: StockStep, message: String) = if (step == during) copy(step = back, error = message) else copy(toast = message)
+}
 
 /** The guided stock take: pick a place, photograph or type what is there, check the list, apply (quantities are set, not added). */
 class StockTakeController(
@@ -87,9 +91,9 @@ class StockTakeController(
         scope.launch {
             try {
                 val rows = a.kitchenStocktakeAnalyze(loc, files, text)
-                _state.update { it.copy(step = StockStep.Review, rows = StockTakeLogic.initial(rows)) }
+                _state.update { it.answered(StockStep.Analyzing) { copy(step = StockStep.Review, rows = StockTakeLogic.initial(rows)) } }
             } catch (e: Exception) {
-                _state.update { it.copy(step = StockStep.Setup, error = e.message ?: "$e") }
+                _state.update { it.failed(StockStep.Analyzing, StockStep.Setup, e.message ?: "$e") }
             } finally {
                 files.forEach { it.delete() }
             }
@@ -108,10 +112,10 @@ class StockTakeController(
                 val res = a.kitchenStocktakeApply(StockTakeLogic.applyBody(s.location, s.rows))
                 val (upd, new, rem) = StockTakeLogic.summary(res)
                 val msg = str.get(R.string.ui_stocktake_done, upd, new, rem)
-                _state.update { it.copy(step = StockStep.Done, rows = emptyList(), toast = msg) }
+                _state.update { it.answered(StockStep.Applying) { copy(step = StockStep.Done, rows = emptyList()) }.copy(toast = msg) }
                 onApplied()
             } catch (e: Exception) {
-                _state.update { it.copy(step = StockStep.Review, error = e.message ?: "$e") }
+                _state.update { it.failed(StockStep.Applying, StockStep.Review, e.message ?: "$e") }
             }
         }
     }

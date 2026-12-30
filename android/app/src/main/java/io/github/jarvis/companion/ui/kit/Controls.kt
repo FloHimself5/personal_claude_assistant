@@ -227,20 +227,20 @@ private fun BackSheet(onDismissRequest: () -> Unit, modifier: Modifier, sheetSta
 fun FormSheet(fields: List<Any?>, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val changed = rememberChanged(fields)
     val leave = rememberDiscardAsk(changed, onClose)
-    FormSheet(changed, leave, onClose, content)
+    FormSheet(changed, leave, onClose, content = content)
 }
 
-/** [leave] is asked instead of closing while [hold] is true. */
+/** [leave] is asked instead of closing while [hold] is true; [back] = what the Back key does (closing when null). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FormSheet(hold: Boolean, leave: () -> Unit, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun FormSheet(hold: Boolean, leave: () -> Unit, onClose: () -> Unit, back: (() -> Unit)? = leave.takeIf { hold }, content: @Composable ColumnScope.() -> Unit) {
     val held by rememberUpdatedState(hold)
     val leaveNow by rememberUpdatedState(leave)
     val sheet = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
         confirmValueChange = { to -> if (to == SheetValue.Hidden && held) { leaveNow(); false } else true },
     )
-    BackSheet(onClose, Modifier, sheet, leave.takeIf { hold }, content)
+    BackSheet(onClose, Modifier, sheet, back, content)
 }
 
 /** Whether [fields] differ from what they were when the form was opened. */

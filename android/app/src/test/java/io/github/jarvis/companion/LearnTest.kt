@@ -141,10 +141,14 @@ class LearnTest {
             c.startSession()
             assertEquals(25, c.state.value.session!!.queue.size)
 
-            c.requestStart() // the widget's "5 min"
-            c.refresh()
+            c.requestStart() // the widget's "5 min" does not restart a running session
+            assertEquals(false, c.state.value.autoStart)
+            assertEquals(25, c.state.value.session!!.queue.size)
+
+            c.endSession()
+            c.requestStart()
             TestServer.until { !c.state.value.autoStart }
-            TestServer.until { c.state.value.session!!.queue.size == LearnLogic.FIVE_MIN_CARDS }
+            TestServer.until { c.state.value.session?.queue?.size == LearnLogic.FIVE_MIN_CARDS }
         }
     }
 

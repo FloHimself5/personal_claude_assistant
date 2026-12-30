@@ -125,6 +125,11 @@ fun CompanionApp(vm: AppViewModel) {
         { path: String -> host.open(path); open(MorePage.DASHBOARD) }
     }
 
+    // Windows lie in the order they come up. After the phone was turned the pages (and their sheets) are only built while the
+    // first frame is laid out; what belongs on top of them waits until then.
+    var pagesDrawn by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; pagesDrawn = true }
+
     val talk = rememberJarvisTalk(vm)
     if (newLayout && state.paired) TalkEffects(vm, state, talk)
     // Sends something and shows the answer: beside the orb over the open section, or in the chat (classic).
@@ -174,6 +179,15 @@ fun CompanionApp(vm: AppViewModel) {
             "mealplan", "recipes", "paperwork" -> vm.goTo(route)
             else -> open(route)
         }
+    }
+    // from a tile or the More list a section shows its first level, not the mail, list or folder of last time
+    val openFresh: (String) -> Unit = { id ->
+        when (id) {
+            Sections.POST -> vm.post.leave()
+            MorePage.FILES -> vm.files.home()
+            MorePage.LISTS -> vm.lists.close()
+        }
+        open(id)
     }
     val openTools = { open(if (newLayout) FrontPages.ALL_APPS else Sections.MORE) } // the Tools screen is the Apps tab now
     val appsHost = AppsHost(open, openTool, remember(appCtx) { MorePrefs(appCtx) }, store, avail, pins, state.status?.features.orEmpty(), admin, bar = !newLayout)
@@ -358,9 +372,9 @@ fun CompanionApp(vm: AppViewModel) {
                 FrontHost(
                     vm, state, talk, nav, backProgress, avail, features.orEmpty(), padding,
                     title = { if (it == Sections.MORE) stringResource(R.string.front_more) else MorePage.title(it) },
-                    open = open, openCard = openCard, goBack = pressBack, close = { nav = nav.home(start) }, say = { snackbar.showSnackbar(it) },
+                    open = open, openFresh = openFresh, openCard = openCard, goBack = pressBack, close = { nav = nav.home(start) }, say = { snackbar.showSnackbar(it) },
                 ) { shown ->
-                    if (shown == Sections.MORE) MoreList(avail, inboxNow, badges, open)
+                    if (shown == Sections.MORE) MoreList(avail, inboxNow, badges, openFresh)
                     else MorePane(state, vm, shown, pressBack, { open(it ?: Sections.MORE) }, openDashboard, badges, store, avail, content, selfScroll, appsHost, inboxCount, ask)
                 }
             } else {
@@ -409,12 +423,14 @@ fun CompanionApp(vm: AppViewModel) {
                     }
                 }
             }
-            state.viewer?.let { FileViewer(it, vm) }
-            if (state.pairAsk > 0) PairAskDialog(state.pairAsk, vm::answerPair)
-            QueueTroubleDialog()
-            state.receiptCard?.let { ReceiptCardSheet(it, vm::closeReceiptCard) }
-            ToolSheetHost(ToolSheet.of(toolSheet), vm, onRunBriefing = { ask("/routine run briefing") }) { toolSheet = null }
-            state.share?.let { ShareSheet(it, state.upload, vm) }
+            if (pagesDrawn) {
+                state.viewer?.let { FileViewer(it, vm) }
+                if (state.pairAsk > 0) PairAskDialog(state.pairAsk, vm::answerPair)
+                QueueTroubleDialog()
+                state.receiptCard?.let { ReceiptCardSheet(it, vm::closeReceiptCard) }
+                ToolSheetHost(ToolSheet.of(toolSheet), vm, onRunBriefing = { ask("/routine run briefing") }) { toolSheet = null }
+                state.share?.let { ShareSheet(it, state.upload, vm) }
+            }
         }
     }
     }
@@ -439,7 +455,7 @@ private fun MorePane(
 ) {
     val toList = { setPage(null) }
     val update = vm.update.state.collectAsStateWithLifecycle().value.info
-    val root = @Composable { AppsScreen(vm, state, host, openDashboard, badges, inboxCount, update = update) }
+    val root = @Composable { AppsScreen(vm, state, host, openDashboard.takeIf { avail(MorePage.DASHBOARD) }, badges, inboxCount, update = update) }
     val space = page?.let(Spaces::ofPage)
     when {
         page == null -> root()
@@ -454,7 +470,8 @@ private fun MorePane(
         page == MorePage.MAP_STYLE -> MoreSubPage(MorePage.title(page), back, onCrumb = toList) { MapStyleSection() }
         page == MorePage.LANGUAGE -> MoreSubPage(MorePage.title(page), back, onCrumb = toList) { LanguageSection(vm) }
         Sections.byId(page) != null ->
-            if (avail(page)) MoreSubPage(MorePage.title(page), back, onCrumb = toList, scroll = page !in selfScroll) { content(page) }
+            // the dashboard is not offered to everybody, but a link into it (a report, the health data) still opens
+            if (avail(page) || (page == MorePage.DASHBOARD && openDashboard != null)) MoreSubPage(MorePage.title(page), back, onCrumb = toList, scroll = page !in selfScroll) { content(page) }
             else Column {
                 // opened by a link or notification but turned off / not on this server: say so instead of a silent jump
                 Text(stringResource(R.string.page_unavailable, MorePage.title(page)), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)

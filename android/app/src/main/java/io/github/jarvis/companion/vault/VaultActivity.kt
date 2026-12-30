@@ -28,6 +28,9 @@ object VaultFiles {
         f.delete()
     }
 
+    /** Whether a photo still waiting for the camera must go: the vault can not encrypt it any more. */
+    fun mustWipe(phase: VaultPhase): Boolean = phase == VaultPhase.LOCKED || phase == VaultPhase.SETUP || phase == VaultPhase.NOT_PAIRED
+
     /** Leftovers of a crash mid-photo. */
     fun sweep(ctx: Context) = dir(ctx).listFiles()?.forEach(::wipe)
 }
@@ -42,8 +45,10 @@ class VaultActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-        VaultFiles.sweep(this)
-        if (savedInstanceState == null) handle(intent)
+        if (savedInstanceState == null) { // not when the phone was turned: the camera may be about to hand over a photo
+            VaultFiles.sweep(this)
+            handle(intent)
+        }
         setContent { CompanionTheme { VaultScreen(vm, this, onDone = { finish() }) } }
     }
 
@@ -55,6 +60,11 @@ class VaultActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         VaultSession.backOnScreen()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) VaultFiles.sweep(this) // nothing plain stays behind
+        super.onDestroy()
     }
 
     override fun onStop() {

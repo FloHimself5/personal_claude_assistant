@@ -1,5 +1,8 @@
 package io.github.jarvis.companion.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.getValue
 import io.github.jarvis.companion.R
 import android.app.Application
 import android.content.Intent
@@ -404,6 +407,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         WidgetWork.cancelAll(ctx)
         viewModelScope.launch { runCatching { WidgetWork.redraw(ctx) } }
         stopEvents()
+        talk?.reset() // unsent words belong to the person who typed them
+        kitchen.recipeAdd.close()
+        kitchen.stockTake.close()
+        kitchen.fridge.close()
+        account++
+        accounts.edit().putInt("n", account).apply()
         store.clear()
         offlineCache.clear() // cached pages belong to the server just left
         if (!keep) {
@@ -994,6 +1003,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun launch(l: Launch) = _state.update { it.copy(launch = l) }
 
     fun goTo(name: String) = _state.update { it.copy(goTo = name) }
+
+    private val accounts = app.getSharedPreferences("account_seq", android.content.Context.MODE_PRIVATE)
+
+    /** Counts up with every other person: the screens are built anew then, with nothing typed or open from the last one. */
+    var account by mutableIntStateOf(accounts.getInt("n", 0))
+        private set
 
     /** Kept here so a turned phone does not lose the open text box, the draft or the answer. */
     var talk: io.github.jarvis.companion.ui.front.JarvisTalk? = null

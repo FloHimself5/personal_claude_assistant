@@ -121,11 +121,12 @@ class DashboardHost(private val context: Context, val base: String) {
     var resumeAt: String? = null
     var onPlace: (String) -> Unit = {}
 
-    /** Open a dashboard page (`/health-data`, `/#h-jobs`, …), signing in first when needed. Back leaves it: pages of earlier visits are forgotten. */
-    fun open(path: String) {
+    /** Open a dashboard page (`/health-data`, `/#h-jobs`, …), signing in first when needed. Opened from outside, Back leaves it: pages of
+     *  earlier visits are forgotten. [inside] = a quick tab on the page itself: Back goes to the page before. */
+    fun open(path: String, inside: Boolean = false) {
         error = null
         resumeAt = null
-        clearHistoryAfterLogin = true
+        if (!inside) clearHistoryAfterLogin = true
         if (!started) {
             started = true
             val hasCookie = CookieManager.getInstance().getCookie(DashboardLinks.home(base))?.contains(COOKIE) == true
@@ -293,7 +294,7 @@ fun DashboardScreen(host: DashboardHost, modifier: Modifier = Modifier) {
         ) {
             DashboardLinks.QUICK.forEach { (label, path) ->
                 AssistChip(
-                    onClick = { host.open(path) },
+                    onClick = { host.open(path, inside = true) },
                     label = {
                         Text(
                             stringResource(

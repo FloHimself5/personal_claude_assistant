@@ -69,7 +69,10 @@ enum class TalkPanel { NONE, ANSWER, TYPE, CARD }
 @Stable
 class JarvisTalk(private val vm: AppViewModel) {
     var panel by mutableStateOf(TalkPanel.NONE)
-    var draft by mutableStateOf("")
+    private var box by mutableStateOf(DraftBox())
+    var draft: String
+        get() = box.text
+        internal set(v) { box = box.type(v) }
 
     /** When the last question was asked here; null = no question of this visit is on screen. */
     var asked by mutableStateOf<Asked?>(null)
@@ -131,17 +134,17 @@ class JarvisTalk(private val vm: AppViewModel) {
         }
     }
 
-    /** Opens the text box: with [text] in it, or with what was typed there and not sent. */
+    /** Opens the text box with what was typed there and not sent; [text] is put behind it. */
     fun write(text: String? = null) {
         cancel()
-        if (text != null) { draft = text; given++ }
+        if (text != null) { box = box.offer(text); given++ }
         panel = TalkPanel.TYPE
     }
 
     fun send(text: String) {
         if (text.isBlank()) return
         mark()
-        draft = ""
+        box = DraftBox()
         vm.send(text)
     }
 
@@ -166,6 +169,17 @@ class JarvisTalk(private val vm: AppViewModel) {
     /** Closes what is open; the last answer is gone from the screen (it stays in the conversation). */
     fun close() {
         if (panel == TalkPanel.ANSWER) asked = null
+        if (panel == TalkPanel.TYPE) box = box.closed()
+        panel = TalkPanel.NONE
+    }
+
+    /** Another person uses the app now: nothing of the last one stays. */
+    fun reset() {
+        cancel()
+        box = DraftBox()
+        asked = null
+        seen = emptySet()
+        questions = emptyList()
         panel = TalkPanel.NONE
     }
 }
