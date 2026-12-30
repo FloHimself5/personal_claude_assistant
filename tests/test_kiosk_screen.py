@@ -1,10 +1,11 @@
-"""Kiosk screen agent (`kiosk_screen/`, `kiosk/screens.py`): server and agent as two processes that share no files.
+"""Screen agent (`kiosk_screen/`, `kiosk/screens.py`): server and agent as two processes, no files shared.
 
 Untested: a real microphone, model, PowerDevil, systemd or Flatpak browser. The browser test needs Playwright
 (`uv run --with playwright pytest -q tests/test_kiosk_screen.py`) and is skipped without it."""
 
 import json
 import os
+import re
 import signal
 import socket
 import stat
@@ -124,7 +125,9 @@ class Rig:
         self.cfg_dir = self.screen / "config"
         self.cfg_dir.mkdir()
         local = free_port()
-        (self.cfg_dir / "config.yaml").write_text(f"server: http://127.0.0.1:{self.net.port}\nport: {local}\n")
+        (self.cfg_dir / "config.yaml").write_text(
+            f"server: http://127.0.0.1:{self.net.port}\nport: {local}\n"
+        )
         self.url = f"http://localhost:{local}"
         self.pair_agent(self.codes.pop())
         self.log = (self.screen / "log").open("w+")
@@ -313,17 +316,9 @@ def test_page_in_a_real_browser_starts_listening(rig):
         except sync_api.Error as e:
             pytest.skip(f"no Chromium for Playwright: {str(e).splitlines()[0]}")
         page = browser.new_page(viewport={"width": 1280, "height": 800})
-        recording = "document.querySelector('#talk').textContent.match(/\\d:\\d\\d/) !== null"
 
-        def listen_after_wake() -> None:
-            for _ in range(20):
-                rig.say_wake_word()
-                try:
-                    page.wait_for_function(recording, timeout=1000)
-                    return
-                except sync_api.TimeoutError:
-                    pass
-            raise AssertionError("the page did not start listening: " + page.inner_text("body")[:300])
+        def listening() -> bool:
+            return re.search(r"RECORDING \d:\d\d", page.inner_text("#home"), re.IGNORECASE) is not None
 
         rig.stop_server()
         page.goto(rig.url + "/kiosk")  # the browser is up before the server
@@ -334,7 +329,9 @@ def test_page_in_a_real_browser_starts_listening(rig):
         page.press("#pair-code", "Enter")
         page.wait_for_selector("#home:not([hidden])")
         page.wait_for_selector("#sun:not([hidden])")  # brightness is offered through the agent
-        listen_after_wake()
+        assert not listening()
+        rig.say_wake_word()
+        until(listening)
         browser.close()
 
 

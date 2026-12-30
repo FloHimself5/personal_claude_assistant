@@ -231,6 +231,60 @@ bottom-right corner of the home screen, for 3 s (a ring fills), then tap `Leave`
 calls `window.close()`, which Chromium allows for an `--app`/`--kiosk` window; the page never navigates, so the
 history has one entry. If the window stays open the page says so: press `Alt+F4` or ask the admin. Test the microphone permission once with a normal window first.
 
+## Screen on another machine than the server (`kiosk_screen/`, `kiosk/screens.py`)
+When the server runs elsewhere (e.g. on a Raspberry Pi), the machine with the screen runs the **kiosk screen agent**
+instead of a server: one process as a systemd user service, from the same checkout. It listens for the wake word, sets the
+brightness and serves the page of the remote server at `http://localhost:8787/kiosk`, so the browser start, the page's
+pairing and its settings stay as they were. The one-machine setup does not use any of this.
+
+**Install on the screen machine** (no root; the server must already run a version with screen agents):
+1. Stop the server that ran here, it holds the port: `systemctl --user disable --now <its unit>`.
+2. In the checkout: `git pull`, then `uv sync --extra wake`.
+3. `.venv/bin/python -m personal_claude_assistant.kiosk_screen install --server https://jarvis.example.net`
+   writes `~/.config/jarvis-kiosk-screen/config.yaml`, the service `jarvis-kiosk-screen.service` and a browser autostart entry
+   (`--no-browser` leaves that out, e.g. when an own start script already opens `http://localhost:8787/kiosk`).
+4. `... kiosk_screen wake-setup` downloads the wake word model (once; not needed if it was used here before).
+5. On the server: `uv run assistant kiosk create "Screen agent"`. Here: `... kiosk_screen pair` asks for that code.
+6. `systemctl --user daemon-reload && systemctl --user enable --now jarvis-kiosk-screen.service`
+7. `... kiosk_screen check` shows what works. `... kiosk_screen browser` opens the page now; later the autostart does.
+   If the page asks for a code (the server's data was not taken along), create a second one: page and agent are two devices.
+
+Log: `journalctl --user -u jarvis-kiosk-screen`. After an update of the checkout: `systemctl --user restart jarvis-kiosk-screen`.
+
+`config.yaml` (only `server` is needed):
+```yaml
+server: https://jarvis.example.net
+allow_http: false        # true accepts plain http: token and voice travel unencrypted, only inside a VPN
+port: 8787               # loopback port of the page
+display_control: true    # brightness of this machine (KDE)
+wifi_qr: false           # true: the guest QR shows the Wi-Fi of THIS machine; use a guest network
+wake_word: {enabled: true, threshold: 0.5}     # same keys as kiosk.wake_word, see "Wake word"
+browser: [flatpak, run, org.chromium.Chromium, "--app={url}", --start-fullscreen]
+```
+
+**What was local, and where it is now:**
+
+| assumption (one machine) | with the agent |
+|---|---|
+| wake word: the server reads its own microphone (`kiosk/wake.py`, `kiosk/feature.py`) | the agent listens; the server passes `kiosk.wake` to the page on that screen only. Leave `kiosk.wake_word` off on the server |
+| brightness: the server calls `gdbus` (`kiosk/display.py`, `GET/POST /kiosk/display`) | the server asks the agent, which runs the same command. There is no on/off, only 1 to 100 % |
+| `kiosk.auto_pair_local`: browser and server on loopback (`app_api/kiosk_local.py`) | not available, on purpose; the proxy refuses the route too. A lost pairing needs a new code |
+| guest QR with `source: current` reads the server's network (`kiosk/wifi.py`) | `wifi_qr: true` answers on the screen machine, the password does not go to the server; else the server's answer |
+| microphone in the browser needs https or localhost (`app.js`, `idle.js`) | the page is on `localhost` |
+| the browser start waits for localhost | the agent answers at once, with a clock and "cannot be reached" until the server is there |
+| sound: replies, chimes and timers are played by the page (`app.js`), made by the server | unchanged |
+| day/night compares the server's time with the page's clock (`glance.py`, `idle.js`) | both machines need the same time zone and network time |
+| battery warnings read the server's battery (`power/`) | they no longer cover the screen machine |
+
+**How it works.** The agent holds its own `/events` stream and reconnects by itself (up to 30 s apart). The browser talks
+to the agent's loopback proxy, which passes only `/kiosk` and `/api/v1/` on and adds a random `X-Jarvis-Screen` id; that
+links page and agent on the server. A wake word heard while the server is away is dropped.
+
+**Rights.** The agent is a kiosk device (created by `assistant kiosk create`, revoked by `kiosk revoke`); it refuses to keep a
+token with more rights. The token lies in `~/.config/jarvis-kiosk-screen/token` (0600), is never logged, and the proxy never
+lends it to a caller. The proxy listens on `127.0.0.1` and answers only pages from there. Before the wake word no audio leaves
+the machine; the agent only ever sends the score and the time.
+
 ## Screen brightness (optional, Linux + KDE Plasma)
 Off by default. Enable in `config.yaml`: `kiosk: {display_control: true}` and restart. The home header and the
 idle clock then show a sun button; it opens "Screen brightness" with 10 / 25 / 50 / 75 / 100 % (closes after
@@ -286,7 +340,7 @@ by touch. If the call fails (not Linux, no `gdbus`, no PowerDevil) the button st
 A small listener inside the Jarvis server hears the phrase "Hey Jarvis" and tells the kiosk page (event
 `kiosk.wake`, docs/app-api.md) so it can wake and listen. It uses the open-source openWakeWord detector with its
 pretrained `hey_jarvis` model, so it only reacts to the phrase (better than a loudness trigger). Linux only, and
-the server must run on the same machine as the kiosk (the Deck, later a Raspberry Pi).
+the server must run on the same machine as the kiosk; otherwise the screen agent listens ("Screen on another machine").
 
 Setup on the Deck:
 1. `uv sync --extra voice --extra wake` (installs openwakeword on onnxruntime; the tflite runtime is not needed).

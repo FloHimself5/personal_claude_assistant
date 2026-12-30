@@ -1,4 +1,4 @@
-"""Puts the parts together: proxy, server link, wake word listener. One process, no files shared with a server."""
+"""Puts the parts together: proxy, server link, wake word listener. One process, no server files."""
 
 from __future__ import annotations
 
