@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.16 (2026-12-30) — Updates with one button, and nobody's location is shared
+- **App updates with one button**: every release is offered to every phone. The start page shows what is new, with Update and Later; nothing is installed before you tap Update, and Later hides that version for good (it stays under More > App update). No cable and no wireless debugging. A phone without the app gets it through a QR code (More > App update, or `/app download`). The app checks that an update has the same name and signature as itself. For whoever runs a server: `scripts/publish_app.py <ssh-host>` puts a build there, and an app newer than its server is held back until the server is updated.
+- **Location is no longer shared**: "home / away / on the way" is gone from the app, chat, briefing and settings, and so is the shared parking spot. What was stored is deleted at the first start. Your own location still works for your own routes and leave-by times. Turning lights off when you leave now needs `unknown_is_away: true`, because Jarvis no longer knows whether somebody else is still home.
+- **The living room in the app**: Home opens with the picture of the room, like the kiosk. Tap a lamp in it to switch it; one switch per lamp and "Room off" are below, then the list as before.
+- **Three new widgets (app)**: the Jarvis board, "Needs you" and Scan. The board shows appointment titles and no money; both have a switch in Settings > Notifications.
+- **Reminders ring in quiet hours** when you set them for a certain time. Everything else still waits.
+- **Files in the chat**: finding, renaming, moving and deleting files works again. Renaming, moving and deleting always ask on a card first.
+- **Kiosk**: one tap on Send or Pair is enough while the keyboard is open. Asked for the to-dos, it says only what its screen shows, never private ones.
+- **A screen on another machine**: the kiosk can run on a machine without a Jarvis server. A small program there listens for the wake word, sets the brightness, shows the page and waits when the server is away. Install steps in docs/kiosk.md.
+- **Backup**: library documents, pictures and receipts are saved too, each stored once. A copy sent to another machine contains them only encrypted. New switches: `backup.documents` and `backup.offsite.documents`.
+- **Fixes**: a one-time routine missed by more than two hours is reported instead of vanishing; a monthly expense report that no channel took is sent again without a second model call; being offline no longer looks like an expired Google login; two instances starting at the same moment no longer crash one of them. The unused setting `mcp_servers` is gone; old configs still load.
+
 ## 0.8.15 (2026-12-27) — The kiosk on a small screen
 - **Small screens (kiosk)**: the page now fits the 7 inch Raspberry Pi display (800x480), by itself and without a setting. The clock, Jarvis's line, the next departure and the timer stay large, all six tiles stay, and every button is big enough for a finger. Small tiles show one figure instead of two lines. Also for 1024x600, 800x600 and upright 720x1280. Screens from 1280x720 look as before.
 - **Typing on a small screen (kiosk)**: the input stays visible above the keyboard, with the first items of the shopping list below it.

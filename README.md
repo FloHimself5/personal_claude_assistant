@@ -102,7 +102,7 @@ tools it needs). Only the emulator is used, never a real phone or your real data
 
 <!-- readme-for: 0.8 -->
 <!-- auto:stats -->
-Version **0.8.15** (Android app 0.8.15) · 55 pluggable built-in features · about 187 MCP tools · about 4122 tests
+Version **0.8.16** (Android app 0.8.16) · 55 pluggable built-in features · about 187 MCP tools · about 4183 tests
 <!-- /auto:stats -->
 
 ```mermaid
@@ -262,7 +262,7 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 | `learning` | The learning feature: tools, /learn, immersion, rescue, quiz notifications, briefing, app API |
 | `tts` | The tts feature: spoken replies (Qwen3 voice or Piper, locally). `/speak on/off/voice`, |
 | `kiosk_wake` | Kiosk wake word as a Feature: the listener runs only when `kiosk.wake_word` is on and the host can |
-| `kiosk_rooms` | Pictures of a room with lamps to tap, in the kiosk lights panel (private data, kiosk only) |
+| `kiosk_rooms` | Pictures of a room with lamps to tap: kiosk lights panel and the app's Home section (private data) |
 | `device_actions` | The device_actions feature: `set_timer` / `set_alarm` / `suggest_wake_alarm` tools; the phone app runs the |
 | `capture` | The capture feature: `POST /api/v1/capture {text}` -> {routed_to, id, undo_token}; `POST /capture/undo` |
 | `routines_care` | The routines_care feature: medication/routine reminders with a Taken button (`/meds`; local) |
@@ -294,7 +294,7 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 | `workouts` | The workouts feature: gym logging in this instance's own ``<data_dir>/workouts.db`` (never a share point), |
 | `mealplan` | The meal plan feature: Sunday proposal card, Kitchen → Week in the app (``/api/v1/kitchen/mealplan``), |
 | `mail_triage` | The mail triage feature (R36): the app's Post tab |
-| `smarthome_auto` | SmarthomeAutoFeature: lights on when you arrive home after dark, off when everyone has left |
+| `smarthome_auto` | SmarthomeAutoFeature: lights on when you arrive home after dark, off when you leave |
 | `smarthome_groups` | Light group aliases from chat: tool ``light_group`` and ``/lightgroup`` (smarthome/groups.py) |
 | `plugs` | The plugs feature: Shelly smart plugs (tools plug_status/plug_set, `/plug`, GET/POST /api/v1/plugs) |
 | `mail_auto` | MailAutoFeature: the mail automations (service.py) on top of mail triage. Listens to the mail events on |
