@@ -105,6 +105,12 @@ fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, contracts
     var editing by rememberSaveable { mutableStateOf(false) }
     var settling by rememberSaveable { mutableStateOf(false) }
     var filtering by rememberSaveable { mutableStateOf(false) }
+    // up here, not in the list's first row: Back must end the search from far down the list too
+    var searching by rememberSaveable { mutableStateOf(ui.query.isNotBlank()) }
+    var text by rememberSaveable { mutableStateOf(ui.query) }
+    LaunchedEffect(text) { if (text != ui.query) { delay(350); money.setQuery(text) } }
+    val onSearch: (Boolean) -> Unit = { on -> searching = on; if (!on) { text = ""; money.setQuery("") } }
+    PageBackHandler(searching) { onSearch(false) }
     val listState = rememberLazyListState()
     ScrollToTopOnRetap(listState)
     val receiptPicker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { onScanReceipt(it.toString()) } }
@@ -127,7 +133,7 @@ fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, contracts
     Box(modifier.fillMaxSize()) {
         PullToRefreshBox(isRefreshing = ui.loading, onRefresh = money::refresh, modifier = Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item { TopBar(ui, money) }
+                item { TopBar(ui, searching, text, { text = it }, onSearch) }
                 ui.error?.let { m ->
                     item {
                         GlassCard(Modifier.fillMaxWidth(), padding = 12.dp, onClick = money::dismissNotice) {
@@ -163,22 +169,18 @@ fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, contracts
 // ---- header -------------------------------------------------------------------------------------
 
 @Composable
-private fun TopBar(ui: MoneyUi, money: MoneyController) {
-    var searching by rememberSaveable { mutableStateOf(ui.query.isNotBlank()) }
-    var text by rememberSaveable { mutableStateOf(ui.query) }
+private fun TopBar(ui: MoneyUi, searching: Boolean, text: String, onText: (String) -> Unit, onSearch: (Boolean) -> Unit) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(text) { if (text != ui.query) { delay(350); money.setQuery(text) } }
     LaunchedEffect(searching) { if (searching) runCatching { focus.requestFocus() } }
-    PageBackHandler(searching) { text = ""; money.setQuery(""); searching = false }
     if (searching) {
         TextField(
-            text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), placeholder = { Text(stringResource(R.string.ui_search_description)) }, singleLine = true,
-            trailingIcon = { IconButton({ text = ""; money.setQuery(""); searching = false }) { Icon(LineIcons.Close, stringResource(R.string.ui_close_search), tint = Jarvis.TextMuted) } },
+            text, onText, Modifier.fillMaxWidth().focusRequester(focus), placeholder = { Text(stringResource(R.string.ui_search_description)) }, singleLine = true,
+            trailingIcon = { IconButton({ onSearch(false) }) { Icon(LineIcons.Close, stringResource(R.string.ui_close_search), tint = Jarvis.TextMuted) } },
         )
     } else {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (io.github.jarvis.companion.ui.front.LocalInPanel.current) "" else stringResource(R.string.sec_money_title), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, color = Jarvis.Text)
-            IconButton({ searching = true }, Modifier.size(48.dp)) { Icon(LineIcons.Search, stringResource(R.string.ui_search_cd), tint = if (ui.query.isNotBlank()) Jarvis.Accent else Jarvis.TextMuted) }
+            IconButton({ onSearch(true) }, Modifier.size(48.dp)) { Icon(LineIcons.Search, stringResource(R.string.ui_search_cd), tint = if (ui.query.isNotBlank()) Jarvis.Accent else Jarvis.TextMuted) }
         }
     }
 }

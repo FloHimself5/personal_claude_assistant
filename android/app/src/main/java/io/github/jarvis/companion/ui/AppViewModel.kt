@@ -408,6 +408,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { runCatching { WidgetWork.redraw(ctx) } }
         stopEvents()
         talk?.reset() // unsent words belong to the person who typed them
+        io.github.jarvis.companion.vault.VaultSession.lock() // and an open vault to the person who opened it
         kitchen.recipeAdd.close()
         kitchen.stockTake.close()
         kitchen.fridge.close()
