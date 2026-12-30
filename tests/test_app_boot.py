@@ -168,7 +168,10 @@ async def test_a_refused_discord_token_does_not_end_the_app(home, monkeypatch, c
     build_tools(app)
     build_agent(app)
     task = asyncio.create_task(run_app(app))
-    await asyncio.sleep(0.5)
+    async with asyncio.timeout(20):  # the start-up before the refusal took over 0.5 s on a busy machine
+        while "discord" in app.ctx.channels and not task.done():
+            await asyncio.sleep(0.01)
+    await asyncio.sleep(0.2)  # and the refusal does not end the app a moment later
     assert not task.done()
     assert set(app.ctx.channels) == {"app", "notify"}
     assert await asyncio.wait_for(app.notify.send("still here", must_deliver=True), 2)
