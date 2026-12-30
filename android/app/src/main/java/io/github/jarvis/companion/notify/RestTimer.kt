@@ -4,12 +4,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import io.github.jarvis.companion.MainActivity
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.ui.AppLocale
 
@@ -43,7 +41,7 @@ object RestTimer {
         }
     }
 
-    private fun open(ctx: Context) = PendingIntent.getActivity(ctx, ID, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+    private fun open(ctx: Context) = PendingIntent.getActivity(ctx, ID, io.github.jarvis.companion.widget.goToTab(ctx, "training"), PendingIntent.FLAG_IMMUTABLE)
 
     @android.annotation.SuppressLint("MissingPermission")
     fun start(ctx: Context, endMs: Long, seconds: Int) {

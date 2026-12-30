@@ -297,7 +297,7 @@ object Notifier {
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .setAutoCancel(true).setOnlyAlertOnce(true).setSilent(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setContentIntent(PendingIntent.getActivity(ctx, summaryId(channel), Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .setContentIntent(PendingIntent.getActivity(ctx, summaryId(channel), io.github.jarvis.companion.widget.goToTab(ctx, "jarvis"), PendingIntent.FLAG_IMMUTABLE))
             .build()
         runCatching { NotificationManagerCompat.from(ctx).notify(summaryId(channel), n) }
     }
@@ -365,7 +365,7 @@ object Notifier {
         ensureChannels(ctx)
         val open = PendingIntent.getActivity(
             ctx, jobNotificationId(job.id),
-            Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            io.github.jarvis.companion.widget.goToTab(ctx, "jarvis"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = NotificationCompat.Builder(ctx, NotifyRules.JOBS)

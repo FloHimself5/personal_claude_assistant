@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.ui.front.FrontPages
+
 /** Where an entry point leads: a full page (More page or tab id, optional section), a Connections card sheet, or a system screen. */
 sealed interface NavTarget {
     data class Page(val id: String, val section: String? = null) : NavTarget
@@ -54,6 +56,14 @@ object EntryPoints {
         return NavTarget.Page(head, section)
     }
 
+    /** Whether a page of that name exists; a link with any other name shows a hint and stays where the user is. */
+    fun known(id: String): Boolean = id in PAGES || Sections.byId(id) != null || Spaces.ofPage(id) != null
+
+    private val PAGES = setOf(
+        Sections.MORE, Sections.FRONT, Sections.CUSTOMIZE, FrontPages.ALL_APPS, FrontPages.SETTINGS, MorePage.SETTINGS, MorePage.CONNECTIONS,
+        MorePage.UPDATE, MorePage.NOTIFICATIONS, MorePage.APPEARANCE, MorePage.MAP_STYLE, MorePage.LANGUAGE,
+    )
+
     private fun card(key: String): NavTarget = CARD_PAGES[key]?.let { NavTarget.Page(it) } ?: NavTarget.Conn(key)
 
     /** A `jarvis://open/...` link as a target; null for any other URL. */
@@ -68,6 +78,13 @@ object EntryPoints {
     fun ofOpen(open: String): NavTarget? = when (open) {
         "health", "training" -> resolve(open)
         else -> if (open.startsWith(SCHEME)) parseLink(open) else null
+    }
+
+    /** The `goTo` name for a notification's `open` value, by the same names as cards and inbox items; null = the message in the chat. */
+    fun noticeGoTo(open: String): String? = when (val r = cardRoute(open)) {
+        null, "jarvis" -> null
+        "mealplan", "recipes" -> r // tabs of the kitchen
+        else -> OPEN_PREFIX + r
     }
 
     /** Names a My day card or Inbox item may carry that open something; goTo-style names ("mealplan", "recipes") route via the view model. */

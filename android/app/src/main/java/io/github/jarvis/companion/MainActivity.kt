@@ -29,7 +29,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // dark only: light status/navigation bar icons on the navy background
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
-        if (savedInstanceState == null) handleIntent(intent)
+        // opened from the list of recent apps Android hands over the old intent again: it was carried out long ago
+        val again = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !again) handleIntent(intent)
         io.github.jarvis.companion.widget.WidgetRefresh.all(applicationContext)
         io.github.jarvis.companion.car.DriveMode.init(this)
         setContent { CompanionTheme { CompanionApp(vm) } }
@@ -61,8 +63,13 @@ class MainActivity : ComponentActivity() {
             val inboxId = intent.getStringExtra(Notifier.EXTRA_INBOX_ID).orEmpty()
             val name = inboxId.takeIf { it.isNotBlank() }?.let(io.github.jarvis.companion.data.InboxLogic::link)
                 ?: NotifyRules.goToName(NotifyRules.routeOf(open))
-                ?: io.github.jarvis.companion.ui.EntryPoints.ofOpen(open)?.let { io.github.jarvis.companion.ui.OPEN_PREFIX + open.removePrefix(io.github.jarvis.companion.ui.EntryPoints.SCHEME) }
+                ?: io.github.jarvis.companion.ui.EntryPoints.noticeGoTo(open)
             if (name != null && vm.state.value.paired) vm.goTo(name) else vm.openMessage(it)
+            return
+        }
+        // the leave-by notification: its route card is in the conversation
+        if (intent?.getStringExtra(Notifier.EXTRA_OPEN) == "route" && vm.state.value.paired) {
+            vm.goTo("jarvis")
             return
         }
         when (intent?.action) {
