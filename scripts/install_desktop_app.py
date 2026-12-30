@@ -11,14 +11,10 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
-
-from personal_claude_assistant.icon import draw_icon
 
 APP_NAME = "Jarvis"
 BUNDLE_ID = "local.personal-claude-assistant.jarvis"
-ICON_SIZES = [16, 32, 128, 256, 512]  # each also as @2x
 
 
 def plist_dict() -> dict:
@@ -50,17 +46,7 @@ def launcher_text(repo: Path, python: Path, uv_dir: str | None, home: Path | Non
 
 
 def build_icns(dest: Path) -> None:
-    ready = Path(__file__).resolve().parents[1] / "assets" / "icons" / "jarvis.icns"  # scripts/make_icons.py
-    if ready.exists():
-        shutil.copyfile(ready, dest)
-        return
-    with tempfile.TemporaryDirectory() as tmp:
-        iconset = Path(tmp) / f"{APP_NAME}.iconset"
-        iconset.mkdir()
-        for s in ICON_SIZES:
-            draw_icon(s).save(iconset / f"icon_{s}x{s}.png")
-            draw_icon(s * 2).save(iconset / f"icon_{s}x{s}@2x.png")
-        subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(dest)], check=True)
+    shutil.copyfile(Path(__file__).resolve().parents[1] / "assets" / "icons" / "jarvis.icns", dest)
 
 
 def build_app(

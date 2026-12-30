@@ -7,20 +7,21 @@ Discord rate-limits avatar changes; run it only when the logo changes.
 from __future__ import annotations
 
 import asyncio
-import io
 import os
 import sys
+from pathlib import Path
 
 import discord
 from dotenv import load_dotenv
 
-from personal_claude_assistant.icon import draw_logo
+ICON = (
+    Path(__file__).resolve().parents[1]
+    / "src/personal_claude_assistant/dashboard/static/icons/icon-512-maskable.png"
+)
 
 
 def avatar_png() -> bytes:
-    buf = io.BytesIO()
-    draw_logo(512).convert("RGB").save(buf, "PNG")  # full-bleed; Discord crops it round
-    return buf.getvalue()
+    return ICON.read_bytes()  # reaches every edge; Discord crops it round
 
 
 async def main() -> int:

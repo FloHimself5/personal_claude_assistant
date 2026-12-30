@@ -96,7 +96,7 @@ without it; everything else only matters for the named feature.
 | 30 | Maestro | UI flows in `scripts/screenshots/` | macOS, Linux (Windows via WSL) | install script from maestro.dev |
 | 31 | gifski, oxipng, pngquant, ImageMagick | demo GIF and PNG optimisation (skipped when missing) | all | apt / cargo / winget |
 | 32 | Playwright + Chromium | dashboard screenshots (`uv run --with playwright …`) | all | same command |
-| 33 | resvg-py, Pillow (via `uv run --with`) | `scripts/make_icons.py` (the `.icns` step needs `iconutil`, macOS) | all except `.icns` | same command |
+| 33 | numpy, Pillow (via `uv run --with`) | `scripts/make_icons.py` (the `.icns` step needs `iconutil`, macOS) | all except `.icns` | same command |
 | 34 | pytest, pytest-asyncio, ruff | tests and lint (`dev` group, installed by `uv sync`) | all | — |
 | 35 | Docker | optional deployment path | all | Docker Desktop / Engine |
 

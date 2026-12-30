@@ -23,7 +23,7 @@ OUT = ROOT / "docs/images"
 BUILD = ROOT / "build"
 FONT_URL = "https://github.com/google/fonts/raw/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf"
 FALLBACKS = ("/System/Library/Fonts/Helvetica.ttc", "/System/Library/Fonts/SFNS.ttf")
-ICON = ROOT / "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"
+ICON = ROOT / "src/personal_claude_assistant/dashboard/static/icons/icon-512.png"
 NAVY_TOP, NAVY_BOTTOM = (11, 16, 32), (26, 35, 64)
 
 SCREENS = {  # output name -> raw file

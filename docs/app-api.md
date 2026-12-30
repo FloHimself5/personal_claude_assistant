@@ -1206,10 +1206,10 @@ channel is batched into that turn and answered there.
 
 ## Launcher icon colour
 
-`/status` returns `instance.color`. The Android app enables the matching launcher alias (`LauncherCyan` default,
-`LauncherRose` for pink accents) via `PackageManager.setComponentEnabledSetting(..., DONT_KILL_APP)`, only when it
+`/status` returns `instance.color`. The Android app enables the launcher alias of the nearest accent (`LauncherCyan`
+for blue and by default, `LauncherRose` for pink, `LauncherOrb…` for green, purple, orange and teal) via `PackageManager.setComponentEnabledSetting(..., DONT_KILL_APP)`, only when it
 changes. The launcher may take a few seconds to refresh (or briefly show no icon); the app is not restarted.
-Icons are rendered from `assets/icons/*.svg` with `uv run --with resvg-py --with pillow python scripts/make_icons.py`.
+All icon files are drawn by `uv run --with numpy python scripts/make_icons.py`; do not edit them by hand.
 
 
 ## Money (shared expenses): `GET /money/summary`, `GET /money/entries`, `POST|PATCH|DELETE /money/entries`, `POST /money/settle`, `GET /money/query|breakdown|top`

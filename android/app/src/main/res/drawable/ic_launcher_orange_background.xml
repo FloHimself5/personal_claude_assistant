@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- written by scripts/make_icons.py -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:gradientRadius="85.0"
+                android:centerX="54.0" android:centerY="50.0">
+                <item android:offset="0.0" android:color="#FF432F14" />
+                <item android:offset="0.0625" android:color="#FF422E13" />
+                <item android:offset="0.125" android:color="#FF3F2C13" />
+                <item android:offset="0.1875" android:color="#FF3A2811" />
+                <item android:offset="0.25" android:color="#FF342410" />
+                <item android:offset="0.3125" android:color="#FF2D200F" />
+                <item android:offset="0.375" android:color="#FF271C0E" />
+                <item android:offset="0.4375" android:color="#FF21190C" />
+                <item android:offset="0.5" android:color="#FF1D160B" />
+                <item android:offset="0.5625" android:color="#FF19130B" />
+                <item android:offset="0.625" android:color="#FF17120A" />
+                <item android:offset="0.6875" android:color="#FF15110A" />
+                <item android:offset="0.75" android:color="#FF14100A" />
+                <item android:offset="0.8125" android:color="#FF140F09" />
+                <item android:offset="0.875" android:color="#FF130F09" />
+                <item android:offset="0.9375" android:color="#FF130F09" />
+                <item android:offset="1.0" android:color="#FF130F09" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

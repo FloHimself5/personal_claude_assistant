@@ -5,25 +5,29 @@ import android.content.Context
 import android.content.pm.PackageManager
 
 /**
- * Launcher icons: the classic cyan and rose, plus one orb icon per [Accent]. One `<activity-alias>` each in the
- * manifest; exactly one is enabled. The launcher may take a few seconds to refresh after a switch (some launchers
+ * Launcher icons: the glass orb in every [Accent]. One `<activity-alias>` each in the manifest; exactly one is enabled.
+ * [CYAN] and [ROSE] are the oldest entries and look like [ORB_BLUE] and [ORB_PINK]; a phone keeps its enabled entry
+ * across updates, so no name may go away. The launcher may take a few seconds to refresh after a switch (some launchers
  * briefly drop and re-add the home-screen icon), so switching happens when the app goes to the background.
  */
-enum class LauncherVariant(val alias: String, val id: String) {
-    CYAN("LauncherCyan", "cyan"),
-    ROSE("LauncherRose", "rose"),
-    ORB_BLUE("LauncherOrbBlue", "orb_blue"),
-    ORB_PINK("LauncherOrbPink", "orb_pink"),
-    ORB_GREEN("LauncherOrbGreen", "orb_green"),
-    ORB_PURPLE("LauncherOrbPurple", "orb_purple"),
-    ORB_ORANGE("LauncherOrbOrange", "orb_orange"),
-    ORB_TEAL("LauncherOrbTeal", "orb_teal"),
+enum class LauncherVariant(val alias: String, val id: String, val look: Accent) {
+    CYAN("LauncherCyan", "cyan", Accent.BLUE),
+    ROSE("LauncherRose", "rose", Accent.PINK),
+    ORB_BLUE("LauncherOrbBlue", "orb_blue", Accent.BLUE),
+    ORB_PINK("LauncherOrbPink", "orb_pink", Accent.PINK),
+    ORB_GREEN("LauncherOrbGreen", "orb_green", Accent.GREEN),
+    ORB_PURPLE("LauncherOrbPurple", "orb_purple", Accent.PURPLE),
+    ORB_ORANGE("LauncherOrbOrange", "orb_orange", Accent.ORANGE),
+    ORB_TEAL("LauncherOrbTeal", "orb_teal", Accent.TEAL),
 }
 
 object LauncherIcon {
     private const val PREFS = "launcher_icon"
 
-    /** The orb icon that matches [accent]. */
+    /** One entry per look, for the picker in Settings. */
+    val choices: List<LauncherVariant> = LauncherVariant.entries.distinctBy { it.look }
+
+    /** The icon that matches [accent]. */
     fun orbFor(accent: Accent): LauncherVariant = when (accent) {
         Accent.BLUE -> LauncherVariant.ORB_BLUE
         Accent.PINK -> LauncherVariant.ORB_PINK
@@ -35,29 +39,16 @@ object LauncherIcon {
 
     fun parse(id: String?): LauncherVariant? = LauncherVariant.entries.firstOrNull { it.id == id }
 
-    /** Rose for a pinkish accent (hue 290..350, clearly saturated); cyan for everything else. */
-    fun variantFor(color: String): LauncherVariant {
-        val c = color.trim()
-        if (!Regex("#[0-9a-fA-F]{6}").matches(c)) return LauncherVariant.CYAN
-        val r = c.substring(1, 3).toInt(16)
-        val g = c.substring(3, 5).toInt(16)
-        val b = c.substring(5, 7).toInt(16)
-        val max = maxOf(r, g, b)
-        val min = minOf(r, g, b)
-        if (max == 0 || (max - min).toFloat() / max < 0.25f) return LauncherVariant.CYAN
-        val d = (max - min).toFloat()
-        var hue = when (max) {
-            r -> ((g - b) / d) % 6f
-            g -> (b - r) / d + 2f
-            else -> (r - g) / d + 4f
-        } * 60f
-        if (hue < 0f) hue += 360f
-        return if (hue in 290f..350f) LauncherVariant.ROSE else LauncherVariant.CYAN
+    /** The icon for an instance colour (`#rrggbb`): the nearest accent, blue when it is missing or grey. */
+    fun variantFor(color: String): LauncherVariant = when (val accent = AccentChoice.fromColor(color)) {
+        Accent.BLUE -> LauncherVariant.CYAN
+        Accent.PINK -> LauncherVariant.ROSE
+        else -> orbFor(accent)
     }
 
     /**
      * Which icon should be on the home screen: with "matches accent" the orb of [accent]; otherwise the manual
-     * pick, or (nothing picked) the classic cyan/rose by instance colour.
+     * pick, or (nothing picked) the one for the instance colour.
      */
     fun choose(followAccent: Boolean, manual: LauncherVariant?, accent: Accent, instanceColor: String): LauncherVariant = when {
         followAccent -> orbFor(accent)

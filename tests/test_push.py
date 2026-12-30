@@ -12,7 +12,6 @@ from test_reminders import CFG, dt
 import personal_claude_assistant.board.service as board_service
 from personal_claude_assistant.config import DiscordBoardConfig
 from personal_claude_assistant.dashboard.app import create_app
-from personal_claude_assistant.icon import draw_icon
 from personal_claude_assistant.notify import Notifier, PushStore
 from personal_claude_assistant.notify.vapid import load_or_create
 from personal_claude_assistant.reminders.service import ReminderService, ReminderStore
@@ -66,7 +65,7 @@ def test_manifest_public(anon):
 
 
 def test_icons_public(anon):
-    for name in ("icon-192", "icon-512", "icon-512-maskable", "apple-touch-icon"):
+    for name in ("icon-192", "icon-512", "icon-512-maskable", "apple-touch-icon", "badge-96"):
         r = anon.get(f"/static/icons/{name}.png")
         assert r.status_code == 200 and r.headers["content-type"] == "image/png"
 
@@ -96,12 +95,6 @@ def test_index_links_manifest(anon):
     anon.get("/login", params={"token": TOKEN})
     html = anon.get("/").text
     assert 'rel="manifest"' in html and "theme-color" in html and "apple-touch-icon" in html
-
-
-def test_maskable_icon_has_no_transparent_corners():
-    img = draw_icon(128, maskable=True)
-    assert img.getpixel((0, 0))[3] == 255
-    assert draw_icon(128).getpixel((0, 0))[3] == 0
 
 
 # ---- routes -----------------------------------------------------------------------------------

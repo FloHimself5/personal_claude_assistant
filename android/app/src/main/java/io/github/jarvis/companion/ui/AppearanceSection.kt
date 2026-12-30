@@ -83,17 +83,6 @@ fun AppearanceSection() {
     AppIconPicker()
 }
 
-private fun iconName(v: LauncherVariant) = when (v) {
-    LauncherVariant.CYAN -> R.string.icon_cyan
-    LauncherVariant.ROSE -> R.string.icon_rose
-    LauncherVariant.ORB_BLUE -> R.string.icon_orb_blue
-    LauncherVariant.ORB_PINK -> R.string.icon_orb_pink
-    LauncherVariant.ORB_GREEN -> R.string.icon_orb_green
-    LauncherVariant.ORB_PURPLE -> R.string.icon_orb_purple
-    LauncherVariant.ORB_ORANGE -> R.string.icon_orb_orange
-    LauncherVariant.ORB_TEAL -> R.string.icon_orb_teal
-}
-
 /** Launcher icon: follow the accent (applied when the app goes to the background) or pick one by hand. */
 @Composable
 private fun AppIconPicker() {
@@ -107,8 +96,8 @@ private fun AppIconPicker() {
                 Text(stringResource(R.string.icon_follow_accent), Modifier.padding(vertical = 8.dp).weight(1f), color = Jarvis.Text, style = MaterialTheme.typography.bodyLarge)
                 Switch(checked = follow, onCheckedChange = { follow = it; LauncherIcon.setFollowAccent(ctx, it) })
             }
-            if (!follow) LauncherVariant.entries.forEach { v ->
-                ChoiceRow(manual == v, stringResource(iconName(v))) { manual = v; LauncherIcon.setManual(ctx, v) }
+            if (!follow) LauncherIcon.choices.forEach { v ->
+                ChoiceRow(manual.look == v.look, stringResource(accentName(v.look)), Color(Palettes.resolve(v.look, Appearance.dark).accent)) { manual = v; LauncherIcon.setManual(ctx, v) }
             }
         }
     }

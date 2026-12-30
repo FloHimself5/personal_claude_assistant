@@ -67,7 +67,7 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(data.title || "Jarvis", {
       body: data.body || "",
       icon: "/static/icons/icon-192.png",
-      badge: "/static/icons/icon-192.png",
+      badge: "/static/icons/badge-96.png",
       tag: data.tag || undefined,
       data: { url: data.url || "/" },
     })

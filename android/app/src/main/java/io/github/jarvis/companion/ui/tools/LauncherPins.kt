@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.ShortcutInfoCompat
@@ -29,11 +30,14 @@ object LauncherPins {
     /** The app's own orb as an adaptive icon (the launcher masks it); the chat bubble when it cannot be drawn. */
     private fun orbIcon(ctx: Context): IconCompat = runCatching {
         check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-        val d = ContextCompat.getDrawable(ctx, R.mipmap.ic_launcher)!!
-        val size = 216 // 108dp adaptive canvas at 2x; the launcher crops the safe zone
+        val d = ContextCompat.getDrawable(ctx, R.mipmap.ic_launcher) as AdaptiveIconDrawable
+        val size = 216 // the whole 108dp canvas at 2x; drawing the icon itself would crop it, and the launcher crops again
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        d.setBounds(0, 0, size, size)
-        d.draw(Canvas(bmp))
+        val canvas = Canvas(bmp)
+        listOf(d.background, d.foreground).forEach {
+            it.setBounds(0, 0, size, size)
+            it.draw(canvas)
+        }
         IconCompat.createWithAdaptiveBitmap(bmp)
     }.getOrElse { IconCompat.createWithResource(ctx, R.drawable.ic_shortcut_chat) }
 

@@ -14,12 +14,21 @@ class LauncherIconTest {
         assertEquals(LauncherVariant.ROSE, LauncherIcon.variantFor("#ff4fa3"))
     }
 
-    @Test fun cyan_for_everything_else() {
+    @Test fun blue_without_a_usable_colour() {
         assertEquals(LauncherVariant.CYAN, LauncherIcon.variantFor("#4cc9f0"))
-        assertEquals(LauncherVariant.CYAN, LauncherIcon.variantFor("#4caf50"))
         assertEquals(LauncherVariant.CYAN, LauncherIcon.variantFor(""))
         assertEquals(LauncherVariant.CYAN, LauncherIcon.variantFor("pink"))
         assertEquals(LauncherVariant.CYAN, LauncherIcon.variantFor("#888888"))
+    }
+
+    @Test fun other_instance_colours_get_their_accent() {
+        assertEquals(LauncherVariant.ORB_GREEN, LauncherIcon.variantFor("#4caf50"))
+        assertEquals(LauncherVariant.ORB_ORANGE, LauncherIcon.variantFor("#f59e42"))
+        assertEquals(Accent.entries.toSet(), Accent.entries.map { LauncherIcon.orbFor(it).look }.toSet())
+    }
+
+    @Test fun picker_shows_each_look_once() {
+        assertEquals(Accent.entries, LauncherIcon.choices.map { it.look })
     }
 
     @Test fun every_accent_has_its_own_orb() {
