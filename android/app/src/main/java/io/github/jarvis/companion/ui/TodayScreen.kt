@@ -56,7 +56,6 @@ import io.github.jarvis.companion.data.LearnLogic
 import io.github.jarvis.companion.data.LiveJob
 import io.github.jarvis.companion.data.MoneySummary
 import io.github.jarvis.companion.data.OfflineCache
-import io.github.jarvis.companion.data.PresenceInfo
 import io.github.jarvis.companion.data.TodayActionKind
 import io.github.jarvis.companion.data.TodayData
 import io.github.jarvis.companion.data.InterestsLogic
@@ -88,8 +87,6 @@ data class TodayUi(
     val nextUp: NextUp? = null,
     /** The shared-expenses balance for the Money card (null when off or not loaded). */
     val money: MoneySummary? = null,
-    /** The partner's coarse presence for the Us card (null when the us feature is off). */
-    val presence: PresenceInfo? = null,
     /** Set while [data] is the saved copy (offline): when it was saved (epoch ms). */
     val savedAt: Long? = null,
 )
@@ -100,7 +97,6 @@ class TodayController(
     private val api: () -> Api?,
     private val cache: OfflineCache? = null,
     private val moneyOn: () -> Boolean = { false },
-    private val usOn: () -> Boolean = { false },
 ) {
     private val _state = MutableStateFlow(TodayUi())
     val state: StateFlow<TodayUi> = _state
@@ -116,8 +112,7 @@ class TodayController(
                 // nothing on today: look up the next appointment for the empty state
                 val next = if (d.items.isEmpty()) runCatching { parseWidgets(a.widgets()).nextUp }.getOrNull() else null
                 val money = if (moneyOn()) runCatching { a.moneySummary() }.getOrNull() else null
-                val presence = if (usOn()) runCatching { a.usPresence() }.getOrNull() else null
-                _state.update { TodayUi(data = d, nextUp = next, money = money ?: it.money, presence = presence ?: it.presence) }
+                _state.update { TodayUi(data = d, nextUp = next, money = money ?: it.money) }
             } catch (e: Exception) {
                 val msg = if (e is ApiException && e.code == 404) "This server has no Today timeline yet (update Jarvis)." else e.message ?: "$e"
                 showSaved(msg)
@@ -209,7 +204,7 @@ fun TodayScreen(
     val didCount = didFeed?.let { AutonomyLogic.recentCount(it.items, didNow) } ?: 0
     val didPending = didFeed?.let { AutonomyLogic.pending(it.items, didNow) } ?: 0
     LaunchedEffect(did != null) { did?.refresh() }
-    val cards = remember(data, live, jobs, learnToday, ui.money, healthSummary, ui.presence, now, store.hidden, didCount, didPending) {
+    val cards = remember(data, live, jobs, learnToday, ui.money, healthSummary, now, store.hidden, didCount, didPending) {
         if (data == null) emptyList()
         else DayCards.cards(
             DayInput(
@@ -228,7 +223,6 @@ fun TodayScreen(
                 learnStreakAtRisk = learnToday?.takeIf { LearnLogic.streakAtRisk(it) }?.streak?.current,
                 money = ui.money,
                 health = healthSummary,
-                presence = ui.presence,
                 didCount = didCount,
                 didPending = didPending,
             ),

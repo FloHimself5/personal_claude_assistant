@@ -26,15 +26,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.jarvis.companion.R
-import io.github.jarvis.companion.data.PresenceInfo
 import io.github.jarvis.companion.data.UsParse
 import io.github.jarvis.companion.ui.kit.AlertDialog
 import io.github.jarvis.companion.ui.kit.Button
-import io.github.jarvis.companion.ui.kit.Switch
 import io.github.jarvis.companion.ui.kit.TextField
 import io.github.jarvis.companion.ui.kit.TonalButton
 
@@ -65,7 +62,6 @@ fun UsScreen(us: UsController, household: Boolean = false) {
                 Text(if (m == "match") stringResource(R.string.us_match) else m, style = MaterialTheme.typography.titleSmall)
             }
         }
-        ui.presence?.let { pres -> item(key = "presence") { PresenceCard(pres, us) } }
         if (household) item(key = "who-sees") { TextButton({ whoSees = true }) { Text(stringResource(R.string.wsw_title)) } }
         item {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -140,31 +136,4 @@ private fun kindLabel(kind: String): String = when (kind) {
     "activity" -> stringResource(R.string.us_kind_activity)
     "try" -> stringResource(R.string.us_kind_try)
     else -> kind
-}
-
-/** The partner's coarse state and my own switch: only this person turns it on; off removes what was shared. */
-@Composable
-private fun PresenceCard(p: PresenceInfo, us: UsController) {
-    val ctx = LocalContext.current
-    val strings = remember(ctx) { ctx.appStrings() }
-    val partner = p.partnerName ?: stringResource(R.string.us_pres_partner)
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.us_presence), style = MaterialTheme.typography.titleSmall)
-            UsParse.partnerLine(p, strings)?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.us_pres_share))
-                    Text(UsParse.mineLine(p, strings), style = MaterialTheme.typography.bodySmall)
-                }
-                if (p.canSwitch) Switch(p.share, us::sharePresence)
-            }
-            if (p.share) {
-                if (p.paused) TextButton(us::resumePresence) { Text(stringResource(R.string.us_pres_resume)) }
-                else TextButton({ us.pausePresence(2.0) }) { Text(stringResource(R.string.us_pres_pause_2h)) }
-            }
-            if (p.share && !p.location) Text(stringResource(R.string.us_pres_no_location), style = MaterialTheme.typography.bodySmall)
-            if (p.share || p.canSwitch) Text(stringResource(if (p.share) R.string.us_pres_share_hint else R.string.us_pres_off_hint, partner), style = MaterialTheme.typography.bodySmall)
-        }
-    }
 }

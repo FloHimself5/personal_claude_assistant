@@ -287,7 +287,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val today = TodayController(
         safeScope, { api }, offlineCache,
         moneyOn = { _state.value.status?.features?.get("expenses") == true },
-        usOn = { _state.value.status?.features?.get("us") == true },
     )
 
     /** The brief on the Today tab (`/briefing/today`, section prefs, "for tomorrow"). */
@@ -1148,7 +1147,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             synced()
             offline.flush()
             kitchen.live.onConnected()
-            us.onPresenceChanged()
             io.github.jarvis.companion.connections.CommandRunner.catchUp(getApplication())
             refreshJobs()
         }
@@ -1171,10 +1169,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 "message.deleted" -> _state.update { s -> s.copy(messages = s.messages.filterNot { it.id == json.optString("id") }) }
                 "typing" -> _state.update { it.copy(typing = json.optBoolean("active")) }
                 "job.updated", "job.finished" -> onJobEvent(json)
-                "data.changed" -> {
-                    kitchen.live.onChanged(json)
-                    if (LiveReload.areas(json).contains("presence")) us.onPresenceChanged()
-                }
+                "data.changed" -> kitchen.live.onChanged(json)
                 "reset" -> viewModelScope.launch {
                     eventSource.cancel()
                     source = null

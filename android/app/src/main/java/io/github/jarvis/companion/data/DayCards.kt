@@ -60,8 +60,6 @@ data class DayInput(
     val money: MoneySummary? = null,
     /** Sleep + steps for the Health card (null when health is off or not loaded). */
     val health: HealthSummary? = null,
-    /** Coarse presence of the partner (Us card line); null when the us feature is off. */
-    val presence: PresenceInfo? = null,
     /** Autonomous actions of the last 24 h and asks waiting (the "Jarvis did" card shows when the first is above 0). */
     val didCount: Int = 0,
     val didPending: Int = 0,
@@ -186,16 +184,7 @@ object DayCards {
             i.learnStreakAtRisk != null -> put(DayCard(CardKind.LEARN, "${i.learnStreakAtRisk}", s.get(R.string.md_learn_streak), alert = true))
         }
 
-        val presence = UsParse.partnerLine(i.presence, s)
-        val us = dated(CardKind.US, "us", i, today, s)
-        val partner = i.presence?.partner
-        when {
-            us != null -> put(us.copy(sub = presence))
-            partner != null && presence != null -> {
-                val value = if (partner.state == "on_the_way" && partner.etaMin != null) s.get(R.string.us_pres_eta_short, partner.etaMin) else UsParse.presenceLabel(partner, s)
-                put(DayCard(CardKind.US, value, presence))
-            }
-        }
+        put(dated(CardKind.US, "us", i, today, s))
         put(dated(CardKind.BIRTHDAYS, "birthday", i, today, s))
         put(dated(CardKind.PAPERWORK, "paperwork", i, today, s))
 
