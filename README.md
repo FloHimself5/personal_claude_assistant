@@ -68,10 +68,10 @@ The screen can hang on the server itself or on another machine. How to set one u
 
 ### Runs on a small home server
 
-A computer that stays on is enough: the author's household uses a Steam Deck in a corner
-([docs/steamdeck.md](docs/steamdeck.md)). A Raspberry Pi 4 or 5 with a 64-bit system should work, all parts exist for
-it, but nobody has reported a run yet. One command updates the server and goes back by itself if the new version does
-not start; every night there is a backup, and after a power cut Jarvis says so and catches up.
+A computer that stays on is enough. The author's household runs it for two people on a Raspberry Pi 5 with 8 GB, and an
+old Steam Deck is only the wall screen; before that the Deck was the server ([docs/steamdeck.md](docs/steamdeck.md)). One
+command updates the server and goes back by itself if the new version does not start; every night there is a backup,
+and after a power cut Jarvis says so and catches up.
 
 ### Shows what it is doing
 
@@ -86,8 +86,8 @@ The full list is in [docs/features.md](docs/features.md). Most connections and d
 
 **You need**
 
-- a computer that is always on: a Mac with Apple Silicon or a Linux machine. The author's household runs it on a Steam
-  Deck. The program with its packages takes about 2 GB, local speech recognition up to 2 GB more;
+- a computer that is always on: a Mac with Apple Silicon or a Linux machine. The author's household runs it on a
+  Raspberry Pi 5. The program with its packages takes about 2 GB, local speech recognition up to 2 GB more;
 - access to Claude, which costs money (next paragraph);
 - an Android phone (10 or newer) for the app. There is no iPhone app and nothing in the Play Store. Discord works
   without the app;
