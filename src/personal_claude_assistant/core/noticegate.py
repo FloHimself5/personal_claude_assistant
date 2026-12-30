@@ -1,10 +1,10 @@
 """Quiet hours and digests for proactive messages (notifications v2).
 
-During quiet hours everything except safety and running approvals (needs_you) is held. Outside quiet hours,
-low-tier reports and nudges without buttons are collected into the next digest (one message listing the
-items; an empty digest sends nothing). Held night items are handed to the briefing through
-`morning_info()` (its "while you slept" block) and are otherwise released after quiet hours end.
-Items live in a small SQLite file."""
+During quiet hours everything except safety, running approvals (needs_you) and reminders the user set for a
+certain time (`Notice.rings`) is held. Outside quiet hours, low-tier reports and nudges without buttons are
+collected into the next digest (one message listing the items; an empty digest sends nothing). Held night
+items are handed to the briefing through `morning_info()` (its "while you slept" block) and are otherwise
+released after quiet hours end. Items live in a small SQLite file."""
 
 from __future__ import annotations
 
@@ -158,7 +158,7 @@ class NoticeGate:
         if notice is None or not notice.kind or notice.kind == PROGRESS:
             return ""
         if self.quiet_now():
-            return "" if notice.kind in PASS_QUIET else "quiet"
+            return "" if notice.kind in PASS_QUIET or notice.rings else "quiet"
         if self.driving_now():
             passes = notice.kind in PASS_DRIVING or notice.tier not in (WHENEVER, FOR_YOU)
             return "" if passes else "driving"

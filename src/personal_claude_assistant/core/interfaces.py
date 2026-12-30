@@ -181,6 +181,8 @@ class Notice:
     (`app_api/inbox_rules.py`). The chat shows the buttons either way."""
     auto_open: float | None = None
     """Files in this message open on the phone by themselves up to this size in MB (app only)."""
+    rings: bool = False
+    """A reminder the user set for a certain time: quiet hours do not hold it (server side only)."""
 
 
 @dataclass

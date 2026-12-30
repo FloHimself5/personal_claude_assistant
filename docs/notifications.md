@@ -26,8 +26,9 @@ content only for time-critical and safety items. A tap opens a deep link: `today
 
 ## Quiet hours
 
-`notifications.quiet: "22:00-07:00"` (the window may wrap midnight; empty = off). During it only `safety` and
-`needs_you` get through. Everything else is held; the briefing's "while you slept" block takes the held items, the
+`notifications.quiet: "22:00-07:00"` (the window may wrap midnight; empty = off). During it only `safety`,
+`needs_you` and reminders the user set for a certain time (`Notice.rings`: to-dos with a time or a "remind me at",
+not the morning list and not times an automation set) get through. Everything else is held; the briefing's "while you slept" block takes the held items, the
 rest is released as one digest 30 minutes after quiet hours end. Held items are kept for at most 36 hours. The app
 can edit the window and the digest times (Settings > Notifications); that choice is stored in
 `app_settings.json` and beats the config, live (`GET/POST /api/v1/app/notifications`, `docs/app-api.md`).

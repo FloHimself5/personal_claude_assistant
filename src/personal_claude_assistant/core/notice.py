@@ -40,9 +40,9 @@ OPEN_TARGETS = ("today", "learn", "money", "chat", "route")
 """Deep-link targets besides ``task:<id>``."""
 
 PASS_QUIET = (SAFETY, NEEDS_YOU)
+"""Kinds that are never held during quiet hours (nor is a notice that `rings`)."""
 PASS_DRIVING = (SAFETY, TIME_CRITICAL, NEEDS_YOU, CONVERSATION)
 """Kinds that still reach the phone while the user is driving (the rest of whenever/for_you waits)."""
-"""Kinds that are never held during quiet hours."""
 
 DIGESTIBLE = (NUDGE, REPORT)
 """Kinds that, in the whenever tier, are collected into the next digest."""
@@ -110,12 +110,14 @@ def tagged(
     kind: str,
     tier: str | None = None,
     open: str = "",  # noqa: A002
+    **extra: Any,
 ) -> Alert | None:
-    """Wrap the shared `alert` sender so one producer's posts carry its kind / tier / deep link.
+    """Wrap the shared `alert` sender so one producer's posts carry its kind / tier / deep link (`extra`:
+    more `Notice` fields).
     Senders that know no `notice` keyword are called as before."""
     if alert is None:
         return None
-    notice = make_notice(kind, tier, open)
+    notice = make_notice(kind, tier, open, **extra)
 
     async def send(text: str, actions: Any = None, **kw: Any) -> None:
         try:

@@ -147,3 +147,58 @@ async def test_send_failure_not_recorded(env):
 def test_morning_time_validated():
     with pytest.raises(ValueError):
         RemindersConfig(morning_time="25:00")
+
+
+async def test_timed_reminders_ring_in_quiet_hours_and_the_rest_is_held(tmp_path, monkeypatch):
+    """Through the real wiring: alert sender, notice tag, gate."""
+    from types import SimpleNamespace
+
+    from fakes import DtClock, FakeChannel
+
+    from personal_claude_assistant.config import Settings
+    from personal_claude_assistant.core.interfaces import AppContext
+    from personal_claude_assistant.core.notice import tagged
+    from personal_claude_assistant.core.noticegate import NoticeGate
+    from personal_claude_assistant.core.notify import Notify
+    from personal_claude_assistant.wiring import run
+    from personal_claude_assistant.wiring.ops import _alert_sender
+
+    ch = FakeChannel()
+    notify = Notify({"discord": ch}, "discord", lambda: {"discord": "1"})
+    clock = DtClock(dt("2026-03-10 23:00").astimezone())
+    notify.gate = NoticeGate(tmp_path / "n.db", "22:00-09:00", [], None, "en", clock)
+    settings = Settings(base_dir=tmp_path, data_dir=tmp_path)
+    alert = _alert_sender(settings, AppContext(settings=settings, channels=notify.channels), notify)
+    todos = TodoStore(tmp_path / "state.db")
+    made = []
+
+    class Wired(Exception):
+        """Only the reminders part of the wiring is needed."""
+
+    def bg(app, coro, name):
+        made.append(coro.cr_frame.f_locals["self"])
+        coro.close()
+        raise Wired
+
+    monkeypatch.setattr(run, "_bg", bg)
+    with pytest.raises(Wired):
+        run._start_alerts(
+            SimpleNamespace(settings=settings, stop=None, alert=alert, todo_store=todos, notifier=None)
+        )
+    svc = made[0]
+
+    tea = todos.add("tea", "short", None)
+    todos.update(tea.id, remind_at="2026-03-10 23:00")
+    todos.add("train", "short", "2026-03-10 23:30")
+    todos.add("invoice", "short", "2026-03-10 23:40", source="routine")  # an automation set this time
+    await svc.tick(dt("2026-03-10 23:00"))
+    assert sorted(m.text for m in ch.sent) == ["⏰ In 30 min: train (#2, due 23:30)", "⏰ tea (#1)"]
+    assert {(m.notice.kind, m.notice.tier) for m in ch.sent} == {("time_critical", "act_now")}  # with sound
+    assert [line for _, line, _ in notify.gate.pending()] == ["⏰ In 40 min: invoice (#3, due 23:40)"]
+
+    todos.add("tax", "short", "2026-03-11")
+    await svc.tick(dt("2026-03-11 08:30"))  # the morning list is no reminder for a certain time
+    assert len(ch.sent) == 2 and len(notify.gate.pending()) == 2
+
+    await tagged(alert, "nudge", open="today")("Pill")  # how routines_care posts: still held
+    assert len(ch.sent) == 2 and notify.gate.pending()[-1][1] == "Pill"

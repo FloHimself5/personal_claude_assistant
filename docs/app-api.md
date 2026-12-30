@@ -323,7 +323,8 @@ instance: `Allow` / `Allow for this task` / `Deny`); Deny is always last. Click 
 like any button. Title and button texts follow `notifications.language` (`de` default, `en`).
 
 **Quiet hours and digests** (`notifications: {quiet: "22:00-07:00", digests: ["12:30", "18:30"]}`): the server
-holds items itself. During quiet hours only `safety` and `needs_you` arrive; low-tier reports and nudges
+holds items itself. During quiet hours only `safety`, `needs_you` and reminders the user set for a certain time
+(`time_critical`, no extra field) arrive; low-tier reports and nudges
 arrive as one digest message (`kind: "report"`, `tier: "for_you"`, `title: "Zusammenfassung"`, a bullet list
 in `body`). Held night items show in the briefing's "while you slept" block. With target `both`, Discord gets a
 silent copy; web push only goes out while no app device is paired.

@@ -14,7 +14,7 @@ from personal_claude_assistant.util.db import connect as locked_connect
 
 from ..config import RemindersConfig
 from ..core.interfaces import LIST_COLLAPSED_AFTER, Card, CardRow
-from ..todos.store import Todo, TodoStore, parse_due
+from ..todos.store import AUTOMATION_SOURCES, Todo, TodoStore, parse_due
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +29,8 @@ class Reminder:
     kind: str  # "lead" | "at" | "remind" | "due_today" | "overdue"
     text: str
     key: SentKey
+    rings: bool = False
+    """The user set it for a certain time: it is delivered during quiet hours too."""
 
 
 def _morning(cfg: RemindersConfig) -> time:
@@ -59,11 +61,12 @@ def due_reminders(
     lead = timedelta(minutes=cfg.timed_lead_minutes)
     out: list[Reminder] = []
     for t in todos:
+        own = t.source not in AUTOMATION_SOURCES  # a time that an automation took from a mail does not ring
         if t.status == "open" and t.remind_at:  # explicit "remind me at": once, even after a restart
             at = parse_due(t.remind_at)
             key = ("remind", f"{t.id}|{t.remind_at}")
             if at <= now < at + timedelta(days=1) and key not in already_sent:
-                out.append(Reminder(t.id, "remind", f"⏰ {t.text} (#{t.id})", key))
+                out.append(Reminder(t.id, "remind", f"⏰ {t.text} (#{t.id})", key, rings=True))
         if t.status != "open" or not t.due:
             continue
         due = parse_due(t.due)
@@ -73,14 +76,15 @@ def due_reminders(
                 key = ("at", f"{t.id}|{t.due}")
                 # up to KEEP_DAYS: the "sent" mark is gone after that, and the note must not come back
                 if due <= now < due + timedelta(days=KEEP_DAYS) and key not in already_sent:
-                    out.append(Reminder(t.id, "at", f"⏰ {t.text} (#{t.id}, {due:%H:%M})", key))
+                    text = f"⏰ {t.text} (#{t.id}, {due:%H:%M})"
+                    out.append(Reminder(t.id, "at", text, key, rings=own))
                 continue
             if due - lead <= now < due:
                 key = ("lead", f"{t.id}|{t.due}")
                 if key not in already_sent:
                     mins = max(1, round((due - now).total_seconds() / 60))
                     text = f"⏰ In {mins} min: {t.text} (#{t.id}, due {due:%H:%M})"
-                    out.append(Reminder(t.id, "lead", text, key))
+                    out.append(Reminder(t.id, "lead", text, key, rings=own))
                 continue
             overdue = due <= now
         else:
@@ -173,7 +177,10 @@ class ReminderService:
         cfg: RemindersConfig,
         notifier: Any | None = None,
         cards: bool = False,
+        ring: Callable[..., Awaitable[None]] | None = None,
     ) -> None:
+        self.ring = ring or send
+        """Sender for reminders that ring during quiet hours (`Reminder.rings`); default: `send`."""
         self.cards = cards
         """The sender takes ``card=`` (the app channel): the morning reminders go out as a list card."""
         self.notifier = notifier
@@ -189,7 +196,7 @@ class ReminderService:
             if card is not None and self.cards:
                 await self.send(text, card=card)  # type: ignore[call-arg]
             else:
-                await self.send(text)
+                await (self.ring if all(r.rings for r in items) else self.send)(text)
         except Exception:
             log.exception("Reminder send failed; will retry on the next tick")
             return
