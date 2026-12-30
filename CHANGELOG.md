@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.8.17 (2026-12-30) — The glass orb as the app icon
+- **New app icon**: the glass orb with the dot drawing its trail, on the phone (also as a one-colour themed icon and in notifications), in the browser tab and on the Mac. It follows your accent colour, now all six of them. All sizes come from `scripts/make_icons.py`.
+
 ## 0.8.16 (2026-12-30) — Updates with one button, and nobody's location is shared
 - **App updates with one button**: every release is offered to every phone. The start page shows what is new, with Update and Later; nothing is installed before you tap Update, and Later hides that version for good (it stays under More > App update). No cable and no wireless debugging. A phone without the app gets it through a QR code (More > App update, or `/app download`). The app checks that an update has the same name and signature as itself. For whoever runs a server: `scripts/publish_app.py <ssh-host>` puts a build there, and an app newer than its server is held back until the server is updated.
 - **Location is no longer shared**: "home / away / on the way" is gone from the app, chat, briefing and settings, and so is the shared parking spot. What was stored is deleted at the first start. Your own location still works for your own routes and leave-by times. Turning lights off when you leave now needs `unknown_is_away: true`, because Jarvis no longer knows whether somebody else is still home.
