@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -143,7 +144,8 @@ def test_release_takes_the_published_app_and_says_when_it_has_no_effect(world):
     app.mkdir(parents=True)
     (app / "jarvis-30.apk").write_bytes(b"published")
     el = {"versionCode": 30, "versionName": "0.7.0", "outputFile": "jarvis-30.apk"}
-    pub = {"min_server": "0.6.0", "notes": {"en": "New."}}
+    sha = hashlib.sha256(b"published").hexdigest()
+    pub = {"sha256": sha, "min_server": "0.6.0", "notes": {"en": "New."}}
     (app / "output-metadata.json").write_text(json.dumps({"elements": [el], "published": pub}))
     assert "0.7.0" in appupdate.release_to("sam", root) and appupdate.state("sam", root)["build"] == "0.7.0"
     store = root / "instances" / "sam" / "data" / "app_release"

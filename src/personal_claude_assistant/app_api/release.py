@@ -7,6 +7,7 @@ keeps ``ApkSource`` usable unchanged."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import shutil
@@ -14,6 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .. import __version__
 from .update import META, ApkSource, PublishedApk, parse_version, server_can_serve
 
 log = logging.getLogger("assistant")
@@ -43,15 +45,19 @@ def release_dir(data_dir: Path) -> Path:
     return data_dir / RELEASE_DIR
 
 
-def release_build(apk: Path, dest: Path, by: str = "admin") -> dict[str, Any]:
-    """Copy ``apk`` (a Gradle output with ``output-metadata.json`` beside it) into ``dest``. Raises
-    LookupError when there is no readable build."""
-    info = ApkSource(apk).info()
-    if info is None:
+def release_build(apk: Path | ApkSource | PublishedApk, dest: Path, by: str = "admin") -> dict[str, Any]:
+    """Copy ``apk`` (a source, or a Gradle output with ``output-metadata.json`` beside it) into ``dest``.
+    Raises LookupError when there is no readable build or it changed meanwhile."""
+    found = (ApkSource(apk) if isinstance(apk, Path) else apk).resolve()
+    if found is None:
         raise LookupError("no app found (publish one with scripts/publish_app.py)")
+    path, info = found
     dest.mkdir(parents=True, exist_ok=True)
     tmp = dest / (APK_NAME + ".tmp")
-    shutil.copyfile(apk, tmp)
+    shutil.copyfile(path, tmp)
+    with tmp.open("rb") as f:
+        if hashlib.file_digest(f, "sha256").hexdigest() != info["sha256"]:
+            raise LookupError("the app changed while it was copied; try again")
     tmp.replace(dest / APK_NAME)
     meta = {
         "elements": [
@@ -71,18 +77,14 @@ def release_build(apk: Path, dest: Path, by: str = "admin") -> dict[str, Any]:
 
 
 class UpdateOffer:
-    """What ``/app/update``, ``/app/apk`` and the ping offer; quacks like ``ApkSource`` (path, info)."""
+    """What ``/app/update``, ``/app/apk`` and the ping offer; quacks like ``ApkSource`` (info, resolve)."""
 
     def __init__(
-        self, build: ApkSource | PublishedApk, data_dir: Path, channel: str, server: str = ""
+        self, build: ApkSource | PublishedApk, data_dir: Path, channel: str, server: str = __version__
     ) -> None:
         self.build, self.channel, self.server = build, channel, server
         self.dir = release_dir(data_dir)
         self.released = ApkSource(self.dir / APK_NAME)
-
-    @property
-    def path(self) -> Path:
-        return self.build.path if self.channel == "every" else self.released.path
 
     @property
     def label(self) -> str:
@@ -98,15 +100,20 @@ class UpdateOffer:
             if not built or not server_can_serve(self.server, built["min_server"]):
                 return False  # keep offering the released one
             if current and is_bigger(built["version"], current["version"]):
-                release_build(self.build.path, self.dir, by="auto")
+                release_build(self.build, self.dir, by="auto")
                 log.info("app update %s released automatically (major channel)", built["version"])
                 return True
-        except OSError:
+        except (OSError, LookupError):
             log.exception("automatic app release failed")
         return False
 
     def info(self) -> dict[str, Any] | None:
         """None as well while the app needs a newer server than this one (update the server first)."""
+        found = self.resolve()
+        return found[1] if found else None
+
+    def resolve(self) -> tuple[Path, dict[str, Any]] | None:
+        """The file to serve and its ``info``, from one look: a publish in between cannot swap the file."""
         self.refresh()
-        info = (self.build if self.channel == "every" else self.released).info()
-        return info if info and server_can_serve(self.server, info["min_server"]) else None
+        found = (self.build if self.channel == "every" else self.released).resolve()
+        return found if found and server_can_serve(self.server, found[1]["min_server"]) else None

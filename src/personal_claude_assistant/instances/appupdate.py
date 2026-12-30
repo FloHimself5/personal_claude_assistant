@@ -14,7 +14,7 @@ from typing import Any
 import yaml
 
 from ..app_api.release import effective_channel, release_build, release_dir
-from ..app_api.update import DEFAULT_APK, ApkSource, PublishedApk, published_dir
+from ..app_api.update import DEFAULT_APK, PublishedApk, published_dir
 from .home import instance_dir, jarvis_root
 from .launchd import REPO
 from .registry import load
@@ -26,9 +26,9 @@ def data_dir(name: str, root: Path | None = None) -> Path:
     return instance_dir(name, root) / "data"
 
 
-def build_apk(repo: Path | None = None, root: Path | None = None) -> Path:
+def newest(repo: Path | None = None, root: Path | None = None) -> PublishedApk:
     """The app published on this machine, else the newest Gradle build of the checkout."""
-    return PublishedApk(published_dir(root), (repo or REPO) / DEFAULT_APK).path
+    return PublishedApk(published_dir(root), (repo or REPO) / DEFAULT_APK)
 
 
 def channel(name: str, root: Path | None = None) -> str:
@@ -43,7 +43,7 @@ def channel(name: str, root: Path | None = None) -> str:
 def state(name: str, root: Path | None = None, repo: Path | None = None) -> dict[str, Any]:
     """``{offered, released_by, build}``: the released copy this instance's phone is offered ("" on the
     channel ``every``, which offers the newest app) and the newest app on this machine."""
-    built = ApkSource(build_apk(repo, root)).info()
+    built = newest(repo, root).info()
     offered, by = "", ""
     if channel(name, root) != "every":
         try:
@@ -66,7 +66,7 @@ def release_to(
     if name not in {i.name for i in load(root)}:
         raise LookupError(f"unknown instance {name!r}")
     try:
-        note = release_build(build_apk(repo, root), release_dir(data_dir(name, root)), by=actor)
+        note = release_build(newest(repo, root), release_dir(data_dir(name, root)), by=actor)
     except LookupError as e:
         _audit(audit, root, actor, name, f"failed: {e}", {})
         raise

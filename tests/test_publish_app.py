@@ -141,6 +141,7 @@ def test_no_host_no_connection_no_folder(rig, capsys):
 
 
 def put(folder: Path, version: str, code: int, data: bytes = b"apk", **pub) -> None:
+    pub = {"sha256": hashlib.sha256(data).hexdigest(), **pub}
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"jarvis-{code}.apk").write_bytes(data)
     el = {"versionCode": code, "versionName": version, "outputFile": f"jarvis-{code}.apk"}
@@ -183,6 +184,71 @@ def test_published_wins_over_the_build_and_bad_metadata_offers_nothing(tmp_path)
     for broken in ("{", "[]", '{"elements": []}', '{"elements": [{}], "published": 3}'):
         (tmp_path / "app" / META).write_text(broken)
         assert src.info() is None
+
+
+def test_published_folder_takes_no_links_and_needs_the_hash(tmp_path):
+    app, src = tmp_path / "app", PublishedApk(tmp_path / "app")
+    put(app, "0.9.0", 90)
+    assert src.info()["version"] == "0.9.0"
+    outside = tmp_path / "outside.apk"
+    (app / "jarvis-90.apk").rename(outside)
+    (app / "jarvis-90.apk").symlink_to(outside)  # right name, right hash, but a link
+    assert src.info() is None and src.resolve() is None
+    (app / "jarvis-90.apk").unlink()
+    outside.rename(app / "jarvis-90.apk")
+    assert src.info() is not None
+    (app / META).rename(tmp_path / META)
+    (app / META).symlink_to(tmp_path / META)
+    assert src.info() is None
+    (app / META).unlink()
+    (app / META).symlink_to(tmp_path / "gone.json")  # a dangling link is no "nothing published" either
+    put(tmp_path / "build", "0.8.0", 80)
+    assert PublishedApk(app, tmp_path / "build" / "jarvis-80.apk").info() is None
+    (app / META).unlink()
+    el = {"versionCode": 90, "versionName": "0.9.0", "outputFile": "jarvis-90.apk"}
+    for pub in ({}, {"sha256": ""}, {"sha256": None}):
+        (app / META).write_text(json.dumps({"elements": [el], "published": pub}))
+        assert src.info() is None, pub
+
+
+def test_a_swapped_file_with_the_old_time_is_hashed_again(tmp_path):
+    put(tmp_path, "0.9.0", 90, data=b"good")
+    src, apk = PublishedApk(tmp_path), tmp_path / "jarvis-90.apk"
+    assert src.info() is not None
+    st = apk.stat()
+    apk.write_bytes(b"evil")
+    os.utime(apk, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert src.info() is None
+
+
+@pytest.mark.parametrize("bad", ["", "new", "0.9.x", "9", None, 0])
+def test_an_unreadable_version_blocks_the_offer(tmp_path, bad):
+    src = PublishedApk(tmp_path)
+    put(tmp_path, "0.9.0", 90, min_server=bad)
+    assert UpdateOffer(src, tmp_path / "d", "every", "9.0.0").info() is None
+    put(tmp_path, str(bad), 90, min_server="0.1.0")
+    assert UpdateOffer(src, tmp_path / "d", "every", "9.0.0").info() is None
+    put(tmp_path, "0.9.0", 90)
+    assert UpdateOffer(src, tmp_path / "d", "every", str(bad)).info() is None
+
+
+async def test_a_publish_in_between_never_serves_an_app_that_is_too_new(tmp_path):
+    """The file served is the one that was checked, also when a newer app lands right after the check."""
+    from personal_claude_assistant.app_api.download import apk_response
+
+    put(tmp_path, "0.9.0", 90, data=b"old")
+    src = PublishedApk(tmp_path)
+    real = ApkSource.info
+
+    def info_then_publish(self):
+        got = real(self)
+        put(tmp_path, "0.9.9", 99, data=b"too new")
+        return got
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(ApkSource, "info", info_then_publish)
+        r = await apk_response(UpdateOffer(src, tmp_path / "d", "every", "0.9.0"))
+    assert Path(r.path).read_bytes() == b"old"
 
 
 def test_the_watcher_announces_the_first_app_and_waits_for_the_server(tmp_path):

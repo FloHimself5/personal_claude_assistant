@@ -121,11 +121,12 @@ Self-update of the companion app. `GET /app/update` returns the app this server 
 `{"available": false}` (disabled, no APK, or the app needs a newer server). `notes` (a short "what's new") is there
 only when it was published with the app. `GET /app/apk` streams that file (404 when unavailable). Both need the
 normal device token. The app compares `versionCode` with its own, shows an offer and, only after a tap on Update,
-downloads, verifies the hash and hands the file to the system installer.
+downloads, verifies the hash, the package name and the signing certificate (the installed app's) and hands the file to the system installer.
 
 **Source.** One folder per machine, for all its instances: `<JARVIS_ROOT>/shared/app/`, filled by
 `scripts/publish_app.py` ([updating.md](updating.md)). It holds the APK and `output-metadata.json`, which names the
-APK file, version, sha256, certificate, notes and `min_server`. A file whose hash differs is not offered. While
+APK file, version, sha256, certificate, notes and `min_server`. A file whose hash differs or is missing there, a link instead of a file and
+an unreadable version are not offered. While
 nothing is published there, the checkout's own Gradle build is offered. `app.app_update.apk_path` names another APK
 (relative to the base dir, `output-metadata.json` beside it) and wins over both; `enabled: false` turns it all off.
 
@@ -146,9 +147,9 @@ returns `{"code", "path", "expires"}`; the app shows `<server><path>#<code>` as 
 page `/app/get` (no data in it), which posts `{"code"}` to `/app/get/link` and gets
 `{"url", "version", "size"}`: a signed link, relative to the page, valid for 15 minutes.
 
-The code is one-time, valid for 10 minutes, stored as a hash and limited to 10 tries per minute, like a pairing
-code. It is kept apart from the pairing codes: it only downloads the app and never becomes a device token. Errors:
-401 wrong, used or expired code; 404 no app to offer (the code stays valid); 429 too many tries; 403 bad link.
+The code is one-time, valid for 10 minutes, stored as a hash; 10 wrong codes per minute block that client (its
+address, also behind the local proxy), not the others. It is kept apart from the pairing codes: it only downloads the app and never becomes a device token. Errors:
+401 wrong, used or expired code; 404 no app to offer (the code stays valid); 429 too many wrong codes; 403 bad link.
 
 ### Offline queue and `client_id`
 

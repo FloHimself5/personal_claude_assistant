@@ -8,6 +8,7 @@ that a broken download can be repeated)."""
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import secrets
@@ -20,7 +21,6 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
-from ..location.api import SlidingLimit
 from .devices import CODE_TTL, Device, DeviceStore
 
 log = logging.getLogger(__name__)
@@ -28,7 +28,8 @@ log = logging.getLogger(__name__)
 PAGE_PATH = "/api/v1/app/get"
 APK_TYPE = "application/vnd.android.package-archive"
 LINK_TTL = 900.0
-CODES_PER_MINUTE = 10
+WRONG_CODES_PER_MINUTE = 10
+"""Per client; right codes do not count."""
 NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
 TEXTS = {
@@ -121,14 +122,41 @@ def download_text(public_url: str, code: str, expires: float) -> str:
 
 async def apk_response(offer: Any) -> Response:
     """The offered APK as a file; 404 when there is none."""
-
-    def look() -> tuple[Any, Any]:
-        return (offer.info(), offer.path) if offer is not None else (None, None)
-
-    info, path = await asyncio.to_thread(look)
-    if not info:
+    found = await asyncio.to_thread(offer.resolve) if offer is not None else None
+    if found is None:
         raise HTTPException(404, "no update available")
+    path, info = found
     return FileResponse(path, media_type=APK_TYPE, filename=f"jarvis-{info['version']}.apk", headers=NO_STORE)
+
+
+def client_key(host: str | None) -> str:
+    """Who is guessing. uvicorn has already put the client's address in place of the local proxy's (it
+    believes ``X-Forwarded-For`` from loopback only). A public IPv6 network counts as one client: a single
+    machine can use all its addresses. Private ones (a VPN) are different people's devices."""
+    try:
+        ip = ipaddress.ip_address((host or "").partition("%")[0])
+    except ValueError:
+        return host or ""
+    if ip.version == 6 and ip.is_global:
+        return str(ipaddress.ip_network((ip, 64), strict=False))
+    return str(ip)
+
+
+class WrongCodes:
+    """Failed tries per client in the last minute."""
+
+    def __init__(self, clock: Callable[[], float]) -> None:
+        self.clock = clock
+        self._tries: dict[str, list[float]] = {}
+
+    def blocked(self, key: str) -> bool:
+        now = self.clock()
+        self._tries = {k: v for k, v in self._tries.items() if now - v[-1] < 60}
+        recent = [t for t in self._tries.get(key, []) if now - t < 60]
+        return len(recent) >= WRONG_CODES_PER_MINUTE
+
+    def add(self, key: str) -> None:
+        self._tries[key] = [*self._tries.get(key, []), self.clock()][-WRONG_CODES_PER_MINUTE:]
 
 
 def page(accept_language: str) -> HTMLResponse:
@@ -172,7 +200,7 @@ def add_download_routes(
     """``/app/get`` (page), ``/app/get/link`` (code -> signed link), ``/app/get/apk`` (the signed link) and
     ``/app/download-code`` (a paired phone asks for a code to show as a QR code)."""
     Authed = Annotated[Device, Depends(device_auth)]
-    limit = SlidingLimit(CODES_PER_MINUTE, clock)
+    wrong = WrongCodes(clock)
 
     def sign(exp: int) -> str:
         return hmac.new(secret, f"app-apk:{exp}".encode(), hashlib.sha256).hexdigest()
@@ -191,13 +219,16 @@ def add_download_routes(
     async def get_link(request: Request) -> JSONResponse:
         from .api import SMALL_BODY, read_json
 
-        if not limit.allow():
-            raise HTTPException(429, "rate limited", headers={"Retry-After": "60"})
         code = (await read_json(request, SMALL_BODY)).get("code")
         if not isinstance(code, str) or not code.strip():
             raise HTTPException(400, "code required")
         info = await available()  # before the code is used up
+        who = client_key(request.client.host if request.client else None)
+        # nothing is awaited from here on, so tries sent at once cannot slip past the count
+        if wrong.blocked(who):
+            raise HTTPException(429, "rate limited", headers={"Retry-After": "60"})
         if not devices.redeem_download(code):
+            wrong.add(who)
             log.warning("app: rejected download code (bad, used or expired)")
             raise HTTPException(401, "invalid or expired code")
         exp = int(wall() + LINK_TTL)

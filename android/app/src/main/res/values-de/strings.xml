@@ -151,6 +151,7 @@
     <string name="upd_install">Aktualisieren</string>
     <string name="upd_open_settings">Einstellungen öffnen</string>
     <string name="upd_checksum">Der Download war nicht vollständig oder der Server hat eine neuere Version. Bitte noch einmal versuchen.</string>
+    <string name="upd_not_ours">Nicht installiert: Die Datei vom Server ist nicht diese App oder wurde von jemand anderem signiert. Bitte sag der Person Bescheid, die den Server betreibt.</string>
     <string name="upd_other_title">Die App auf ein anderes Handy holen</string>
     <string name="upd_other_sub">Scanne den QR-Code mit der Kamera des anderen Handys. Er gilt einmal, 10 Minuten lang. Ein neues Handy danach koppeln.</string>
     <string name="upd_other_show">QR-Code zeigen</string>

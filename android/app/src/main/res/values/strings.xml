@@ -238,6 +238,7 @@
     <string name="upd_install">Update</string>
     <string name="upd_open_settings">Open settings</string>
     <string name="upd_checksum">The download was not complete or the server has a newer version. Please try again.</string>
+    <string name="upd_not_ours">Not installed: the file from the server is not this app or was signed by someone else. Please tell whoever runs the server.</string>
     <string name="upd_other_title">Get the app on another phone</string>
     <string name="upd_other_sub">Scan the QR code with that phone\'s camera. It works once, for 10 minutes. Pair a new phone afterwards.</string>
     <string name="upd_other_show">Show QR code</string>

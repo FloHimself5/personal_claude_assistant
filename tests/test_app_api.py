@@ -806,10 +806,39 @@ async def test_download_page_code_and_link(parts, clock, tmp_path):
         late, _ = devices.new_download_code()
         clock.t += 601
         assert (await c.post("/api/v1/app/get/link", json={"code": late})).status_code == 401
-        codes = [
-            (await c.post("/api/v1/app/get/link", json={"code": "NOPE2345"})).status_code for _ in range(11)
-        ]
-        assert codes[-1] == 429
+
+
+async def test_wrong_download_codes_lock_out_only_who_sent_them(parts, clock, tmp_path):
+    """Through uvicorn's proxy handling, as the server runs it: behind the local proxy every request comes
+    from loopback, and X-Forwarded-For (believed from there only) tells the clients apart."""
+    from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+    ch, devices = parts
+    async with make_client(ch, devices, clock, tmp_path, apk_path=make_apk(tmp_path)) as c:
+        app = ProxyHeadersMiddleware(c._transport.app, trusted_hosts="127.0.0.1")
+
+        async def send(code, forwarded, peer="127.0.0.1"):
+            tr = httpx.ASGITransport(app=app, client=(peer, 1))
+            async with httpx.AsyncClient(transport=tr, base_url="http://t") as x:
+                h = {"X-Forwarded-For": forwarded}
+                return (await x.post("/api/v1/app/get/link", json={"code": code}, headers=h)).status_code
+
+        def fresh():
+            return devices.new_download_code()[0]
+
+        assert [await send(fresh(), "192.0.2.1") for _ in range(12)] == [200] * 12  # good codes do not count
+        assert [await send("NOPE2345", "192.0.2.1") for _ in range(11)] == [401] * 10 + [429]
+        good = fresh()
+        assert await send(good, "192.0.2.1") == 429  # guessing stops, also with a right guess
+        assert await send(good, "192.0.2.2") == 200  # everybody else goes on
+        # not from the proxy: the header is made up, the address counts
+        got = [await send("NOPE2345", f"192.0.2.{n}", peer="198.51.100.7") for n in range(10, 21)]
+        assert got == [401] * 10 + [429]
+        # one IPv6 network is one client: it has more addresses than codes exist
+        got = [await send("NOPE2345", f"2606:4700:0:1::{n:x}") for n in range(1, 12)]
+        assert got == [401] * 10 + [429]
+        clock.t += 61
+        assert await send(fresh(), "192.0.2.1") == 200
 
 
 async def test_download_code_survives_a_server_without_an_app(parts, clock, tmp_path):

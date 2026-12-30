@@ -4,11 +4,14 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import java.io.File
+import java.security.MessageDigest
 
 /** Installs a downloaded APK with a PackageInstaller session; the system shows its own confirm dialog. */
 object ApkInstaller {
@@ -18,9 +21,22 @@ object ApkInstaller {
     fun permissionIntent(ctx: Context): Intent =
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
+    /** True when [apk] is this app, signed with the certificate of the installed one. */
+    fun isOurs(ctx: Context, apk: File): Boolean {
+        val pm = ctx.packageManager
+        val own = pm.getPackageInfo(ctx.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        val new = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES) ?: return false
+        return UpdateLogic.sameApp(new.packageName, signers(new), ctx.packageName, signers(own))
+    }
+
+    private fun signers(p: PackageInfo): Set<String> = p.signingInfo?.apkContentsSigners.orEmpty().map {
+        UpdateLogic.hex(MessageDigest.getInstance("SHA-256").apply { update(it.toByteArray()) })
+    }.toSet()
+
     fun install(ctx: Context, apk: File) {
         val installer = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(ctx.packageName) // Android refuses a file with another package
         params.setSize(apk.length())
         val id = installer.createSession(params)
         installer.openSession(id).use { session ->

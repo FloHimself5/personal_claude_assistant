@@ -42,6 +42,24 @@ class UpdateLogicTest {
         assertEquals("/api/v1/app/get", java.net.URI(l).path)
     }
 
+    @Test fun onlyOurOwnAppFromTheSameSignerIsInstalled() {
+        val own = setOf("aa")
+        assertTrue(UpdateLogic.sameApp("our.app", setOf("aa"), "our.app", own))
+        assertFalse(UpdateLogic.sameApp("other.app", setOf("aa"), "our.app", own))
+        assertFalse(UpdateLogic.sameApp("our.app", setOf("bb"), "our.app", own))
+        assertFalse(UpdateLogic.sameApp("our.app", setOf("aa", "bb"), "our.app", own))
+        assertFalse(UpdateLogic.sameApp(null, emptySet(), "our.app", own)) // not an APK
+        assertFalse(UpdateLogic.sameApp("our.app", emptySet(), "our.app", emptySet())) // nothing to compare
+    }
+
+    @Test fun theInstallSessionIsBoundToOurPackageAndTheFileIsCheckedFirst() {
+        val dir = java.io.File("src/main/java/io/github/jarvis/companion/update")
+        assertTrue(java.io.File(dir, "ApkInstaller.kt").readText().contains("params.setAppPackageName(ctx.packageName)"))
+        val c = java.io.File(dir, "UpdateController.kt").readText()
+        val check = c.indexOf("ApkInstaller.isOurs(app, file)")
+        assertTrue(check > 0 && check < c.indexOf("ApkInstaller.install(app, file)"))
+    }
+
     @Test fun hash() {
         assertTrue(UpdateLogic.sha256Matches("AB12", "ab12"))
         assertFalse(UpdateLogic.sha256Matches("", ""))

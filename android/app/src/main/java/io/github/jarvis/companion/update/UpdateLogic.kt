@@ -34,5 +34,9 @@ object UpdateLogic {
 
     fun sha256Matches(expected: String, actual: String) = expected.isNotBlank() && expected.equals(actual, ignoreCase = true)
 
+    /** The new file is our package from the same signer(s); unknown signers never match. */
+    fun sameApp(pkg: String?, signers: Set<String>, ownPkg: String, ownSigners: Set<String>) =
+        pkg == ownPkg && ownSigners.isNotEmpty() && signers == ownSigners
+
     fun hex(digest: MessageDigest): String = digest.digest().joinToString("") { "%02x".format(it) }
 }

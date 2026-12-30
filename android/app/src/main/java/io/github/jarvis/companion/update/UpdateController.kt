@@ -6,10 +6,12 @@ import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.ui.appStrings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 enum class UpdatePhase { IDLE, DOWNLOADING, INSTALLING, FAILED }
@@ -94,6 +96,7 @@ class UpdateController(
                     check(force = true) // most likely the server has a newer app by now
                     error(app.appStrings().get(R.string.upd_checksum))
                 }
+                if (!withContext(Dispatchers.IO) { ApkInstaller.isOurs(app, file) }) error(app.appStrings().get(R.string.upd_not_ours))
                 _state.update { it.copy(phase = UpdatePhase.INSTALLING, progress = 1f) }
                 ApkInstaller.install(app, file)
                 // the system dialog takes over; the app is replaced when the user confirms
