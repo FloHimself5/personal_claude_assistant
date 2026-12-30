@@ -151,6 +151,7 @@ def _agent(app: App) -> None:
         budget=app.budget,
         tool_watch=ToolWatch(settings.data_dir / "state.db"),
     )
+    app.agent.kiosk_only = settings.instance.household
     if app.transit is not None:
         from ..transit.tools import create_kiosk_transit_server
 

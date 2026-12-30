@@ -218,6 +218,16 @@ test("strings exist in DE and EN with the same keys", () => {
   assert.equal(T.SWIPE_PX, 60);
 });
 
+test("fairPick: everybody gets the same share of the lines, the rest as it comes, the order stays", () => {
+  const rows = [0, 0, 0, 0, 1, 1, 2].map((who, i) => ({ who, i }));
+  const at = (n) => T.fairPick(rows, n).map((x) => x.i);
+  assert.deepEqual(at(3), [0, 4, 6]);
+  assert.deepEqual(at(5), [0, 1, 2, 4, 6]);
+  assert.deepEqual(at(2), [0, 1]); // fewer lines than people: the most urgent
+  assert.deepEqual(at(9), [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(T.fairPick([], 3), []);
+});
+
 let failed = 0;
 for (const [name, fn] of tests) {
   try { fn(); console.log("ok  ", name); } catch (e) { failed++; console.log("FAIL", name, "\n", e && e.message); }

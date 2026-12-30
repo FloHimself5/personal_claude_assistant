@@ -55,7 +55,7 @@
       empty: "Nothing here.", clearDone: "Clear ticked", remove: "Remove", done: "Done", off: "Off", on: "On",
       unavailable: "Not available.", allLights: "All lights", confirmOff: "Confirm off", unreachDev: "not reachable",
       minutes: "min", custom: "Custom minutes", start: "Start", stopTimer: "Stop timer", timerDone: "Timer done - tap to dismiss",
-      departures: "Departures", weather: "Weather", scenes: "Scenes", todosTitle: "To do", overdue: "overdue", todosToday: "%s to-dos today", slipped: "%s slipped", rain: "rain", noData: "Nothing configured.", cancelled: "cancelled",
+      departures: "Departures", weather: "Weather", scenes: "Scenes", todosTitle: "To do", overdue: "overdue", todosToday: "%s to-dos today", slipped: "%s slipped", todosOld: "%s: as of %s", rain: "rain", noData: "Nothing configured.", cancelled: "cancelled",
       speaking: "Speaking", loading: "Loading ...",
       iheard: "I heard", transcribing: "Transcribing...", nounderstand: "I could not understand that, please try again", silent: "I could not hear anything. Hold the orb and speak.",
       sendfail: "Could not send, please try again",       leave_title: "Leave kiosk?", leave_yes: "Leave", leave_no: "Stay",
@@ -85,7 +85,7 @@
       empty: "Nichts vorhanden.", clearDone: "Erledigte löschen", remove: "Entfernen", done: "Erledigt", off: "Aus", on: "An",
       unavailable: "Nicht verfügbar.", allLights: "Alle Lichter", confirmOff: "Aus bestätigen", unreachDev: "nicht erreichbar",
       minutes: "Min", custom: "Minuten frei", start: "Start", stopTimer: "Timer stoppen", timerDone: "Timer fertig - tippen zum Beenden",
-      departures: "Abfahrten", weather: "Wetter", scenes: "Szenen", todosTitle: "Aufgaben", overdue: "überfällig", todosToday: "%s Aufgaben heute", slipped: "%s liegengeblieben", rain: "Regen", noData: "Nichts eingerichtet.", cancelled: "fällt aus",
+      departures: "Abfahrten", weather: "Wetter", scenes: "Szenen", todosTitle: "Aufgaben", overdue: "überfällig", todosToday: "%s Aufgaben heute", slipped: "%s liegengeblieben", todosOld: "%s: Stand %s", rain: "Regen", noData: "Nichts eingerichtet.", cancelled: "fällt aus",
       speaking: "Ich spreche", loading: "Lädt ...",
       iheard: "Ich habe verstanden", transcribing: "Ich höre nach...", nounderstand: "Das habe ich nicht verstanden, bitte noch einmal versuchen", silent: "Ich habe nichts gehört. Orb halten und sprechen.",
       sendfail: "Senden fehlgeschlagen, bitte noch einmal versuchen",       leave_title: "Kiosk verlassen?", leave_yes: "Verlassen", leave_no: "Bleiben",
@@ -620,6 +620,10 @@
     });
     if (id !== null && !isNaN(id)) lastEvent = id;
     if (type === "kiosk.wake") { WAKEHOOK.trigger(); return; }
+    if (type === "todos.changed") { // somebody's to-dos on the household's display
+      if (panel === "today") pToday($("drawer-body")); else loadTodos();
+      return;
+    }
     if (type === "message.created" || type === "message.edited") {
       try { render(JSON.parse(data)); } catch (e) { /* ignore a broken frame */ }
     }
@@ -1139,7 +1143,9 @@
   // open todos (read-only feed; 403/404/empty = no block)
   // the server already filters for the wall (household-safe, due today / overdue, short titles): max 7 rows
   let todos = [];
-  let todoInfo = { today: 0, slipped: 0, slipped_items: [] };
+  // the household's own Jarvis sends everybody's: `people` with a badge each, `who` on every item (todos/wall.py)
+  const NO_TODOS = { today: 0, slipped: 0, slipped_items: [], slipped_who: [], people: [], more: 0, old: [] };
+  let todoInfo = NO_TODOS;
   async function loadTodos() {
     if (!token) return;
     try {
@@ -1147,10 +1153,11 @@
       if (r.ok) {
         const body = await r.json();
         todos = pickTodos(body.items || [], 7);
-        todoInfo = { today: body.today || 0, slipped: body.slipped || 0, slipped_items: body.slipped_items || [] };
+        todoInfo = {};
+        Object.keys(NO_TODOS).forEach((k) => { todoInfo[k] = body[k] || NO_TODOS[k]; });
       } else {
         todos = [];
-        todoInfo = { today: 0, slipped: 0, slipped_items: [] };
+        todoInfo = NO_TODOS;
       }
     } catch (e) { /* keep the last list */ }
     renderIdle();
@@ -1159,6 +1166,24 @@
   function pickTodos(items, max) {
     const rank = (x) => (x.overdue ? 0 : x.today ? 1 : 2);
     return items.filter((x) => x && !x.done && x.text).sort((x, y) => rank(x) - rank(y)).slice(0, max);
+  }
+  function whoBadge(who) { // whose to-do it is: letters in the person's colour; nothing when there is one person
+    const p = todoInfo.people[who];
+    if (!p) return null;
+    const b = el("i", "who" + (p.since ? " old" : ""), p.badge);
+    b.style.setProperty("--who", p.color);
+    b.style.setProperty("--whot", p.ink);
+    b.setAttribute("role", "img");
+    b.setAttribute("aria-label", p.name);
+    return b;
+  }
+  function todoRow(text, late, who) {
+    const row = el("div", "row todo" + (late ? " late" : ""));
+    const mark = whoBadge(who);
+    if (!mark) { row.textContent = text; return row; }
+    row.appendChild(mark);
+    row.appendChild(el("span", "txt", text));
+    return row;
   }
   function depText(d, long) {
     return d.time + "  " + d.line + (long ? "  " + d.direction : "") + (d.cancelled ? "  " + t("cancelled") : d.delay_min ? "  +" + d.delay_min : "");
@@ -1181,12 +1206,14 @@
     body.appendChild(el("div", "lab head", t("todosTitle")));
     if (!todos.length) body.appendChild(el("p", "muted", t("tile_notodo")));
     if (todos.length) {
-      todos.slice(0, 7).forEach((x) => body.appendChild(el("div", "row todo" + (x.overdue ? " late" : ""), x.text)));
+      todos.slice(0, 7).forEach((x) => body.appendChild(todoRow(x.text, x.overdue, x.who)));
     }
+    if (todoInfo.more) body.appendChild(el("p", "muted", t("tile_more").replace("%s", todoInfo.more)));
+    todoInfo.old.forEach((p) => body.appendChild(el("p", "muted", t("todosOld").replace("%s", p.name).replace("%s", p.since))));
     if (todoInfo.slipped) { // collapsed until tapped; the texts stay on the phone otherwise
       const list = el("div", "slipped-list");
       list.hidden = true;
-      todoInfo.slipped_items.forEach((x) => list.appendChild(el("div", "row todo late", x)));
+      todoInfo.slipped_items.forEach((x, i) => list.appendChild(todoRow(x, true, todoInfo.slipped_who[i])));
       const head = el("div", "lab head slipped-head", t("slipped").replace("%s", todoInfo.slipped) + " \u25B8");
       head.onclick = () => { list.hidden = !list.hidden; };
       body.appendChild(head);
@@ -1295,22 +1322,40 @@
     }
   }
   function put(id, text) { const n = $(id); n.textContent = text || ""; fitWords(n); }
+  function tileLine(box, text, cls, mark) {
+    const ln = el("span", "ln" + (cls ? " " + cls : ""));
+    if (mark) ln.appendChild(mark);
+    const tx = el("span", "tx", text);
+    ln.appendChild(tx);
+    box.appendChild(ln);
+    fitWords(tx);
+  }
+  const full = (box) => box.clientHeight && box.scrollHeight > box.clientHeight + 2;
+  function wallLines(box) { // several people: a fair share of the lines that fit and one count of the rest
+    const list = pickTodos(todos, 7);
+    const draw = (count, late) => {
+      box.textContent = "";
+      const rows = window.JarvisTiles.fairPick(list, count);
+      rows.forEach((x) => tileLine(box, x.text, x.overdue ? "late" : "", whoBadge(x.who) || el("i", "dot")));
+      const rest = Math.max(0, (todoInfo.today || 0) - rows.length) + (late ? 0 : todoInfo.slipped);
+      if (rest) tileLine(box, t("tile_more").replace("%s", rest), "m");
+      if (late) tileLine(box, t("slipped").replace("%s", todoInfo.slipped), "m");
+    };
+    let count = list.length;
+    draw(count, !!todoInfo.slipped);
+    if (todoInfo.slipped && count && full(box)) draw(count, false);
+    while (count > 1 && full(box)) draw(--count, false);
+    if (!box.firstChild) tileLine(box, t("tile_notodo"), "m");
+  }
   function tileLines(box, list, dots) { // list: [text, class]
     const draw = (count) => {
       box.textContent = "";
-      list.slice(0, count).forEach((x) => {
-        const ln = el("span", "ln" + (x[1] ? " " + x[1] : ""));
-        if (dots && x[1] !== "m") ln.appendChild(el("i", "dot"));
-        const tx = el("span", "tx", x[0]);
-        ln.appendChild(tx);
-        box.appendChild(ln);
-        fitWords(tx);
-      });
+      list.slice(0, count).forEach((x) => tileLine(box, x[0], x[1], dots && x[1] !== "m" ? el("i", "dot") : null));
       if (count < list.length) box.appendChild(el("span", "ln m", t("tile_more").replace("%s", list.length - count)));
     };
     let count = list.length;
     draw(count);
-    while (count > 1 && box.clientHeight && box.scrollHeight > box.clientHeight + 2) draw(--count);
+    while (count > 1 && full(box)) draw(--count);
   }
   function lateText(d) { return d.cancelled ? t("cancelled") : d.delay_min ? t("tile_late").replace("%s", d.delay_min) : ""; }
   function layTiles() { // the size follows the place: the first tile is wide, the next two half, the last three small
@@ -1352,7 +1397,9 @@
     if (todoInfo.slipped) tl.push([t("slipped").replace("%s", todoInfo.slipped), "m"]);
     if (!tl.length) tl.push([t("tile_notodo"), "m"]);
     $("tile-today-count").textContent = String(Math.max(todoInfo.today || 0, todos.length) || "");
-    tileLines($("tile-today-list"), tl, true);
+    $("tile-today-list").classList.toggle("several", todoInfo.people.length > 0);
+    if (todoInfo.people.length) wallLines($("tile-today-list"));
+    else tileLines($("tile-today-list"), tl, true);
     // Weather: today's high, the low, the sky and the rain chance; hidden without weather
     if (w) {
       setSkyIcon($("tile-weather-icon"), w);
@@ -1983,7 +2030,7 @@
   setInterval(checkUpdate, UPDATE_MS);
   setInterval(() => { timerTick(); idleTick(); }, 1000);
   setInterval(loadGlance, 300000);
-  setInterval(loadTodos, 120000);
+  setInterval(loadTodos, 45000); // also without the event above, a done to-do is gone within a minute
   setInterval(() => { if (token) ROOM.load(); }, 600000);
   setInterval(loadTiles, TILE_MS);
 })();

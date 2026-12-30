@@ -75,7 +75,12 @@ def test_the_less_flattering_facts_are_said():
     assert "medicine" in a["health"]["others"] and a["health"]["state"] == "partly"
     assert "only for yourself" in a["money"]["others"] and "receipts" in a["money"]["others"]
     kiosk = a["kiosk"]["others"]
-    assert "visitors" in kiosk and "all your open to-dos" in kiosk and "quiet line" in kiosk
+    assert (
+        "visitors" in kiosk
+        and "your to-dos that are due" in kiosk
+        and "all your open" not in kiosk
+        and "quiet line" in kiosk
+    )
     assert a["todos"]["state"] == "partly" and "anybody in the room" in a["todos"]["others"]
     notes = " ".join(p["notes"])
     assert "not encrypt" in notes and "reply you changed" in notes  # copies and sealed drafts on the phone

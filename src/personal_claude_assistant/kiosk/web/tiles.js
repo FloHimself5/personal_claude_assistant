@@ -61,6 +61,20 @@
     let i = 0;
     return order.map((x) => (vis.has(x) ? shown[i++] : x));
   }
+  /** At most `max` to-dos in their order: first an equal share for everybody (`who`), then the rest as it comes
+   * (the same rule as the server's `fair` in todos/wall.py, here for the few lines of a tile). */
+  function fairPick(items, max) {
+    if (items.length <= max) return items.slice();
+    const share = Math.floor(max / new Set(items.map((x) => x.who)).size);
+    const taken = new Map();
+    const keep = new Set();
+    items.forEach((x, i) => {
+      const n = taken.get(x.who) || 0;
+      if (n < share) { taken.set(x.who, n + 1); keep.add(i); }
+    });
+    for (let i = 0; i < items.length && keep.size < max; i++) keep.add(i);
+    return items.filter((x, i) => keep.has(i));
+  }
   /** Sizes by place for n visible tiles: one wide, then rows of two halves and three small ones, no hole for any n.
    * heights = the share of each row. Because the size belongs to the place, a tile dragged elsewhere takes it over. */
   function tileSizes(n) {
@@ -593,7 +607,7 @@
   }
 
   const api = {
-    parseOrder, mergeOrder, moveTile, tileSizes, slotAt, Press, classifySwipe, clampDay, stepDay, usableDays, sampleHours,
+    parseOrder, mergeOrder, moveTile, fairPick, tileSizes, slotAt, Press, classifySwipe, clampDay, stepDay, usableDays, sampleHours,
     dayLabel, checkSvg, RefreshPlanner, STRINGS, ORDER_KEY, LONG_MS, SLOP_PX, SWIPE_PX, REFRESH_GAP_MS, REFRESH_LATE_MS, create,
   };
   root.JarvisTiles = api;

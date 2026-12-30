@@ -139,11 +139,19 @@ form { display: flex; gap: 12px; }
 .tile .tx { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dot { flex: none; width: 18px; height: 18px; margin-right: 14px; border-radius: 50%; border: 2px solid #61727e; }
 .ln.late .dot { border-color: var(--wn); }
+/* whose to-do it is (the household's display): initials in the person's colour */
+.who { flex: none; display: inline-grid; place-items: center; width: 30px; height: 30px; margin-right: 10px; border-radius: 50%;
+  background: var(--who, var(--b3)); color: var(--whot, var(--t)); font: 700 16px/1 var(--f); letter-spacing: -.03em; }
+.who.old { background: transparent; color: var(--t); box-shadow: inset 0 0 0 2px var(--who, var(--b3)); } /* hollow: not up to date */
+.row .who { width: 40px; height: 40px; margin-right: 4px; font-size: 20px; }
+.row .txt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+body.night .who { filter: brightness(.8); }
 .tile.open { opacity: 0; }
 /* Today: next departure | to-dos; without departures (or in a smaller place) only the to-dos */
 #tile-today { flex-direction: row; gap: 36px; }
 #tile-today .col { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 #tile-today .tl .ln { min-height: 46px; }
+#tile-today .tl:where(.several) .ln { min-height: 42px; } /* several people: one more to-do fits */
 #tile-today:not(.s-wide) #tile-today-next { display: none; }
 #tile-today:not(.s-wide) .tl .ln { min-height: 38px; }
 .s-half .big { margin-top: 8px; }
@@ -436,6 +444,8 @@ body.night .heard, body.night .banner { animation-duration: .6s; }
   #tile-today .tl .ln { min-height: 32px; }
   #tile-today:not(.s-wide) .tl .ln, #tile-today.s-small .tl .ln { min-height: 24px; }
   .dot { width: 14px; height: 14px; margin-right: 10px; }
+  .tile .who { width: 25px; height: 25px; margin-right: 8px; font-size: 16px; }
+  .row .who { width: 32px; height: 32px; font-size: 16px; }
   .wxrow { gap: 12px; margin-top: 5px; }
   .wxi { width: 46px; height: 46px; }
   .wxmin { font-size: 17px; }
@@ -508,6 +518,7 @@ body.night .heard, body.night .banner { animation-duration: .6s; }
   #tile-today .tl .ln { min-height: 60px; }
   .wxi { width: 90px; height: 90px; }
   .dot { width: 24px; height: 24px; }
+  .tile .who { width: 40px; height: 40px; font-size: 20px; }
   h1, h2 { font-size: 38px; }
   #drawer { padding: 24px 28px 28px 32px; border-radius: 32px; }
   .views .seg, .dall { font-size: 27px; padding: 0 26px; }

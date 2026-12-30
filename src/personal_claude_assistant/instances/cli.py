@@ -13,11 +13,25 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
+from ..todos.wall import forget as forget_wall
 from ..util.db import read_only_uri
+from . import household
 from .control import audit_cli, set_role
 from .home import instance_dir, jarvis_root, valid_name
 from .launchd import REPO
-from .registry import ROLES, Instance, find, load, next_free_port, role_of, save, upsert
+from .registry import (
+    HOUSEHOLD,
+    ROLES,
+    Instance,
+    find,
+    load,
+    load_people,
+    load_shared,
+    next_free_port,
+    role_of,
+    save,
+    upsert,
+)
 from .service import make_service
 from .shared import FEATURES
 
@@ -128,10 +142,20 @@ def cmd_new(args, root: Path) -> int:
         print(f"port {port} is used by another instance", file=sys.stderr)
         return 1
     home = instance_dir(name, root)
-    made = create_folder(home, port)
-    inst = Instance(name=name, port=port, color=args.color or "")
+    if args.like and not args.household:
+        print("--like goes with --household", file=sys.stderr)
+        return 2
+    if args.like and (find(args.like, root) is None or not instance_dir(args.like, root).is_dir()):
+        print(f"unknown instance {args.like!r} (see: jarvis-instances list)", file=sys.stderr)
+        return 1
+    if args.household:
+        made = household.create(home, port, instance_dir(args.like, root) if args.like else None)
+    else:
+        made = create_folder(home, port)
+    inst = Instance(name=name, port=port, color=args.color or "", role=HOUSEHOLD if args.household else "")
     upsert(inst, root)
-    audit_cli(root, "instance.new", name, f"created, port {port}")
+    joined = household.join_existing(name, root) if args.household else []
+    audit_cli(root, "instance.new", name, f"created, port {port}" + (", household" if args.household else ""))
     print(f"created {home} ({', '.join(made)}); port {port}")
     if not args.no_service:
         svc = service(inst, root)
@@ -141,9 +165,34 @@ def cmd_new(args, root: Path) -> int:
             print(f"{svc.kind} {svc.label} installed; log {svc.log}")
             if svc.note:
                 print(svc.note)
+    if args.household:
+        print("\n".join(_household_hints(name, home, joined, root)))
+        return 0
     print(f"Fill in {home / '.env'} and {home / 'config.yaml'}, then: jarvis-instances restart {name}")
     print(pairing_hint(home))
     return 0
+
+
+def _household_hints(name: str, home: Path, joined: list[str], root: Path) -> list[str]:
+    """What is left to do for a new household instance (docs/kiosk.md "The household's own Jarvis")."""
+    people = " ".join(i.name for i in load_people(root))
+    out = [f"shares joined: {', '.join(joined) or 'none'}"]
+    for point, what in (("kitchen", "shopping list"), ("home", "lights")):
+        if point not in joined:
+            out.append(
+                f"no shared {point} yet, so no {what}: "
+                f"jarvis-instances share {point} {people} {name} --apply --restart"
+            )
+    if household.listens(home):
+        out.append(
+            "both would listen for the wake word: set kiosk.wake_word.enabled: false on the other instance"
+        )
+    return [
+        *out,
+        f"check {home / 'config.yaml'} (place, stop, plugs), then: jarvis-instances restart {name}",
+        f"to-dos of everybody on the display: jarvis-instances share wall {people} {name} --apply",
+        f"pair the display: JARVIS_HOME={home} uv run assistant kiosk create <name>",
+    ]
 
 
 def cmd_list(args, root: Path) -> int:
@@ -151,13 +200,13 @@ def cmd_list(args, root: Path) -> int:
     if not items:
         print(f"no instances in {root / 'instances.yaml'}")
         return 0
-    print(f"{'NAME':<12} {'PORT':<6} {'ROLE':<6} {'ON':<4} {'SERVICE':<16} HEALTH")
+    print(f"{'NAME':<12} {'PORT':<6} {'ROLE':<9} {'ON':<4} {'SERVICE':<16} HEALTH")
     for i in items:
         st = service(i, root).status()
         state = f"{st.get('state', '?')} {st.get('pid', '')}".strip() if st else "not loaded"
         health = "ok" if st and healthy(i.port) else "-"
         on = "yes" if i.enabled else "no"
-        print(f"{i.name:<12} {i.port:<6} {role_of(i.name, root):<6} {on:<4} {state:<16} {health}")
+        print(f"{i.name:<12} {i.port:<6} {role_of(i.name, root):<9} {on:<4} {state:<16} {health}")
     return 0
 
 
@@ -209,7 +258,13 @@ def cmd_remove(args, root: Path) -> int:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(home), str(dest))
         print(f"{inst.name}: service removed, folder archived to {dest} (nothing deleted)")
-    save([i for i in load(root) if i.name != inst.name], root)
+    left = [i for i in load(root) if i.name != inst.name]
+    if inst.household:  # nobody's data hangs on its memberships
+        shared = {p: [n for n in names if n != inst.name] for p, names in load_shared(root).items()}
+        save(left, root, shared=shared)
+    else:
+        save(left, root)
+    forget_wall(inst.name, root)
     audit_cli(root, "instance.remove", inst.name, "service removed, folder archived")
     return 0
 
@@ -220,6 +275,9 @@ def cmd_role(args, root: Path) -> int:
         lines = set_role(args.name, args.role, root)
     except LookupError:
         print(f"unknown instance {args.name!r} (see: jarvis-instances list)", file=sys.stderr)
+        return 1
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
         return 1
     print("\n".join(lines))
     audit_cli(root, "instance.role", args.name, "; ".join(lines), {"role": args.role})
@@ -336,6 +394,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("name")
     p.add_argument("--color", default="", help="#rrggbb accent for the app")
     p.add_argument("--port", type=int, default=0, help="default: next free from 8787")
+    p.add_argument(
+        "--household", action="store_true", help="for the shared display, without a person (docs/kiosk.md)"
+    )
+    p.add_argument(
+        "--like", metavar="NAME", default="", help="--household: copy the home's equipment from this instance"
+    )
     p.add_argument("--no-service", action="store_true", help="don't install the service")
     sub.add_parser("list", help="instances with service state and health")
     for c in ("start", "stop", "restart"):

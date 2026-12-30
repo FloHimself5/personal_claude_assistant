@@ -1782,6 +1782,19 @@ is computed on write and is the only thing the partner's instance ever sees.
   setup (share points this instance started with, the person's own workout switch, shared lists), see
   `household/privacy.py`; a feature that starts sharing something new must be added there. No contents, only counts.
 
+### My to-dos on the display at home (`/household/wall`)
+
+- `GET /household/wall` -> `{available, show}`. `available`: there is a household instance and this person is a member of the
+  share `wall`; otherwise there is nothing to switch (also on `404`: an older or a single server).
+- `PUT /household/wall` `{"show": bool}` -> the same; `400` for anything else. `false` deletes the published lines before it answers.
+  In chat: `/wall`, `/wall on`, `/wall off`. A kiosk device gets `403`.
+- For the app (not built yet): one row with a switch in Settings, shown only when `available`: "My to-dos on the display at home" /
+  "Meine Aufgaben auf dem Display zu Hause", below it "Due ones, with your initial. Never private ones, bills or mail." / "Fällige, mit
+  deinem Buchstaben. Nie private, Rechnungen oder Mails." Server setting, so it needs a connection.
+- On the household instance `GET /todos` (kiosk) has besides the usual kiosk fields `people` `[{name, badge, color, ink, since}]`
+  (empty with one person), `who` on each item and `slipped_who` (indexes into `people`), `more` (due, not listed) and `old`
+  `[{name, since}]`. The event `todos.changed` `{}` tells its pages to load again.
+
 ### Presence: gone (`/us/presence*`)
 
 Nobody's location is shared. `GET /us/presence` and `POST /us/presence/share|pause|resume` only stay for apps up to

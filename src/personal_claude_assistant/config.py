@@ -1663,6 +1663,10 @@ class InstanceConfig(BaseModel):
     """Set at load time from ``instances.yaml`` (``role:`` / ``admin:``); classic mode: admin. A user
     instance hides admin commands and panels, denies system tools to sub-agents and hands system notices
     to the admin instance (docs/instances.md "Roles")."""
+    household: bool = False
+    """Set at load time (``role: household`` in ``instances.yaml``): belongs to nobody, runs only what a
+    shared display needs (``instances/household.py``). Its ``role`` here is ``user``, so no admin rights. Its
+    own config.yaml says it too, so a damaged registry cannot turn it into an ordinary instance."""
     admin_instance: str = ""
     """Set at load time: the admin instance's name ("" in classic mode or without an admin)."""
     admin_name: str = ""
@@ -2405,7 +2409,8 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
             f"{config_path} not found. Copy config.example.yaml to config.yaml and fill it in."
         )
     raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
-    settings, applied = _with_overrides(raw, base_dir)
+    household = _is_household(raw, base_dir.name if active_home() == base_dir else None)
+    settings, applied = _with_overrides(raw, base_dir, household=household)
 
     settings.base_dir = base_dir
     _apply_instance(settings, raw, managed=active_home() == base_dir)
@@ -2445,19 +2450,44 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
     return settings
 
 
-def _with_overrides(raw: dict[str, Any], base_dir: Path) -> tuple[Settings, str]:
+def _is_household(raw: dict[str, Any], name: str | None) -> bool:
+    """By the registry (``name`` = the managed instance) or by its own config.yaml."""
+    if (raw.get("instance") or {}).get("household") is True:
+        return True
+    if name is None:
+        return False
+    from .instances.registry import find
+
+    try:
+        entry = find(name)
+    except Exception:  # noqa: BLE001 - a broken registry must not stop the instance
+        entry = None
+    return entry is not None and entry.household
+
+
+def _with_overrides(raw: dict[str, Any], base_dir: Path, *, household: bool = False) -> tuple[Settings, str]:
     """config.yaml with the admin console's ``admin.overrides.yaml`` merged in (instances/overrides.py);
     an overlay that does not validate is ignored (logged) so it can never keep an instance from starting.
-    Returns the settings and the digest of the overrides that were applied ("" for none)."""
+    Returns the settings and the digest of the overrides that were applied ("" for none). A household
+    instance gets its fixed profile on top (instances/household.py), so neither file can add to it."""
     from .instances import overrides
+
+    def build(values: dict[str, Any]) -> Settings:
+        if not household:
+            return Settings.model_validate(values)
+        from .instances.household import profile
+
+        out = Settings.model_validate(profile(values, Settings.model_fields))
+        out.instance.household = True
+        return out
 
     values = overrides.load(base_dir)
     if values:
         try:
-            return Settings.model_validate(overrides.merge(raw, values)), overrides.digest(values)
+            return build(overrides.merge(raw, values)), overrides.digest(values)
         except ValidationError as e:
             logging.getLogger(__name__).warning("admin.overrides.yaml ignored: %s", e)
-    return Settings.model_validate(raw), ""
+    return build(raw), ""
 
 
 def _apply_shared(settings: Settings) -> None:
@@ -2488,7 +2518,7 @@ def _apply_role(inst: InstanceConfig, entry: Any, name: str) -> None:
     from .instances.registry import admin_instance, role_of
 
     try:
-        inst.role = role_of(name)  # type: ignore[assignment]
+        inst.role = "user" if inst.household else role_of(name)  # type: ignore[assignment]
         admin = admin_instance()
     except Exception:  # noqa: BLE001 - a broken registry must not stop the instance
         return
@@ -2507,7 +2537,8 @@ def _apply_instance(settings: Settings, raw: dict[str, Any], *, managed: bool) -
     inst = settings.instance
     inst.managed = managed
     inst.name = inst.name or settings.base_dir.name
-    inst.role = "admin"  # classic mode; a managed instance takes its role from the registry
+    # classic mode; a managed instance takes its role from the registry
+    inst.role = "user" if inst.household else "admin"
     inst.person = inst.person or inst.name.capitalize()
     if (fl := settings.library.finder_link) is not None and "{instance}" in str(fl):
         settings.library.finder_link = Path(str(fl).replace("{instance}", inst.name))

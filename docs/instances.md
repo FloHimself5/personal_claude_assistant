@@ -65,10 +65,11 @@ All instances use one Claude subscription, so they share its rate limits.
 
 ```
 uv run jarvis-instances new alice [--color "#7c4dff"] [--port N] [--no-service]
+uv run jarvis-instances new home --household [--like alice]   # for a shared display, without a person
 uv run jarvis-instances list
 uv run jarvis-instances start|stop|restart <name|all> [--timeout 600] [--force]
 uv run jarvis-instances remove alice
-uv run jarvis-instances share kitchen|home|messages|ideas|jokes|expenses|us|contracts|mealplan alice bob [--apply] [--restart]
+uv run jarvis-instances share kitchen|home|messages|ideas|jokes|expenses|us|contracts|mealplan|wall alice bob [--apply] [--restart]
 uv run jarvis-instances role alice admin|user
 .venv/bin/jarvis-instances update [--dry-run] [--to <tag>|main] [--status] [--rollback]
 ```
@@ -145,6 +146,27 @@ phones, plus **Restart** (and **Update** when the instance runs an older version
 `jarvis-instances restart <name>` (waits for running jobs). `/instances` and `/restart [name]` do the same
 in chat. The data comes from each instance's `GET /ops/summary` (counts only, dashboard token as Bearer; the
 admin reads the other instances' `data/dashboard_token` on this machine; `instances/ops.py`).
+
+## Household: an instance without a person
+
+`role: household` makes an instance that belongs to nobody, for a shared display (steps to create it, pair the
+display and go back: [kiosk.md](kiosk.md#the-households-own-jarvis-instanceshouseholdpy-todoswallpy)). It is a fixed
+profile (`instances/household.py`), not a list of switches:
+
+- **Has:** the shared shopping list, lights, plugs (switching), room pictures, weather, departures, timers, guest Wi-Fi,
+  spoken questions with a chat of its own, everybody's published to-dos.
+- **Has not:** mail, calendar, health, location, notes, memory, learning, briefing, reminders, routines, sub-agents, files,
+  messages, money, "Us", a meal plan, a phone app, backups. Neither its `config.yaml` nor the admin console can add them: settings
+  outside the profile are ignored, only the features on its list are built, every session has the kiosk's tools and
+  rules, and every path but the display's answers 404 (also the dashboard). A phone cannot be paired with it.
+- **Is nobody:** no admin rights, no role change, no app release. It is not counted among the people, and the only shares it
+  can join are `kitchen`, `home` and `wall`; a hand-written entry elsewhere in `shared:` is ignored.
+- The Instances page and the admin console show it like any other instance (state, version, cost, Restart), and
+  `jarvis-instances update` updates it.
+- Rules, alerts and the power log of plugs, and lights that follow somebody, stay with the instance that has them.
+- **Memory:** about 120 MB when it runs, more during a question (Claude Code) and, with local speech recognition, the speech
+  model from the first voice message on. Its questions count into the shared run slots.
+- It has no backup: nothing in it belongs to anybody, and it is made again with one command. Keep the room pictures elsewhere.
 
 ## Admin console (Mac admin app)
 
@@ -278,6 +300,7 @@ shared:
   us: [alice, bob]        # a couple: <root>/shared/us/us.db (see "Us")
   contracts: [alice, bob] # contracts: <root>/shared/contracts/contracts.db + docs/
   mealplan: [alice, bob]  # one dinner plan: <root>/shared/mealplan/mealplan.db (needs a shared kitchen)
+  wall: [alice, bob, home] # due to-dos on the household's display (docs/kiosk.md); needs a household instance
 ```
 
 For a member, `kitchen.db` and `smarthome.hue.credentials` (when relative) resolve under

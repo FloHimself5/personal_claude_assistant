@@ -87,6 +87,10 @@ async def _start_dashboard(
         health_archive=getattr(health, "archive", None),
     )
     app = create_app(dctx)
+    if settings.instance.household:
+        from ..instances.household import HouseholdOnly
+
+        app.add_middleware(HouseholdOnly)
     if location is not None:
         _mount_owntracks(app, location, settings.location)
     if app_parts is not None:
@@ -232,6 +236,18 @@ def _today_feed(settings, dctx, transit=None, routines=None, features=()):
     )
 
 
+def _wall(settings, features):
+    """The household's instance: `GET /todos` shows everybody's published to-dos (`todos/wall.py`)."""
+    if not settings.instance.household:
+        return None
+    from ..todos.wall import WallReader
+
+    found = next((a.service for a in features if a.feature.name == "wall_todos"), None)
+    if found is None:  # could not be built: an empty wall, never this instance's own store
+        found = WallReader("", settings.data_dir)
+    return found.view
+
+
 def _local_pairing(settings):
     """`kiosk.auto_pair_local`: the loopback-only self-pairing of a kiosk page, audited (no token in it)."""
     from ..app_api.kiosk_local import LocalKioskPairing
@@ -350,6 +366,8 @@ def _mount_app_api(
             display=KioskDisplay(settings.kiosk.display_control),
             guest_wifi=settings.kiosk.guest_wifi,
             screens=ScreenHub(channel),
+            wall_todos=_wall(settings, features),
+            kiosk_only=settings.instance.household,
             local_pairing=_local_pairing(settings) if settings.kiosk.auto_pair_local else None,
             messages=messages,
             todos=dctx.todo_store,

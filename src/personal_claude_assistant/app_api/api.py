@@ -240,7 +240,10 @@ def app_api_router(
     wifi_current: Callable[[], Awaitable[Any]] | None = None,
     local_pairing: LocalKioskPairing | None = None,
     screens: Any | None = None,
+    wall_todos: Callable[[], dict[str, Any]] | None = None,
+    kiosk_only: bool = False,
 ) -> APIRouter:
+    """`kiosk_only`: the household's instance; a device that is not a kiosk gets nothing (403)."""
     router = APIRouter(prefix=PREFIX)
     pair_limit = SlidingLimit(PAIR_PER_MINUTE, clock)
     failed_auth = SlidingLimit(FAILED_AUTH_PER_MINUTE, clock)
@@ -265,6 +268,8 @@ def app_api_router(
             raise HTTPException(401, "invalid or revoked token", headers={"WWW-Authenticate": "Bearer"})
         if device.user_id != channel.user_id:
             raise HTTPException(403, "device belongs to another user")
+        if kiosk_only and not device.is_kiosk:
+            raise HTTPException(403, "only for the shared display")
         if device.is_kiosk:  # deny by default: only the routes on the kiosk allow-list
             check_kiosk_request(request, PREFIX)
             if screens is not None:  # which screen machine the page is on (kiosk/screens.py)
@@ -1021,7 +1026,7 @@ def app_api_router(
     if todos is not None:  # todos.store.TodoStore: /todos (todos/api.py)
         from ..todos.api import add_todo_routes
 
-        add_todo_routes(router, todos, Authed, read_json, SMALL_BODY)
+        add_todo_routes(router, todos, Authed, read_json, SMALL_BODY, wall_todos)
 
     inbox_states: list[InboxState] = []
     from .inbox_rules import DEFAULT_RULES

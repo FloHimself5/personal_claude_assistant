@@ -38,6 +38,8 @@ def wire_roles(app: App) -> None:
         if messages is not None and inst.managed:
             _admin_buttons(app, messages)
         return
+    if inst.household:
+        return  # nobody to write to: its state is on the admin's Instances page
     router.user_models = list(app.settings.agent.user_models)
     admin = inst.admin_instance
     if messages is None or not admin or admin == messages.me or admin not in messages.members:

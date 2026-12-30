@@ -194,6 +194,8 @@ class MasterAgent:
         self.turn_servers = turn_servers  # session_key -> (extra MCP servers, allowed tool names)
         self.kiosk_servers: dict[str, Any] = {}
         """MCP servers that replace the normal one of the same name on a shared display (same tool names)."""
+        self.kiosk_only = False
+        """The household's instance: every session is a shared display's, whatever its key."""
         cfg.workspace.mkdir(parents=True, exist_ok=True)
         self._memory_server, self._memory_tools = create_memory_server(cfg.workspace, memory_tools)
         self._servers: dict = {"memory": self._memory_server}
@@ -328,7 +330,7 @@ class MasterAgent:
         summary: bool = False,
         session_key: str | None = None,
     ) -> ClaudeAgentOptions:
-        kiosk = is_kiosk_session(session_key)
+        kiosk = self.kiosk_only or is_kiosk_session(session_key)
         builtin = [] if summary or kiosk else list(self.cfg.builtin_tools)  # kiosk: no bash/web/files
         servers = self._servers
         tools = self._server_tools
@@ -469,7 +471,7 @@ class MasterAgent:
         info = self.store.get(session_key)
         resume = info.sdk_session_id if info else None
         now = datetime.now().astimezone()
-        kiosk = is_kiosk_session(session_key)
+        kiosk = self.kiosk_only or is_kiosk_session(session_key)
         system_prompt = (
             kiosk_prompt(session_key) if kiosk else self._build_prompt(now)
         )  # no persona, notes or profile
@@ -676,7 +678,8 @@ class MasterAgent:
 
     async def summarize_and_reset(self, session_key: str) -> str | None:
         info = self.store.get(session_key)
-        if is_kiosk_session(session_key):  # shared display: nothing is summarized into the owner's notes
+        if self.kiosk_only or is_kiosk_session(session_key):
+            # shared display: nothing is summarized into the owner's notes
             self.reset(session_key)
             return None
         if not info or not info.sdk_session_id or info.turns < self.cfg.summary_min_turns:

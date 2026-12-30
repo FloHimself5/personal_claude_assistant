@@ -17,7 +17,7 @@ from ..app_api.release import effective_channel, release_build, release_dir
 from ..app_api.update import DEFAULT_APK, PublishedApk, published_dir
 from .home import instance_dir, jarvis_root
 from .launchd import REPO
-from .registry import load
+from .registry import load, load_people
 
 log = logging.getLogger(__name__)
 
@@ -65,6 +65,8 @@ def release_to(
     instance or a missing build. Audited as ``app.release`` unless the caller audits itself."""
     if name not in {i.name for i in load(root)}:
         raise LookupError(f"unknown instance {name!r}")
+    if name not in {i.name for i in load_people(root)}:
+        raise LookupError(f"{name} is the household's instance: it has no phone to offer an app to")
     try:
         note = release_build(newest(repo, root), release_dir(data_dir(name, root)), by=actor)
     except LookupError as e:

@@ -17,6 +17,9 @@ every touched file to ``<root>/backups/`` first):
   so the shared file works from the first message. Members need not be stopped; a restart lets their
   workspace guard allow the shared file (the store also merges a leftover own file on its first start).
 
+- wall: nothing to move; needs a household instance (instances/household.py) among the members. Each person's
+  Jarvis starts to publish its due to-dos there while it runs (todos/wall.py), no restart needed.
+
 - mealplan: the members' own ``data/mealplan.db`` are merged into ``<root>/shared/mealplan/mealplan.db``
   (``mealplan/merge.py``: an evening both planned keeps both dinners until one is chosen), then renamed
   ``*.pre-share``. Needs the kitchen shared by the same members (the plan names its recipes).
@@ -38,9 +41,11 @@ from datetime import datetime
 from pathlib import Path
 
 from ..ideas.store import merge_legacy
+from ..todos.wall import FOLDER as WALL_FOLDER
 from ..util import atomic
 from ..util.db import read_only_uri
 from .home import instance_dir
+from .household import SHARES
 from .registry import find, load, load_shared, save
 from .shared import FEATURES, feature_dir
 
@@ -55,9 +60,9 @@ CONTRACTS_DB = "contracts.db"
 MEALPLAN_DB = "mealplan.db"
 IDEAS = "ideas.md"
 IDEAS_HEADER = "# Ideas\n\n"
-NO_DATA = ("messages", "jokes", "expenses", "us", "contracts")
+NO_DATA = ("messages", "jokes", "expenses", "us", "contracts", "wall")
 """Share points without per-instance data to bring along (registry entry + folder only)."""
-NO_STOP = ("messages", "ideas", "jokes", "expenses", "us", "contracts")
+NO_STOP = ("messages", "ideas", "jokes", "expenses", "us", "contracts", "wall")
 """Share points whose members may keep running during the migration (restart to turn them on)."""
 WITH_WAL = ("kitchen", "mealplan")
 """SQLite share points whose files are moved or renamed: their ``-wal``/``-shm`` go along."""
@@ -139,12 +144,23 @@ def plan(feature: str, names: list[str], root: Path) -> SharePlan:
     for n in names:
         if find(n, root) is None or not instance_dir(n, root).is_dir():
             raise ValueError(f"unknown instance {n!r} (see: jarvis-instances list)")
+    nobody = [i.name for i in load(root) if i.household]
+    if feature not in SHARES and (wrong := [n for n in names if n in nobody]):
+        raise ValueError(
+            f"{', '.join(wrong)} belongs to nobody: only {', '.join(SHARES)} can be shared with it"
+        )
+    if feature == "wall" and not set(names) & set(nobody):
+        raise ValueError(
+            "the wall needs the household's instance among its members; "
+            "first: jarvis-instances new home --household"
+        )
     if feature in NO_DATA:
         db = {
             "jokes": JOKES_DB,
             "expenses": EXPENSES_DB,
             "us": US_DB,
             "contracts": CONTRACTS_DB,
+            "wall": f"{WALL_FOLDER}/todos-*.json",
         }.get(feature, MESSAGES_DB)
         return SharePlan(feature, names, feature_dir(feature, root) / db, move=False, root=root)
     if feature == "mealplan":
@@ -436,7 +452,7 @@ def run(
     for line in lines:
         echo(line)
     if feature in NO_STOP and not restart:
-        if running:
+        if running and feature != "wall":  # the wall is picked up while they run
             echo(f"running: {', '.join(running)}; restart them to enable (or pass --restart)")
         running = []
     if running and not restart:

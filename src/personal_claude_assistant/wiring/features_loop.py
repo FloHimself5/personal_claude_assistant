@@ -35,6 +35,7 @@ def build_features(app: App) -> None:
     from zoneinfo import ZoneInfo
 
     from ..core.features_registry import feature_config, load_features
+    from ..instances.household import FEATURES as HOUSEHOLD_FEATURES
 
     settings = app.settings
     tz = ZoneInfo(settings.routines.timezone) if settings.routines.timezone else None
@@ -58,7 +59,10 @@ def build_features(app: App) -> None:
         settings, app.ctx.channels, settings.data_dir, tz, app.alert, services, notify=app.notify
     )
     fctx.active = app.features
+    household = getattr(getattr(settings, "instance", None), "household", False)
     for f in load_features():
+        if household and f.name not in HOUSEHOLD_FEATURES:
+            continue  # the shared display's Jarvis: a short list, everything else stays out
         try:
             cfg = feature_config(settings, f)
             if not f.enabled(cfg):

@@ -19,6 +19,54 @@ is optional: [wake word](#wake-word-hey-jarvis), [another machine](#screen-on-an
 3. Enter the code. The page stores the kiosk token in the browser's localStorage. Revoke with
    `uv run assistant kiosk revoke <name>` (same `JARVIS_HOME` rule); the page then shows "not paired" again.
 
+## The household's own Jarvis (`instances/household.py`, `todos/wall.py`)
+A kiosk can run on a person's Jarvis (then its chat, its usage and the to-dos on it are that person's) or on an instance that
+belongs to nobody, with the to-dos of everybody who wants them there. What such an instance can and cannot do:
+[instances.md](instances.md#household-an-instance-without-a-person). Example: `alex` (admin, the kiosk runs there today), `sam`,
+and the new instance `home`. Tell the others first: their due to-dos will hang on the wall.
+
+**Create it** (on the server):
+1. `uv run jarvis-instances new home --household --like alex`. This copies the home from `alex`: weather place, stop, light names,
+   plugs with their logins, `kiosk:` (guest Wi-Fi, brightness, wake word), speech settings and the room pictures
+   (`data/kiosk_rooms/`). It joins the shares `kitchen` and `home` if they exist, and prints what is left to do.
+2. If it says that kitchen or lights are not shared yet, run the line it prints (`jarvis-instances share kitchen alex sam home
+   --apply --restart`, the same for `home`). The data moves to the shared folder once, with a backup.
+3. Look through `~/Jarvis/instances/home/config.yaml` (short, everything is optional) and `jarvis-instances restart home`.
+4. `jarvis-instances share wall alex sam home --apply`. Nobody needs a restart, as long as everybody runs this version.
+5. Reach it from other machines: `tailscale serve --bg --https=<port> http://127.0.0.1:<port>` with the port from
+   `jarvis-instances list`; `dashboard.public_url` in its config is `https://<your host>:<port>`.
+
+**Move the display over:**
+1. A code for the page: `JARVIS_HOME=~/Jarvis/instances/home uv run assistant kiosk create "Wall"`.
+2. *Browser on the server's machine:* open `http://127.0.0.1:<port of home>/kiosk` (change the start script) and type the code. The
+   page's own settings (tiles, language, wake time) start fresh, because it is a new address. If the wake word listened on the server, set
+   `kiosk.wake_word.enabled: false` for `alex` and restart `alex`, or two Jarvis answer.
+3. *Screen on another machine:* there, set `server: https://<your host>:<port>` in `~/.config/jarvis-kiosk-screen/config.yaml`, make a
+   second code (`kiosk create "Screen agent"`), run `... kiosk_screen pair` with it, then
+   `systemctl --user restart jarvis-kiosk-screen`. The page then asks for a code: type the one from step 1. Its settings stay. Wake
+   word and brightness belong to the agent and need no change.
+4. Check: `... kiosk_screen check`, a lamp, a plug, the shopping list, "what is due today?".
+5. Later, on the old instance: `JARVIS_HOME=~/Jarvis/instances/alex uv run assistant kiosk list`, then `kiosk revoke <name>`.
+
+**The way back:** put the old address into the start script or the agent's `config.yaml`, make new codes on `alex` (`kiosk create`, page and
+agent one each), pair again, and switch `alex`'s wake word on again if step 2 switched it off. Then
+`jarvis-instances remove home`: the folder goes to `archive/`, it leaves the shares, and everybody's Jarvis deletes what it had
+published. Shared kitchen and lights stay as they are.
+
+**Everybody's to-dos.** Each person's Jarvis picks what its own kiosk would show (due today or overdue; never private-tagged ones,
+bills, notes, or what came from mails and other automations) and writes only that, as short titles with their date, to
+`<root>/shared/wall/cache/todos-<instance>.json`. The household's Jarvis reads those files, for current members of the share `wall` only,
+and never opens anybody's database.
+- **Whose it is:** the first letter in a round badge in the person's colour (`person` and `color` in `instances.yaml`). Same first
+  letter: a second one is added (Alex and Alina: `Ae`, `Ai`). Colours too close to each other: the second person gets another.
+  Asked, it says "Alex: ...". With one person on the wall there are no badges.
+- **Many to-dos:** overdue first, then by date; everybody gets the same share of the lines first; one "3 more" counts the rest.
+- **Changes** show within about five seconds, without a working event stream within a minute.
+- **A Jarvis that is down:** after 10 minutes its badge is hollow and the panel says "Sam: as of 14:05"; after 6 hours its to-dos are left out.
+- **Switch it off for yourself:** `/wall off` in your own chat, or `PUT /household/wall` (docs/app-api.md). The published lines are deleted at
+  once. It only concerns this wall: a kiosk paired with your own Jarvis shows your to-dos as before.
+- The folder is called `cache` so that backups skip it.
+
 ## Self-healing pairing (optional, off by default)
 `kiosk.auto_pair_local: true` lets a kiosk page that runs **on the server's own machine** get a new kiosk token
 without a code, e.g. after the instance's data was replaced and the old pairing is gone. The page calls

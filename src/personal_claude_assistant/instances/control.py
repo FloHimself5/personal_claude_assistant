@@ -20,7 +20,7 @@ from typing import Any
 
 from . import overrides
 from .home import instance_dir, jarvis_root
-from .registry import ADMIN, ROLES, Instance, load, load_admin, role_of, save
+from .registry import ADMIN, HOUSEHOLD, ROLES, USER, Instance, load, load_admin, role_of, save
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +48,8 @@ def set_role(name: str, role: str, root: Path | None = None) -> list[str]:
     inst = next((i for i in items if i.name == name), None)
     if inst is None:
         raise LookupError(f"unknown instance {name!r}")
+    if inst.household:
+        raise ValueError(f"{name} is the household's instance: it belongs to nobody and keeps its role")
     admin = load_admin(root)
     lines = []
     if role == ADMIN:
@@ -153,7 +155,8 @@ def restart_needed(settings: Any) -> bool:
     inst = settings.instance
     if inst.managed:
         try:
-            return role_of(settings.base_dir.name) != inst.role
+            role = role_of(settings.base_dir.name)
+            return (USER if role == HOUSEHOLD else role) != inst.role
         except OSError:
             return False
     return False

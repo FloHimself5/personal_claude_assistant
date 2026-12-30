@@ -133,6 +133,10 @@ def main(argv: list[str] | None = None) -> None:
         settings = load_settings(args.config)
     except FileNotFoundError as e:
         sys.exit(str(e))
+    if settings.instance.household and not (args.list or args.revoke):
+        sys.exit(
+            "The household's Jarvis has no phone app. Pair a display: uv run assistant kiosk create <name>"
+        )
     store = DeviceStore(settings.data_dir / "app.db")
     try:
         if args.list:

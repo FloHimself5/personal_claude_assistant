@@ -35,15 +35,19 @@ def household_safe(t: Todo) -> bool:
     return (t.project or "").strip().lower() not in PRIVATE_PROJECTS
 
 
+def select(rows: list[Todo], now: datetime) -> tuple[list[Todo], list[Todo]]:
+    """(due today or overdue, slipped) of the household-safe ones, each in the order they are shown."""
+    groups = group_todos([t for t in rows if household_safe(t)], now)
+    slipped = [t for t in groups["Overdue"] if is_slipped(t, now)]
+    ids = {t.id for t in slipped}
+    return [t for t in [*groups["Overdue"], *groups["Today"]] if t.id not in ids], slipped
+
+
 def kiosk_todos(rows: list[Todo], now: datetime) -> dict[str, Any]:
     """`{items (<= 7, overdue first), today, slipped, slipped_items}`; `today` counts every eligible item
     due today or overdue (not just the 7 listed), for the idle screen's one-line count."""
-    safe = [t for t in rows if household_safe(t)]
-    groups = group_todos(safe, now)
-    slipped = [t for t in groups["Overdue"] if is_slipped(t, now)]
-    slipped_ids = {t.id for t in slipped}
-    due = [t for t in [*groups["Overdue"], *groups["Today"]] if t.id not in slipped_ids]
-    overdue_ids = {t.id for t in groups["Overdue"]}
+    due, slipped = select(rows, now)
+    overdue_ids = {t.id for t in group_todos(due, now)["Overdue"]}
     items = [
         {
             "id": t.id,

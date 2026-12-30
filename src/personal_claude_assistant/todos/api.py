@@ -63,7 +63,16 @@ def _texts(data: dict[str, Any]) -> None:
             raise HTTPException(400, f"{key} must be text")
 
 
-def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json: ReadJson, cap: int) -> None:
+def add_todo_routes(
+    router: APIRouter,
+    store: TodoStore,
+    authed: Any,
+    read_json: ReadJson,
+    cap: int,
+    wall: Callable[[], dict[str, Any]] | None = None,
+) -> None:
+    """`wall`: what a kiosk gets on the household's instance (`wall.WallReader.view`, everybody's to-dos)."""
+
     def replay(cid: Any) -> dict[str, Any] | None:
         """A repeated `client_id` (an offline add the phone re-sent) returns the first result; the id is kept
         in the database, so it survives a restart."""
@@ -109,6 +118,8 @@ def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json:
         automation items waiting to be accepted instead. A kiosk device gets the household-safe selection
         (`kiosk_view.kiosk_todos`: due today / overdue, max 7, plus `today`, `slipped`, `slipped_items`)."""
         if getattr(device, "is_kiosk", False):
+            if wall is not None:
+                return wall()
             return kiosk_todos(store.list("open"), datetime.now())
         if inbox:
             return {**listing(), "items": todo_dicts(store.list(inbox=True))}

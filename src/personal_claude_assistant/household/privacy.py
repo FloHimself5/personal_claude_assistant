@@ -41,6 +41,10 @@ class Facts:
     vault: bool = False
     kiosk: bool = False
     """A shared display is paired with this Jarvis."""
+    display: bool = False
+    """There is a household instance: the display at home has a Jarvis of its own that belongs to nobody."""
+    wall: str = ""
+    """My to-dos on that display: "on", "off" (I switched it off), "" (it does not show mine)."""
     care: bool = False
     """Medication reminders run (a refill goes on the shopping list by its name)."""
     dormant: set[str] = field(default_factory=set)
@@ -123,8 +127,12 @@ def rows(f: Facts) -> list[Row]:
     ))  # fmt: skip
     add("todos", ("To-dos and reminders", "Aufgaben und Erinnerungen"), (
         ("Those the display at home shows or reads out, to anybody in the room (see there).",
-         "Die, die das Display zu Hause zeigt oder vorliest, für jeden im Raum (siehe dort).") if f.kiosk else None
-    ), ("All your to-dos and reminders.", "Alle deine Aufgaben und Erinnerungen."))  # fmt: skip
+         "Die, die das Display zu Hause zeigt oder vorliest, für jeden im Raum (siehe dort).")
+        if f.kiosk or f.wall == "on" else None
+    ), _join(("All your to-dos and reminders.", "Alle deine Aufgaben und Erinnerungen."), (
+        "For the display, a small shared file with the titles and due dates of those it shows.",
+        "Für das Display eine kleine gemeinsame Datei mit Titel und Fälligkeit derer, die es zeigt.",
+    ) if f.wall == "on" else None))  # fmt: skip
     add("notes", ("Notes and journal", "Notizen und Tagebuch"), None, (
         "All your notes and journal lines, unencrypted.", "Alle deine Notizen und Tagebuchzeilen, unverschlüsselt.",
     ))  # fmt: skip
@@ -227,20 +235,79 @@ def rows(f: Facts) -> list[Row]:
         ("The key to the lights and, if you use plugs, their power use over time.",
          "Der Schlüssel für das Licht und, falls du Steckdosen nutzt, deren Verbrauch über die Zeit."),
         whole="home" in s)  # fmt: skip
-    out.append(Row("kiosk", ("Display at home", "Display zu Hause"), PARTLY, (
-        "Anybody in the room, also visitors, sees and controls the shopping list, lights, plugs and room pictures, and "
-        "sees weather, departures and your to-dos that are due (not mail, not what Jarvis added itself, not the project "
-        "\"private\"). Asked, it reads out all your open to-dos. Its quiet line names a running timer, a late train, "
-        "lamps left on at night and the weather. It never shows calendar, mail, money, health or your chats.",
-        "Jeder im Raum, auch Besuch, sieht und bedient Einkaufsliste, Licht, Steckdosen und Raumbilder und sieht "
-        "Wetter, Abfahrten und deine fälligen Aufgaben (nicht aus Mails, nicht was Jarvis selbst angelegt hat, nicht das "
-        "Projekt \"privat\"). Auf Nachfrage liest es alle deine offenen Aufgaben vor. Die ruhige Zeile nennt einen "
-        "laufenden Timer, einen verspäteten Zug, nachts angelassene Lampen und das Wetter. Kalender, Mail, Geld, "
-        "Gesundheit und deine Chats zeigt es nie.",
-    ), (
-        "What is said to the display, as its own chat.", "Was zu dem Display gesagt wird, als eigener Chat.",
-    )) if f.kiosk else Row("kiosk", ("Display at home", "Display zu Hause"), OFF, UNUSED, UNUSED))  # fmt: skip
+    out.append(_display(f))
     return out
+
+
+DISPLAY: Text = ("Display at home", "Display zu Hause")
+_DUE: Text = (
+    '(not mail, not what Jarvis added itself, no bills, not the project "private")',
+    '(nicht aus Mails, nicht was Jarvis selbst angelegt hat, keine Rechnungen, nicht das Projekt "privat")',
+)
+_LINE: Text = (
+    "Its quiet line names a running timer, a late train, lamps left on at night and the weather.",
+    "Die ruhige Zeile nennt einen laufenden Timer, einen verspäteten Zug, nachts angelassene Lampen und das Wetter.",
+)
+_ROOM: Text = (
+    "Anybody in the room, also visitors, sees and controls the shopping list, lights, plugs and room pictures, and "
+    "sees weather and departures.",
+    "Jeder im Raum, auch Besuch, sieht und bedient Einkaufsliste, Licht, Steckdosen und Raumbilder und sieht Wetter "
+    "und Abfahrten.",
+)
+_OWN: Text = (
+    f"It also shows your to-dos that are due {_DUE[0]}, and reads them out when asked. It never shows calendar, mail, "
+    "money, health or your chats.",
+    f"Es zeigt auch deine fälligen Aufgaben {_DUE[1]} und liest sie auf Nachfrage vor. Kalender, Mail, Geld, "
+    "Gesundheit und deine Chats zeigt es nie.",
+)
+_NOBODY: Text = (
+    "The display has a Jarvis of its own that belongs to nobody: it has no access to your calendar, mail, money, "
+    "health, notes, location or chats.",
+    "Das Display hat einen eigenen Jarvis, der niemandem gehört: Er hat keinen Zugang zu deinem Kalender, deiner Mail, "
+    "deinem Geld, deiner Gesundheit, deinen Notizen, deinem Standort oder deinen Chats.",
+)
+_WALL: dict[str, Text] = {
+    "on": (
+        f"Your Jarvis gives it your to-dos that are due {_DUE[0]}: a short title, the date and that it is yours. It "
+        "shows them with your initial and says them with your name when anybody asks; then they also go to Claude. You "
+        "can switch this off for yourself.",
+        f"Dein Jarvis gibt ihm deine fälligen Aufgaben {_DUE[1]}: einen kurzen Titel, das Datum und dass sie deine "
+        "sind. Es zeigt sie mit deinem Buchstaben und nennt sie mit deinem Namen, wenn jemand fragt; dann gehen sie "
+        "auch an Claude. Du kannst das für dich ausschalten.",
+    ),
+    "off": (
+        "It shows none of your to-dos, because you switched that off.",
+        "Es zeigt keine deiner Aufgaben, weil du das ausgeschaltet hast.",
+    ),
+    "": ("It shows none of your to-dos.", "Es zeigt keine deiner Aufgaben."),
+}
+
+
+def _display(f: Facts) -> Row:
+    """The display may run on a person's own Jarvis (`kiosk`), on the household's (`display`), or both."""
+    if not (f.kiosk or f.display):
+        return Row("kiosk", DISPLAY, OFF, UNUSED, UNUSED)
+    own: Text | None = None
+    if f.kiosk:
+        paired: Text = (
+            "A display is paired with your own Jarvis. ",
+            "Ein Display ist mit deinem eigenen Jarvis verbunden. ",
+        )
+        own = (paired[0] + _OWN[0], paired[1] + _OWN[1]) if f.display else _OWN
+    neutral = _join(_NOBODY, _WALL[f.wall]) if f.display else None
+    return Row(
+        "kiosk",
+        DISPLAY,
+        PARTLY,
+        _join(_ROOM, _LINE, neutral, own),
+        _join(
+            (
+                "What is said to the display, as its own chat.",
+                "Was zu dem Display gesagt wird, als eigener Chat.",
+            ),
+            ("It does not lie with your data.", "Er liegt nicht bei deinen Daten.") if not f.kiosk else None,
+        ),
+    )
 
 
 def notes(f: Facts) -> list[Text]:
@@ -358,16 +425,29 @@ def share_facts(settings: Any) -> tuple[str, dict[str, str], dict[str, list[str]
     """(this instance, instance -> person, share point -> other members), as the instance started with them."""
     if not settings.instance.managed:
         return "me", {}, {}
-    from ..instances.registry import load
+    from ..instances.registry import load_people
     from ..instances.shared import members
 
     me = settings.base_dir.name
     try:
-        people = {i.name: i.display_name for i in load()}
+        people = {i.name: i.display_name for i in load_people()}
     except Exception:  # noqa: BLE001 - a broken registry must not stop the instance
         people = {}
-    shares = {p: members(p) for p in SHARE_POINTS}
+    # the household's instance is nobody who could see something (see `has_household` for the display)
+    shares = {p: [n for n in members(p) if n in people or not people] for p in SHARE_POINTS}
     return me, people, {p: [n for n in ns if n != me] for p, ns in shares.items() if me in ns and len(ns) > 1}
+
+
+def has_household(settings: Any) -> bool:
+    """Whether a household instance exists on this machine; not readable counts as yes."""
+    if not settings.instance.managed:
+        return False
+    from ..instances.registry import load
+
+    try:
+        return any(i.household for i in load())
+    except Exception:  # noqa: BLE001
+        return True
 
 
 def has_kiosk(settings: Any) -> bool:
@@ -442,6 +522,9 @@ def collect(
         f.on.add("home")
     f.care = running("routines_care")
     f.kiosk = has_kiosk(settings)
+    f.display = has_household(settings)
+    if (pub := get("wall_todos")) is not None and pub.available:
+        f.wall = "on" if pub.show else "off"
     f.history_days = float(getattr(getattr(settings, "location", None), "history_days", 7))
     f.vault = running("vault")
     if (lists := get("lists")) is not None:

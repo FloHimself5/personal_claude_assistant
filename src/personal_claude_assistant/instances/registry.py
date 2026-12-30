@@ -16,6 +16,9 @@ FIRST_PORT = 8787
 FILE_NAME = "instances.yaml"
 ADMIN, USER = "admin", "user"
 ROLES = (ADMIN, USER)
+"""The roles of a person's instance (what ``jarvis-instances role`` can set)."""
+HOUSEHOLD = "household"
+"""Role of the instance that belongs to nobody (instances/household.py); set when it is created."""
 
 
 @dataclass
@@ -28,7 +31,12 @@ class Instance:
     """Display name of the person this Jarvis belongs to (messages share point); empty: the name
     capitalised (see ``display_name``)."""
     role: str = ""
-    """``admin`` or ``user``; empty: see ``role_of`` (the ``admin:`` instance, else admin)."""
+    """``admin``, ``user`` or ``household``; empty: see ``role_of`` (the ``admin:`` instance, else admin)."""
+
+    @property
+    def household(self) -> bool:
+        """Belongs to nobody: never counted among the people."""
+        return self.role == HOUSEHOLD
 
     @property
     def display_name(self) -> str:
@@ -66,9 +74,14 @@ def load(root: Path | None = None) -> list[Instance]:
     return out
 
 
+def load_people(root: Path | None = None) -> list[Instance]:
+    """The instances that belong to a person (everything but a household instance)."""
+    return [i for i in load(root) if not i.household]
+
+
 def _role(value: object) -> str:
     v = str(value or "").strip().lower()
-    return v if v in ROLES else ""
+    return v if v in (*ROLES, HOUSEHOLD) else ""
 
 
 def load_admin(root: Path | None = None) -> str:
@@ -89,7 +102,7 @@ def role_of(name: str, root: Path | None = None) -> str:
 
 def admin_instance(root: Path | None = None) -> Instance | None:
     """The instance that gets system notices: ``admin:``, else the first one with ``role: admin``."""
-    items = load(root)
+    items = load_people(root)
     admin = load_admin(root)
     return next((i for i in items if i.name == admin), None) or next(
         (i for i in items if i.role == ADMIN), None
