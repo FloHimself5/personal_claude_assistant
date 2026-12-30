@@ -27,7 +27,7 @@ and the new instance `home`. Tell the others first: their due to-dos will hang o
 
 **Create it** (on the server):
 1. `uv run jarvis-instances new home --household --like alex`. This copies the home from `alex`: weather place, stop, light names,
-   plugs with their logins, `party:`, `kiosk:` (guest Wi-Fi, brightness, wake word), speech settings and the room pictures
+   plugs with their logins, `party:`, `kiosk:` (guest Wi-Fi, brightness, wake word), the chat model, speech settings and the room pictures
    (`data/kiosk_rooms/`). It joins the shares `kitchen` and `home` if they exist, and prints what is left to do.
 2. If it says that kitchen or lights are not shared yet, run the line it prints (`jarvis-instances share kitchen alex sam home
    --apply --restart`, the same for `home`). The data moves to the shared folder once, with a backup.
@@ -47,6 +47,13 @@ and the new instance `home`. Tell the others first: their due to-dos will hang o
    word and brightness belong to the agent and need no change.
 4. Check: `... kiosk_screen check`, a lamp, a plug, the shopping list, "what is due today?".
 5. Later, on the old instance: `JARVIS_HOME=~/Jarvis/instances/alex uv run assistant kiosk list`, then `kiosk revoke <name>`.
+
+**What is different for whoever talks to it.** Shopping, timers, lamps, light groups ("TV lights"), plugs also by their other names, departures,
+the party, brightness and guest Wi-Fi work as on the person's Jarvis. Not the same:
+- a light group made at the display is known there only, not in the phones' chats (the ones that existed were copied);
+- a trip "to work" or to another place somebody saved in their app is not known: say the address or the stop;
+- what it puts on the shopping list says "added by home".
+Neither tells the weather, dims the screen or says the Wi-Fi password when asked: these are tiles and buttons.
 
 **The way back:** put the old address into the start script or the agent's `config.yaml`, make new codes on `alex` (`kiosk create`, page and
 agent one each), pair again, and switch `alex`'s wake word on again if step 2 switched it off. Then

@@ -14,7 +14,7 @@ import pytest
 import yaml
 
 from personal_claude_assistant.app_api.devices import DeviceStore
-from personal_claude_assistant.config import load_settings
+from personal_claude_assistant.config import Settings, load_settings
 from personal_claude_assistant.core.kiosk import KIOSK_TOOLS
 from personal_claude_assistant.household import privacy
 from personal_claude_assistant.instances import cli, household, registry
@@ -44,10 +44,23 @@ ALEX = {
     "notifications": {"language": "de"},
     "routines": {"timezone": "Europe/Berlin", "weather": {"city": "Musterstadt"}},
     "transit": {"enabled": True, "home": "Musterplatz"},
-    "smarthome": {"enabled": True, "aliases": {"Corner": ["Lamp A"]}, "auto": {"enabled": True}},
+    "agent": {"model": "sonnet"},
+    "smarthome": {
+        "enabled": True,
+        "aliases": {"TV lights": ["Lamp One", "Floor Spot"]},
+        "auto": {"enabled": True},
+    },
     "plugs": {
         "enabled": True,
-        "devices": [{"name": "Kettle", "host": "192.0.2.7", "password_env": "KETTLE_PASSWORD"}],
+        "devices": [
+            {
+                "name": "Kettle",
+                "host": "192.0.2.7",
+                "password_env": "KETTLE_PASSWORD",
+                "aliases": ["Tea"],
+                "gen": 3,
+            }
+        ],
         "alerts": [{"plug": "Kettle", "enabled": True}],
     },
     "kiosk": {"guest_wifi": {"ssid": "Guests", "password": "correct-horse"}},
@@ -126,8 +139,9 @@ def test_one_command_takes_over_the_home_and_nothing_about_the_person(root, home
     assert raw["instance"] == {"household": True}
     assert raw["routines"]["weather"]["city"] == "Musterstadt" and raw["transit"]["home"] == "Musterplatz"
     assert raw["plugs"] == {"devices": ALEX["plugs"]["devices"]}  # not its alerts: they would come twice
-    assert raw["smarthome"] == {"aliases": {"Corner": ["Lamp A"]}}
+    assert raw["smarthome"] == {"aliases": ALEX["smarthome"]["aliases"]}
     assert raw["kiosk"]["guest_wifi"]["ssid"] == "Guests" and raw["party"] == ALEX["party"]
+    assert raw["agent"] == {"model": "sonnet"}  # the one that answers at the kiosk today
     assert raw["dashboard"]["public_url"] == "https://jarvis.example.net:8789"
     assert not {"calendar", "health", "mail_listener", "channels"} & set(raw)
     assert (home / ".env").read_text() == "KETTLE_PASSWORD=steam\n"
@@ -628,3 +642,131 @@ async def test_party_at_the_households_kiosk(root, home, monkeypatch, offline, e
 
         await _until(over)
         assert tree.on is True  # as before
+
+
+def test_the_language_and_the_place_as_the_person_really_uses_them(root):
+    """Chosen in the app, or saved as a place: not in config.yaml, but what the kiosk goes by today."""
+    alex = root / "instances" / "alex"
+    raw = {**ALEX, "transit": {"enabled": True}, "location": {"enabled": True}}
+    (alex / "config.yaml").write_text(yaml.safe_dump(raw))
+    (alex / "data" / "app_settings.json").write_text('{"language": "en"}')
+    con = sqlite3.connect(alex / "data" / "state.db")
+    con.execute("CREATE TABLE location_zones (name TEXT, lat REAL, lon REAL)")
+    con.execute("INSERT INTO location_zones VALUES ('gym', 1, 2), ('Home', 51.5, 7.5)")
+    con.commit()
+    con.close()
+    out = household.like(alex, 8790)
+    assert out["notifications"] == {"language": "en"}
+    assert out["routines"]["weather"] == {"city": "Musterstadt", "lat": 51.5, "lon": 7.5}
+    assert "gym" not in json.dumps(out)
+    assert household.profile(out, Settings.model_fields)["transit"]["enabled"] is True
+    off = household.like(root / "instances" / "sam", 8790)  # nothing there: nothing switched on by itself
+    assert household.profile(off, Settings.model_fields)["transit"]["enabled"] is False
+
+
+async def _say(run, tool, **args):
+    """What the kiosk's Jarvis gets when it uses a tool."""
+    options = run.app.agent._options(None, "p", None, session_key="app:kiosk:1")
+    assert tool in options.allowed_tools, tool
+    _, server, name = tool.split("__")
+    entry = options.mcp_servers[server]["instance"].get_request_handler("tools/call")
+    result = await entry.handler(None, entry.params_type(name=name, arguments=args))
+    return result.content[0].text
+
+
+async def test_the_kiosk_can_do_the_same_as_on_the_persons_instance(root, monkeypatch, offline, equipment):
+    """Every spoken thing once on the admin's Jarvis and once on the household's one."""
+    from personal_claude_assistant.transit.client import Departure, Place
+    from personal_claude_assistant.transit.efa import EfaClient
+    from personal_claude_assistant.wiring import features
+
+    bridge, tree = equipment
+
+    async def locations(self, query, results=1):
+        return [Place(query, "de:1")]
+
+    async def departures(self, stop, limit=8, *a, **k):
+        when = datetime(2026, 1, 1, 18, 4).astimezone()
+        return [Departure(when, when, "U79", "Altstadt", delay_min=3)]
+
+    def weather(settings, *a):
+        async def fetch():
+            return {
+                "city": settings.routines.weather.city,
+                "min": 1,
+                "max": 6,
+                "rain_pct": 30,
+                "sky": "cloudy",
+            }
+
+        return fetch
+
+    monkeypatch.setattr(features, "_weather_fn", weather)
+    monkeypatch.setattr(features, "_hourly_fn", lambda *a: None)
+    monkeypatch.setattr(features, "_forecast_fn", lambda *a: None)
+    monkeypatch.setattr(EfaClient, "locations", locations)
+    monkeypatch.setattr(EfaClient, "departures", departures)
+    alex = root / "instances" / "alex"
+    raw = {**ALEX, "app": {"enabled": True, "user_id": "u"}, "channels": {"discord": {"enabled": False}},
+           "kitchen": {"enabled": True}}  # fmt: skip
+    raw |= {k: {"enabled": False} for k in ("health", "calendar", "credits", "connectivity", "doctor")}
+    raw["smarthome"] = {k: v for k, v in ALEX["smarthome"].items() if k != "auto"}
+    raw["plugs"] = {**ALEX["plugs"], "alerts": []}
+    (alex / "config.yaml").write_text(yaml.safe_dump(raw))
+    assert cli.main(["new", "home", "--household", "--like", "alex", "--no-service"]) == 0
+    before, after = Running(alex, monkeypatch), Running(root / "instances" / "home", monkeypatch)
+
+    def tools(run):
+        return set(run.app.agent._options(None, "p", None, session_key="app:kiosk:1").allowed_tools)
+
+    assert tools(before) == tools(after) == KIOSK_TOOLS
+    assert before.settings.agent.model == after.settings.agent.model
+    assert before.app.agent.resolve_model(None) == after.app.agent.resolve_model(None)
+
+    async def both(tool, same=True, **args):
+        out = []
+        for run in (before, after):
+            bridge.at.clear()
+            tree.on = False
+            out.append((await _say(run, tool, **args), len(bridge.at), tree.on))
+        assert not same or out[0] == out[1], (tool, args)
+        return out[1]
+
+    text, switched, _ = await both("mcp__home__light_set", target="TV lights", on=False)
+    assert switched == 2 and "TV lights" in text  # one name, two lamps
+    assert (await both("mcp__home__light_set", target="TV lights", brightness=30))[1]
+    assert (await both("mcp__home__light_set", target="Lamp Two", on=True))[1]
+    assert "TV lights" in (await both("mcp__home__home_status"))[0]
+    await both("mcp__home__scene_activate", scene="Nowhere")
+    assert (await both("mcp__plugs__plug_set", name="Tea", on=True))[2] is True  # by its alias
+    assert "Kettle" in (await both("mcp__plugs__plug_status"))[0]
+    assert "U79" in (await both("mcp__transit__departures"))[0]
+    await both("mcp__device__set_timer", minutes=5)
+    await both("mcp__device__set_alarm", time="07:00")
+
+    # a group made by voice works at once, and is still there after a restart
+    made = await both("mcp__homegroups__light_group", name="Reading", members=["Lamp One", "Lamp Two"])
+    assert "Reading" in made[0]
+    assert (await both("mcp__home__light_set", target="Reading", on=True))[1]
+    home = root / "instances" / "home"
+    monkeypatch.setenv("JARVIS_HOME", str(home))
+    assert set(load_settings().smarthome.aliases) == {"TV lights", "Reading"}
+
+    # one shopping list
+    await _say(before, "mcp__kitchen__shopping_add", name="Oat milk")
+    assert "Oat milk" in await _say(after, "mcp__kitchen__shopping_list")
+    await _say(after, "mcp__kitchen__shopping_add", name="Bread")
+    assert "Bread" in await _say(before, "mcp__kitchen__shopping_list")
+
+    async with before, after:  # what the page itself shows: the same routes answer
+        for path in ("/kiosk/glance", "/kiosk/display", "/kiosk/wifi", "/kiosk/rooms", "/home", "/plugs"):
+            got = []
+            for run in (before, after):
+                got.append(await run.http.get(f"/api/v1{path}", headers=run.device("kiosk")))
+            assert got[0].status_code == got[1].status_code == 200, path
+            seen = [r.json() for r in got]
+            for g in seen:
+                g.pop("time", None)
+            assert seen[0] == seen[1], path
+            if path == "/kiosk/glance":
+                assert seen[1]["weather"]["max"] == 6 and seen[1]["departures"]["items"]

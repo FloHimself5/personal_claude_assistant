@@ -10,14 +10,18 @@ member of anything between people (every share point but ``SHARES``), whatever `
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
+import sqlite3
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 import yaml
+
+from ..util.db import read_only_uri
 
 SHARES = ("kitchen", "home", "wall")
 """The only share points a household instance can belong to."""
@@ -36,7 +40,9 @@ KEEP: dict[str, tuple[str, ...] | None] = {
     "notifications": ("language",),
     "logging": ("dir", "keep_days", "level", "stdout_level"),
     "routines": ("timezone", "weather"),
-    "transit": ("provider", "efa_url", "api_url", "home", "home_stop_id", "products", "rate_per_minute"),
+    "transit": (
+        "enabled", "provider", "efa_url", "api_url", "home", "home_stop_id", "products", "rate_per_minute",
+    ),
     "smarthome": ("hue", "aliases"),
     "plugs": ("devices", "timeout_seconds"),
     "kiosk": None,
@@ -52,11 +58,10 @@ FEATURES = frozenset(
 )
 """Registered features a household instance may build."""
 
-PLACE = {
-    k: KEEP[k]
-    for k in ("notifications", "routines", "transit", "smarthome", "plugs", "kiosk", "party", "media", "tts")
-}
-"""What ``new --household --like <name>`` copies from an instance: the home's equipment and where it is."""
+_COPIED = ("notifications", "routines", "transit", "smarthome", "plugs", "kiosk", "party", "media", "tts")
+PLACE = {**{k: KEEP[k] for k in _COPIED}, "agent": ("model", "models")}
+"""What ``new --household --like <name>`` copies from an instance: the home's equipment, where it is, and
+the model that answers at its kiosk today."""
 
 
 def _pick(raw: dict[str, Any], keep: dict[str, tuple[str, ...] | None]) -> dict[str, Any]:
@@ -77,13 +82,15 @@ def profile(raw: dict[str, Any], sections: dict[str, Any]) -> dict[str, Any]:
     an ``enabled`` switch that is not needed here is switched off, whatever its default."""
     out = _pick(raw, KEEP)
     transit, plugs = out.get("transit") or {}, out.get("plugs") or {}
+    weather = (out.get("routines") or {}).get("weather") or {}
+    stop = transit.get("home") or transit.get("home_stop_id") or (transit.get("enabled") and "lat" in weather)
     on = {
         "dashboard": True,
         "app": True,
         "kitchen": True,
         "smarthome": True,
         "device_actions": True,
-        "transit": bool(transit.get("home") or transit.get("home_stop_id")),
+        "transit": bool(stop) and transit.get("enabled") is not False,
         "plugs": bool(plugs.get("devices")),
     }
     for name, info in sections.items():
@@ -196,6 +203,32 @@ def _load(path: Path) -> dict[str, Any]:
     return raw if isinstance(raw, dict) else {}
 
 
+def _json(path: Path) -> dict[str, Any]:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _saved_home(db: Path) -> dict[str, Any] | None:
+    """Where the home is, when it was only saved as the place "home": that one row, nothing about where
+    anybody was. The departures at the person's own kiosk start there."""
+    if not db.is_file():
+        return None
+    try:
+        con = sqlite3.connect(read_only_uri(db), uri=True, timeout=5)
+        try:
+            row = con.execute(
+                "SELECT lat, lon FROM location_zones WHERE name='home' COLLATE NOCASE"
+            ).fetchone()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return None
+    return {"lat": row[0], "lon": row[1]} if row else None
+
+
 def like(home: Path, port: int) -> dict[str, Any]:
     """The home's equipment from another instance's folder: its config with the admin console's changes and
     "Set home here" (weather place, stop) applied. No name, account or anything else about its person."""
@@ -204,7 +237,13 @@ def like(home: Path, port: int) -> dict[str, Any]:
 
     raw = overrides.merge(_load(home / "config.yaml"), overrides.load(home))
     out = _pick(raw, PLACE)
-    if place := load_home(home / "data"):
+    lang = _json(home / "data" / "app_settings.json").get("language")  # chosen in the app: beats the config
+    if lang in ("de", "en"):
+        out["notifications"] = {"language": lang}
+    place = load_home(home / "data")
+    if place is None and (raw.get("location") or {}).get("enabled"):
+        place = _saved_home(home / "data" / "state.db")
+    if place:
         weather = dict((out.get("routines") or {}).get("weather") or {})
         weather |= {"lat": place["lat"], "lon": place["lon"]}
         if place.get("label"):

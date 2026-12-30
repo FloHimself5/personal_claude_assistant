@@ -76,6 +76,12 @@ def _make_warnings_transit(settings, alert, calendar, todo_store, location=None)
             client = EfaClient(tc.efa_url, tc.products, limiter)
         away = location.away_position if location is not None else None
         home_pos = location.home_position if location is not None else None
+        if settings.instance.household and not (tc.home or tc.home_stop_id):
+            w = rt.weather  # no stop named: the one nearest to the home's place
+
+            def home_pos():
+                return (w.lat, w.lon) if w.lat is not None and w.lon is not None else None
+
         tr = TransitService(
             tc,
             client,

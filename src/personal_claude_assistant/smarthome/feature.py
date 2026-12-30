@@ -115,7 +115,10 @@ class SmarthomeGroupsFeature(Feature):
         from .groups import AliasManager
 
         self.settings, self.channels = ctx.settings, ctx.channels
-        self.mgr = AliasManager(home, ctx.settings.base_dir, ctx.settings.instance.role, ctx.channels)
+        inst = ctx.settings.instance
+        # the household's display may name groups of the home's own lamps; they are kept in its own folder
+        role = "admin" if inst.household else inst.role
+        self.mgr = AliasManager(home, ctx.settings.base_dir, role, ctx.channels)
         self.mgr.register()
         return self.mgr
 
