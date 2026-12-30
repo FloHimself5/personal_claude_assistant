@@ -43,7 +43,7 @@ def test_launcher_never_passes_real_credentials_or_touches_the_real_root():
     text = SCRIPT.with_name("run_kiosk_demo.sh").read_text(encoding="utf-8")
     assert 'JARVIS_ROOT="${JARVIS_DEMO_ROOT:-$HOME/Jarvis-demo}"' in text
     assert "unset DISCORD_TOKEN ANTHROPIC_API_KEY" in text
-    assert "--instance demo" in text and "JARVIS_DEMO=1" in text
+    assert "demo_server.py" in text and "JARVIS_DEMO=1" in text  # it only ever runs the instance "demo"
     assert "~/Jarvis/" not in text and "/Jarvis/instances" not in text.replace("$JARVIS_ROOT/instances", "")
 
 

@@ -1,0 +1,13 @@
+// Gradle init script for make_media.py: the same app, numbered one release lower, so that the video can update it.
+//   ./gradlew -I ../scripts/screenshots/older_app.gradle -PolderName=0.8.16 :app:assembleDebug
+allprojects { p ->
+    p.plugins.withId('com.android.application') {
+        def parts = p.extensions.getByName('androidComponents')
+        parts.onVariants(parts.selector().all()) { variant ->
+            variant.outputs.each { out ->
+                out.versionCode.set(out.versionCode.get() - 1)
+                out.versionName.set(p.property('olderName'))
+            }
+        }
+    }
+}

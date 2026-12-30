@@ -9,7 +9,7 @@ cd "$(dirname "$0")/../.."
 export JARVIS_ROOT="${JARVIS_DEMO_ROOT:-$HOME/Jarvis-demo}"
 export JARVIS_HOME="$JARVIS_ROOT/instances/demo"
 export JARVIS_DEMO=1
-PORT=8799
+PORT="${JARVIS_DEMO_PORT:-8799}"
 
 # no real credentials from the calling shell
 unset DISCORD_TOKEN ANTHROPIC_API_KEY BRAVE_API_KEY DASHBOARD_TOKEN ZEPP_EMAIL ZEPP_PASSWORD \
@@ -25,7 +25,7 @@ seed_demo.check_env_file(Path("$JARVIS_HOME/.env"))
 PY
 fi
 
-uv run assistant --instance demo &
+uv run python scripts/screenshots/demo_server.py &
 SERVER=$!
 trap 'kill "$SERVER" 2>/dev/null || true; wait "$SERVER" 2>/dev/null || true' EXIT INT TERM
 

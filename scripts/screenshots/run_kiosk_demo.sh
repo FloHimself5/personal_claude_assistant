@@ -12,7 +12,7 @@ cd "$(dirname "$0")/../.."
 export JARVIS_ROOT="${JARVIS_DEMO_ROOT:-$HOME/Jarvis-demo}"
 export JARVIS_HOME="$JARVIS_ROOT/instances/demo"
 export JARVIS_DEMO=1
-PORT=8799
+PORT="${JARVIS_DEMO_PORT:-8799}"
 URL="http://localhost:$PORT/kiosk"
 PROFILE="$JARVIS_ROOT/chrome-kiosk-profile"
 SHOT=""
@@ -38,7 +38,7 @@ uv run python scripts/screenshots/kiosk_demo_config.py "$JARVIS_HOME/config.yaml
 CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
 [ -x "$CHROME" ] || { echo "Chrome not found at $CHROME (set CHROME=...)" >&2; exit 1; }
 
-uv run assistant --instance demo &
+uv run python scripts/screenshots/demo_server.py &
 SERVER=$!
 cleanup() {
   kill "$SERVER" 2>/dev/null || true

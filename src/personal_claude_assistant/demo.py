@@ -51,7 +51,7 @@ def install(app: Any) -> None:
 
 # ---- agent --------------------------------------------------------------------------------------
 
-ROUTE_REPLY = "Leave by 10:08 for the design sync; the S7 at 10:14 is 3 min late. Here is the drive."
+ROUTE_REPLY = "Leave by 10:08 for the design sync; the T2 at 10:14 is 3 min late. Here is the drive."
 
 CANNED = (
     (
@@ -72,11 +72,12 @@ def route_card() -> Any:
     """The fictional route card shown with the canned route answer (and seeded into the chat history)."""
     from .core.interfaces import Card, CardButton
 
-    pts = [(51.2000, 7.1000), (51.2040, 7.1090), (51.2095, 7.1130), (51.2160, 7.1260), (51.2210, 7.1420),
-           (51.2250, 7.1590), (51.2310, 7.1700), (51.2380, 7.1780)]  # fmt: skip
+    # an invented drive in the empty South Pacific: a map that loads by accident shows no real place
+    pts = [(-48.9000, -123.4000), (-48.8960, -123.3860), (-48.8905, -123.3800), (-48.8840, -123.3600),
+           (-48.8790, -123.3350), (-48.8750, -123.3080), (-48.8690, -123.2900), (-48.8620, -123.2780)]  # fmt: skip
     data = {
         "origin": "Home",
-        "destination": "Studio Lindenhof",
+        "destination": "Studio Larkspur",
         "minutes": 24,
         "delay_min": 3,
         "km": 11.8,
@@ -88,7 +89,7 @@ def route_card() -> Any:
         "maps_url": "https://example.invalid/route",
     }
     return Card(
-        title="🚗 Home → Studio Lindenhof",
+        title="🚗 Home → Studio Larkspur",
         subtitle="24 min, 11.8 km (+3 min traffic); leave by 10:00 to arrive by 10:25",
         kind="route",
         buttons=[CardButton("Open in Google Maps", url="https://example.invalid/route")],
@@ -102,7 +103,7 @@ def _route_card_hook(router: Any):
     async def hook(channel: str, chat_id: str, text: str, ids: list[str], user_turn: bool) -> None:
         if user_turn and text == ROUTE_REPLY:
             await router.channels[channel].send(
-                OutgoingMessage(chat_id=chat_id, text="🚗 Home → Studio Lindenhof: 24 min", card=route_card())
+                OutgoingMessage(chat_id=chat_id, text="🚗 Home → Studio Larkspur: 24 min", card=route_card())
             )
 
     return hook
@@ -172,23 +173,23 @@ class DemoCalendar:
                 "Design sync",
                 self._at(10, 30),
                 self._at(11, 30),
-                "Studio Lindenhof, Kastanienweg 12, Beispielstadt",
+                "Studio Larkspur, 12 Wren Lane, Tidewick",
             ),
             ev(
                 "3",
                 "Lunch with Sam",
                 self._at(13),
                 self._at(14),
-                "Cafe Morgenrot, Brunnenplatz 3, Beispielstadt",
+                "Cafe Saffron, 3 Fountain Square, Tidewick",
             ),
-            ev("4", "Dentist", self._at(15, 30), self._at(16, 30), "Praxis Birkenallee 7, Beispielstadt"),
-            ev("5", "Choir rehearsal", self._at(19), self._at(21), "Gemeindehaus Lindenweg, Beispielstadt"),
+            ev("4", "Dentist", self._at(15, 30), self._at(16, 30), "7 Juniper Row, Tidewick"),
+            ev("5", "Choir rehearsal", self._at(19), self._at(21), "Old Mill Hall, Tidewick"),
             ev(
                 "6",
                 "Pottery class",
                 self._at(18, days=1),
                 self._at(20, days=1),
-                "Atelier Nordhof, Beispielstadt",
+                "Kiln Yard, Tidewick",
             ),
         ]
         return [e for e in items if _overlaps(e, start, end)]
@@ -223,8 +224,8 @@ class DemoTransit:
             target=(start - timedelta(minutes=5)).isoformat(),
             dest={},
             leave_by=(start - timedelta(minutes=22)).isoformat(),
-            line="S7",
-            stop="Beispielstadt Hbf",
+            line="T2",
+            stop="Tidewick Central",
             ride_departure=(start - timedelta(minutes=16)).isoformat(),
             delay_min=3,
         )

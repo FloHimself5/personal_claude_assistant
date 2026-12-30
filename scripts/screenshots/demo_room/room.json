@@ -1,0 +1,35 @@
+{
+ "name": "Living room",
+ "width": 1500,
+ "height": 1240,
+ "dusk": "dusk.webp",
+ "day": "day.webp",
+ "always": [
+  {
+   "image": "screen.webp",
+   "day_opacity": 0.8
+  }
+ ],
+ "lamps": [
+  {
+   "light": "Floor lamp",
+   "image": "floor-lamp.webp",
+   "day_opacity": 0.45
+  },
+  {
+   "light": "Sofa strip",
+   "image": "sofa-strip.webp",
+   "day_opacity": 0.35
+  },
+  {
+   "light": "Shelf",
+   "image": "shelf.webp",
+   "day_opacity": 0.4
+  },
+  {
+   "plug": "Reading lamp",
+   "image": "reading-lamp.webp",
+   "day_opacity": 0.45
+  }
+ ]
+}
