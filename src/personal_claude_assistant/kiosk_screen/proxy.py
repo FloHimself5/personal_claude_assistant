@@ -94,6 +94,10 @@ class Proxy:
         if req.host not in self._hosts or (origin and origin.removeprefix("http://") not in self._hosts):
             raise web.HTTPForbidden(text="only for the kiosk page on this machine")
         path = req.path
+        # An <img> on any other page sends no Origin; its refused calls would use up the server's shared
+        # limit for wrong tokens and lock out the phones for a minute.
+        if path.startswith(API) and req.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
+            raise web.HTTPForbidden(text="only for the kiosk page on this machine")
         if path == "/" and req.method == "GET":
             raise web.HTTPFound("/kiosk")
         page = path == "/kiosk"
@@ -156,7 +160,7 @@ class Proxy:
         try:
             async with self._http.get(
                 self._cfg.server + API + "status",
-                headers={"Authorization": req.headers.get("Authorization", "")},
+                headers=self._head(req),  # with the screen's name, else the server unlinks the page
                 timeout=aiohttp.ClientTimeout(total=10),
                 allow_redirects=False,
             ) as r:

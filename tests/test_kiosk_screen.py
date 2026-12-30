@@ -419,6 +419,41 @@ def test_event_parsing_survives_broken_frames():
 # ---- the server side alone ---------------------------------------------------------------------------
 
 
+def test_images_on_other_pages_cannot_use_up_the_servers_token_limit(rig):
+    for site in ("cross-site", "same-site"):
+        r = httpx.get(rig.url + "/api/v1/status", headers={"Sec-Fetch-Site": site})
+        assert r.status_code == 403, site  # answered here: a 401 would come from the server and count there
+    r = httpx.get(rig.url + "/api/v1/status", headers={"Sec-Fetch-Site": "same-origin"})
+    assert r.status_code == 401
+
+
+async def test_showing_the_wifi_code_keeps_the_page_linked_to_its_screen():
+    """The status check behind the Wi-Fi code must name the screen, or the server unlinks the page."""
+    from aiohttp import ClientSession, web
+    from aiohttp.test_utils import TestServer, make_mocked_request
+
+    from personal_claude_assistant.kiosk.screens import HEADER
+    from personal_claude_assistant.kiosk_screen.proxy import Proxy
+
+    seen = []
+
+    async def status(req):
+        seen.append((req.headers.get(HEADER), req.headers.get("Authorization")))
+        return web.json_response({})
+
+    async def no_wifi():
+        return None
+
+    app = web.Application()
+    app.router.add_get("/api/v1/status", status)
+    async with TestServer(app) as server, ClientSession() as http:
+        cfg = ScreenConfig(server=str(server.make_url("")).rstrip("/"), wifi_qr=True)
+        req = make_mocked_request("GET", "/api/v1/kiosk/wifi", headers={"Authorization": "Bearer page"})
+        with pytest.raises(web.HTTPNotFound):  # accepted by the server; this machine has no Wi-Fi to show
+            await Proxy(cfg, http, "s" * 32, no_wifi)._local_wifi(req)
+    assert seen == [("s" * 32, "Bearer page")]
+
+
 async def test_hub_links_pages_by_screen_and_leaves_the_rest_alone():
     from types import SimpleNamespace
 
