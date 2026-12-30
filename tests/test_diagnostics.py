@@ -951,8 +951,10 @@ def test_write_bundle_file_has_no_secrets(tmp_path, monkeypatch):
         data_dir=tmp_path / "data",
         logging=LoggingConfig(dir=logs),
         discord_token="discord.cfg.secret",
-        plugins={"p": {"api_key": "plugin-key-1", "password": "pw-hunter2", "user_id": "u-4242"}},
-        mcp_servers={"m": {"token": "mcp-tok-5", "cookie": "ck-6"}},
+        plugins={
+            "p": {"api_key": "plugin-key-1", "password": "pw-hunter2", "user_id": "u-4242"},
+            "m": {"token": "mcp-tok-5", "cookie": "ck-6"},
+        },
         transit=TransitConfig(home="Secret Street 9"),
     )
     (tmp_path / "data").mkdir()
