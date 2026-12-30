@@ -90,14 +90,15 @@ fun RoomCard(ctl: HomeRoomController, ui: RoomUi, home: HomeUi, plugs: PlugsUi?)
                     ui.rooms.forEach { r -> Pill(r.name, selected = r.id == room.id) { ctl.pick(r.id) } }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // as high as its button from the start, so the picture does not move when the devices answer
+            Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(room.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (states.any { it.reachable && !it.critical }) {
                     Pill(stringResource(if (RoomLogic.anyOn(states)) R.string.ui_room_all_off else R.string.ui_room_all_on), strong = true) { ctl.all(room) }
                 }
             }
             key(room.id) { RoomPicture(room, ui, states) { ctl.flip(room, it) } }
-            if (states.any { it.reachable } && ui.art != null) MonoLabel(stringResource(R.string.ui_room_hint))
+            if (!(home.stale && plugs?.stale != false)) MonoLabel(stringResource(R.string.ui_room_hint))
             val columns = RoomLogic.columns(room.lamps.size, LocalDensity.current.fontScale)
             room.lamps.indices.chunked(columns).forEach { row ->
                 Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

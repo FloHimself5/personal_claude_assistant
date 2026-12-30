@@ -37,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,11 +59,12 @@ fun HomeScreen(home: HomeController, plugs: PlugsController? = null, room: HomeR
     val plugsUi = plugs?.state?.collectAsStateWithLifecycle()?.value
     val roomUi = room?.state?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(Unit) { home.refresh(force = false); plugs?.refresh() }
-    if (room != null) RoomLife(room, watch = !roomUi?.rooms.isNullOrEmpty())
+    var seen by remember { mutableStateOf(false) } // the pager builds this page beside its neighbours too
+    if (room != null) RoomLife(room, watch = seen && !roomUi?.rooms.isNullOrEmpty())
     PullToRefreshBox(
         isRefreshing = ui.loading,
         onRefresh = { home.refresh(force = true); plugs?.refresh(); room?.load() },
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().onGloballyPositioned { seen = !it.boundsInWindow().isEmpty },
     ) {
         plugsUi?.confirm?.let { name ->
             io.github.jarvis.companion.ui.kit.AlertDialog(
