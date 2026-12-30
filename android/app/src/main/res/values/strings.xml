@@ -1940,6 +1940,11 @@
     <string name="ui_room_hint">Tap a light or device in the picture to switch it.</string>
     <string name="ui_room_all_on">Room on</string>
     <string name="ui_room_all_off">Room off</string>
+    <string name="ui_glide">Colour glide</string>
+    <string name="ui_glide_now">Glide: %1$s</string>
+    <string name="ui_glide_speed">Speed</string>
+    <string name="ui_glide_end">End colour glide</string>
+    <string name="ui_glide_hint">The lamps go softly from colour to colour until you end it or choose something else. Brightness stays.</string>
     <string name="ui_room_loading">Loading the picture…</string>
     <string name="ui_room_no_picture">The picture cannot be shown right now.</string>
     <string name="ui_room_on">On</string>

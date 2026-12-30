@@ -63,7 +63,7 @@ private fun parseRoom(o: JSONObject): HomeRoom? {
 }
 
 /** The light a lamp of the picture means: a room, zone, group or alias ([group]) or a single lamp. */
-data class RoomLight(val group: Boolean, val id: String, val on: Boolean, val brightness: Int?)
+data class RoomLight(val group: Boolean, val id: String, val on: Boolean, val brightness: Int?, val color: Boolean = false, val glide: HomeGlide? = null)
 
 /** What a lamp of the picture shows. [level] 0..1 = how bright; [standby] = the plug is on but its device is off. */
 data class LampState(
@@ -83,9 +83,9 @@ object RoomLogic {
     fun findLight(home: HomeState?, name: String): RoomLight? {
         val want = norm(name)
         val groups = home?.groups ?: return null
-        groups.firstOrNull { it.groupedLight.isNotEmpty() && norm(it.name) == want }?.let { return RoomLight(true, it.groupedLight, it.on, it.brightness) }
+        groups.firstOrNull { it.groupedLight.isNotEmpty() && norm(it.name) == want }?.let { return RoomLight(true, it.groupedLight, it.on, it.brightness, it.lights.any { l -> l.color }, it.glide) }
         val single = groups.flatMap { it.lights } + home.otherLights
-        return single.firstOrNull { it.id.isNotEmpty() && norm(it.name) == want }?.let { RoomLight(false, it.id, it.on, it.brightness) }
+        return single.firstOrNull { it.id.isNotEmpty() && norm(it.name) == want }?.let { RoomLight(false, it.id, it.on, it.brightness, it.color, it.glide) }
     }
 
     /** [home] / [plugs] are null when their state is not known; [starting] = plugs whose device was just switched on. */

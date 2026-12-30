@@ -510,6 +510,10 @@ async def test_the_app_and_the_kiosk_page_can_set_it(sim, tmp_path, role):
         g = r.json()["home"]["groups"][0]
         assert g["glide"] == {"palette": "forest", "speed": "slow"} == g["lights"][0]["glide"]
         assert (await c.post("/api/v1/home", json=body | {"palette": "x"})).status_code == 400
+        r = await c.post("/api/v1/home", json=body | {"with": [{"type": "light", "id": "l3"}]})
+        assert r.json()["home"]["other_lights"][0]["glide"]["palette"] == "forest"
+        assert {e["n"] for e in sim.glide.state.read()["lamps"].values()} == {0, 1}
+        assert (await c.post("/api/v1/home", json=body | {"with": "l3"})).status_code == 400
         assert (await c.post("/api/v1/home", json=body | {"palette": 1})).status_code == 400
         assert (await c.post("/api/v1/home", json=body | {"type": "light", "id": "l2"})).status_code == 400
         r = await c.post(

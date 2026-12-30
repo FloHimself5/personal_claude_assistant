@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -52,6 +53,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.jarvis.companion.R
+import io.github.jarvis.companion.data.GlideLogic
 import io.github.jarvis.companion.data.GlowMap
 import io.github.jarvis.companion.data.HomeRoom
 import io.github.jarvis.companion.data.LampState
@@ -80,7 +82,7 @@ fun RoomLife(room: HomeRoomController, watch: Boolean) {
 
 /** The room as a picture: the lit lamps shine in it, a tap on one switches it. Below, the same lamps as switches. */
 @Composable
-fun RoomCard(ctl: HomeRoomController, ui: RoomUi, home: HomeUi, plugs: PlugsUi?) {
+fun RoomCard(ctl: HomeRoomController, ui: RoomUi, home: HomeUi, plugs: PlugsUi?, lights: HomeController) {
     val room = ui.room ?: return
     val states = ctl.states(room, home, plugs)
     GlassCard(Modifier.fillMaxWidth(), padding = 12.dp) {
@@ -102,10 +104,14 @@ fun RoomCard(ctl: HomeRoomController, ui: RoomUi, home: HomeUi, plugs: PlugsUi?)
             val columns = RoomLogic.columns(room.lamps.size, LocalDensity.current.fontScale)
             room.lamps.indices.chunked(columns).forEach { row ->
                 Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { i -> LampSwitch(room.lamps[i].name, states[i], Modifier.weight(1f)) { ctl.flip(room, i) } }
+                    row.forEach { i ->
+                        val glides = glideName(states[i], home)
+                        LampSwitch(room.lamps[i].name, states[i], glides, Modifier.weight(1f)) { ctl.flip(room, i) }
+                    }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+            GlidePill(GlideLogic.of(room.name, states), home.home?.glides, lights)
         }
     }
 }
@@ -147,9 +153,17 @@ private fun DrawScope.picture(art: RoomArt?, alpha: Float, blend: BlendMode = Bl
     drawImage(img, dstSize = IntSize(to.width.toInt(), to.height.toInt()), alpha = alpha.coerceAtMost(1f), blendMode = blend, filterQuality = FilterQuality.Medium)
 }
 
+/** "Colour glide: Ocean" while the lamp is in the mode. */
+@Composable
+private fun glideName(st: LampState, home: HomeUi): String? {
+    val now = st.light?.glide?.takeIf { st.on } ?: return null
+    val choices = home.home?.glides ?: return null
+    return stringResource(R.string.ui_glide_now, choices.paletteName(now, LocalConfiguration.current.locales[0].language))
+}
+
 /** A lamp as a switch: amber when on, without a surface when its device does not answer. */
 @Composable
-private fun LampSwitch(name: String, st: LampState, modifier: Modifier, onFlip: () -> Unit) {
+private fun LampSwitch(name: String, st: LampState, glide: String?, modifier: Modifier, onFlip: () -> Unit) {
     val fill = when {
         !st.reachable -> Color.Transparent
         st.on -> Jarvis.On
@@ -167,6 +181,6 @@ private fun LampSwitch(name: String, st: LampState, modifier: Modifier, onFlip: 
         verticalArrangement = Arrangement.Center,
     ) {
         Text(name, style = MaterialTheme.typography.labelLarge, color = if (!st.reachable) Jarvis.TextMuted else if (st.on) Jarvis.OnOn else Jarvis.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(stringResource(sub), style = Jarvis.Label, color = if (st.on) Jarvis.OnOn else Jarvis.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(glide ?: stringResource(sub), style = Jarvis.Label, color = if (st.on) Jarvis.OnOn else Jarvis.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

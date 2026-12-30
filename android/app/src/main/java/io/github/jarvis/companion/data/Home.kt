@@ -12,6 +12,7 @@ data class HomeLight(
     val dimmable: Boolean,
     val color: Boolean,
     val colorTemperature: Boolean,
+    val glide: HomeGlide? = null,
 )
 
 data class HomeScene(val id: String, val name: String, val active: Boolean)
@@ -25,6 +26,7 @@ data class HomeGroup(
     val brightness: Int?,
     val lights: List<HomeLight>,
     val scenes: List<HomeScene>,
+    val glide: HomeGlide? = null,
 )
 
 /** A smart plug (`plugs` in `GET /home`, once a plug backend exists); [watts] is the current power draw. */
@@ -36,6 +38,8 @@ data class HomeState(
     val allGroupedLight: String?,
     val anyOn: Boolean,
     val plugs: List<HomePlug> = emptyList(),
+    /** The light mode "Colour glide"; null = the server does not have it. */
+    val glides: GlideChoices? = null,
 )
 
 /** A color button: `value` is what the server understands (`color`), `argb` the swatch. */
@@ -116,6 +120,7 @@ private fun parseLight(o: JSONObject) = HomeLight(
     dimmable = o.optBoolean("dimmable", true),
     color = o.optBoolean("color"),
     colorTemperature = o.optBoolean("color_temperature"),
+    glide = parseGlide(o.optJSONObject("glide")),
 )
 
 fun parseHome(o: JSONObject): HomeState = HomeState(
@@ -129,10 +134,12 @@ fun parseHome(o: JSONObject): HomeState = HomeState(
             brightness = g.optIntOrNull("brightness"),
             lights = g.optJSONArray("lights").objs(::parseLight),
             scenes = g.optJSONArray("scenes").objs { s -> HomeScene(s.str("id"), s.str("name"), s.optBoolean("active")) },
+            glide = parseGlide(g.optJSONObject("glide")),
         )
     },
     otherLights = o.optJSONArray("other_lights").objs(::parseLight),
     allGroupedLight = o.optJSONObject("all")?.str("grouped_light")?.ifEmpty { null },
     anyOn = o.optBoolean("any_on"),
     plugs = o.optJSONArray("plugs").objs { p -> HomePlug(p.str("id"), p.str("name"), p.optBoolean("on"), p.optIntOrNull("watts")) },
+    glides = parseGlideChoices(o.optJSONObject("glide")),
 )

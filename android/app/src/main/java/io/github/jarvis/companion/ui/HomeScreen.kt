@@ -42,6 +42,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.jarvis.companion.data.GlideChoices
+import io.github.jarvis.companion.data.GlideLogic
 import io.github.jarvis.companion.data.HomeGroup
 import io.github.jarvis.companion.data.HomeLight
 import io.github.jarvis.companion.data.HomeLogic
@@ -85,7 +87,7 @@ fun HomeScreen(home: HomeController, plugs: PlugsController? = null, room: HomeR
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (room != null && !roomUi?.rooms.isNullOrEmpty()) {
-                item(key = "room") { RoomCard(room, roomUi!!, ui, plugsUi) }
+                item(key = "room") { RoomCard(room, roomUi!!, ui, plugsUi, home) }
             }
             if (state == null) {
                 item {
@@ -136,13 +138,13 @@ fun HomeScreen(home: HomeController, plugs: PlugsController? = null, room: HomeR
             if (plugs != null && !plugList.isNullOrEmpty()) {
                 item(key = "plugs") { PlugsCard(plugList, plugsUi.error, plugs) }
             }
-            items(state.groups, key = { it.id }) { g -> GroupCard(g, home) }
+            items(state.groups, key = { it.id }) { g -> GroupCard(g, state.glides, home) }
             if (state.otherLights.isNotEmpty()) {
                 item {
                     GlassCard(Modifier.fillMaxWidth(), padding = 12.dp) {
                         Column {
                             Text(stringResource(R.string.ui_other_lights), style = MaterialTheme.typography.titleMedium)
-                            state.otherLights.forEach { LightRow(it, home) }
+                            state.otherLights.forEach { LightRow(it, state.glides, home) }
                         }
                     }
                 }
@@ -172,7 +174,7 @@ private fun PlugsCard(list: List<Plug>, error: String?, plugs: PlugsController) 
 }
 
 @Composable
-private fun GroupCard(g: HomeGroup, home: HomeController) {
+private fun GroupCard(g: HomeGroup, glides: GlideChoices?, home: HomeController) {
     var expanded by rememberSaveable(g.id) { mutableStateOf(false) }
     GlassCard(Modifier.fillMaxWidth(), padding = 12.dp) {
         Column {
@@ -188,20 +190,22 @@ private fun GroupCard(g: HomeGroup, home: HomeController) {
                 Switch(checked = g.on, onCheckedChange = { home.setGroup(g.groupedLight, on = it) })
             }
             BrightnessSlider(g.brightness, g.on) { home.setGroup(g.groupedLight, brightness = it) }
-            if (g.scenes.isNotEmpty()) {
+            val glide = GlideLogic.of(g).takeIf { glides != null }
+            if (g.scenes.isNotEmpty() || glide != null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     g.scenes.forEach { s ->
                         Pill(s.name, on = s.active) { home.scene(s.id) }
                     }
+                    GlidePill(glide, glides, home)
                 }
             }
-            if (expanded) g.lights.forEach { LightRow(it, home) }
+            if (expanded) g.lights.forEach { LightRow(it, glides, home) }
         }
     }
 }
 
 @Composable
-private fun LightRow(l: HomeLight, home: HomeController) {
+private fun LightRow(l: HomeLight, glides: GlideChoices?, home: HomeController) {
     Column(Modifier.padding(top = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(l.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -222,6 +226,7 @@ private fun LightRow(l: HomeLight, home: HomeController) {
                 }
             }
         }
+        GlidePill(GlideLogic.of(l), glides, home, Modifier.padding(top = 8.dp))
     }
 }
 

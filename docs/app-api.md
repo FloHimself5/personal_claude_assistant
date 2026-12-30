@@ -545,7 +545,8 @@ answer carries the choices, in the order to show them:
 ```
 
 `POST /home {"action": "glide", "type": "light|grouped_light", "id", "palette"?, "speed"?}` starts or changes it (what is
-left out stays, else the default), with `"on": false` ends it. `400` for an unknown name or a target without colours.
+left out stays, else the default), with `"on": false` ends it. `"with": [{"type", "id"}]` adds more lamps or groups to
+the same glide, so neighbours show different colours. `400` for an unknown name or a target without colours.
 
 `404` when `smarthome.enabled` is off, `502` when the bridge is unreachable or refuses (message in `detail`).
 

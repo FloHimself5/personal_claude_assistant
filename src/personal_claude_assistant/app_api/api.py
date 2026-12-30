@@ -103,7 +103,11 @@ class HomeControl(Protocol):
     async def scene_by_id(self, sid: str) -> str: ...
 
     async def glide_by_id(
-        self, rtype: str, rid: str, on: bool, palette: str | None = None, speed: str | None = None
+        self,
+        targets: list[tuple[str, str]],
+        on: bool,
+        palette: str | None = None,
+        speed: str | None = None,
     ) -> str: ...
 
 
@@ -930,7 +934,8 @@ def app_api_router(
     @router.post("/home")
     async def post_home(request: Request, device: Authed) -> dict[str, Any]:
         """{"action": "light", "type": "light"|"grouped_light", "id", on?, brightness?, color?, ct?}
-        or {"action": "scene", "id"} or {"action": "glide", "type", "id", on?, palette?, speed?}; returns the
+        or {"action": "scene", "id"} or {"action": "glide", "type", "id", with?, on?, palette?, speed?};
+        returns the
         confirmation and the new state."""
         from ..smarthome.hue import HueError
 
@@ -963,8 +968,11 @@ def app_api_router(
                 palette, speed = data.get("palette"), data.get("speed")
                 if any(v is not None and not isinstance(v, str) for v in (palette, speed)):
                     raise HTTPException(400, "palette and speed must be strings")
-                kind = str(data.get("type") or "light")
-                text = await svc.glide_by_id(kind, rid, on is not False, palette, speed)
+                more = data.get("with") or []
+                if not isinstance(more, list) or len(more) > 50 or any(not isinstance(t, dict) for t in more):
+                    raise HTTPException(400, "with must be a list of {type, id}")
+                targets = [(str(t.get("type") or "light"), str(t.get("id") or "")) for t in (data, *more)]
+                text = await svc.glide_by_id(targets, on is not False, palette, speed)
             elif action == "light":
                 text = await svc.set_by_id(
                     str(data.get("type") or "light"),

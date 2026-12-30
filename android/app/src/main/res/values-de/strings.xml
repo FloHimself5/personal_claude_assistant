@@ -1939,6 +1939,11 @@
     <string name="ui_room_hint">Tippe im Bild auf ein Licht oder Gerät, um es zu schalten.</string>
     <string name="ui_room_all_on">Raum an</string>
     <string name="ui_room_all_off">Raum aus</string>
+    <string name="ui_glide">Farbverlauf</string>
+    <string name="ui_glide_now">Verlauf: %1$s</string>
+    <string name="ui_glide_speed">Tempo</string>
+    <string name="ui_glide_end">Farbverlauf beenden</string>
+    <string name="ui_glide_hint">Die Lampen gehen sanft von Farbe zu Farbe, bis du es beendest oder etwas anderes wählst. Die Helligkeit bleibt.</string>
     <string name="ui_room_loading">Bild wird geladen…</string>
     <string name="ui_room_no_picture">Das Bild kann gerade nicht gezeigt werden.</string>
     <string name="ui_room_on">An</string>

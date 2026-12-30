@@ -455,19 +455,26 @@ class HomeService:
 
     # -- the light mode "Colour glide" -------------------------------------------------------------
     async def glide_by_id(
-        self, rtype: str, rid: str, on: bool, palette: str | None = None, speed: str | None = None
+        self,
+        targets: list[tuple[str, str]],
+        on: bool,
+        palette: str | None = None,
+        speed: str | None = None,
     ) -> str:
-        """For the app API: start or change it (on) or end it. Raises HueError/ValueError/LookupError."""
+        """For the app API: start or change it (on) or end it, for all (type, id) as one.
+        Raises HueError/ValueError/LookupError."""
         if self.glide is None:
             raise LookupError("the colour glide is off (smarthome.glide.enabled)")
         home = await self.home(force=True)
-        t = self._by_id(home, rtype, rid)
+        ts = [self._by_id(home, *t) for t in targets]
+        ids = [i for t in ts for i in target_ids(t)]
+        name = ", ".join(t.name for t in ts)
         if not on:
-            await self.glide.finish(target_ids(t))
-            return f"{t.name}: colour glide off."
-        if not await self.glide.start(home, target_ids(t), palette, speed):
-            raise ValueError(f"{t.name} can't show colors.")
-        return f"{t.name}: colour glide."
+            await self.glide.finish(ids)
+            return f"{name}: colour glide off."
+        if not await self.glide.start(home, ids, palette, speed):
+            raise ValueError(f"{name} can't show colors.")
+        return f"{name}: colour glide."
 
     async def _past_glide(self, t: Target, body: dict[str, Any], automatic: bool = False) -> None:
         """Before a command: off and another colour end the glide of these lamps, brightness does not."""

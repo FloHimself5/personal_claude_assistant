@@ -1,6 +1,9 @@
 package io.github.jarvis.companion.ui
 
 import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.data.GlideLogic
+import io.github.jarvis.companion.data.GlideTarget
+import io.github.jarvis.companion.data.HomeGlide
 import io.github.jarvis.companion.data.HomeLogic
 import io.github.jarvis.companion.data.HomeModel
 import io.github.jarvis.companion.data.HomeState
@@ -87,6 +90,9 @@ class HomeController(
             refresh(force = true)
         }
     }
+
+    /** Colour glide: start or change it with [choice], end it with null. */
+    fun glide(targets: List<GlideTarget>, choice: HomeGlide?) = send(GlideLogic.body(targets, choice))
 
     fun scene(id: String) = send(JSONObject().put("action", "scene").put("id", id))
 
