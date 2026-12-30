@@ -147,8 +147,15 @@
     <string name="upd_ready">Update %1$s bereit</string>
     <string name="upd_downloading">Wird geladen · %1$d %%</string>
     <string name="upd_installing">Installation wird gestartet…</string>
-    <string name="upd_permission">Android muss Jarvis erlauben, Apps zu installieren. Aktiviere \"Aus dieser Quelle zulassen\" und komm zurück.</string>
-    <string name="upd_install">Installieren</string>
+    <string name="upd_permission">Android fragt einmal, bevor Jarvis eigene Updates installieren darf. Öffne die Einstellungen, schalte \"Aus dieser Quelle zulassen\" ein, geh zurück und tippe auf Aktualisieren.</string>
+    <string name="upd_install">Aktualisieren</string>
+    <string name="upd_open_settings">Einstellungen öffnen</string>
+    <string name="upd_checksum">Der Download war nicht vollständig oder der Server hat eine neuere Version. Bitte noch einmal versuchen.</string>
+    <string name="upd_other_title">Die App auf ein anderes Handy holen</string>
+    <string name="upd_other_sub">Scanne den QR-Code mit der Kamera des anderen Handys. Er gilt einmal, 10 Minuten lang. Ein neues Handy danach koppeln.</string>
+    <string name="upd_other_show">QR-Code zeigen</string>
+    <string name="upd_other_new">Neuer QR-Code</string>
+    <string name="upd_other_failed">Kein QR-Code: Der Server ist nicht erreichbar, zu alt oder hat noch keine App.</string>
     <string name="upd_later">Später</string>
     <string name="upd_current">Die App ist aktuell.</string>
     <string name="upd_notify">Bei neuem Update benachrichtigen</string>

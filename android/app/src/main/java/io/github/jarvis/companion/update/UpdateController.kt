@@ -2,7 +2,9 @@ package io.github.jarvis.companion.update
 
 import android.app.Application
 import android.content.Context
+import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.ui.appStrings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,8 +16,8 @@ enum class UpdatePhase { IDLE, DOWNLOADING, INSTALLING, FAILED }
 
 data class UpdateUi(
     val info: UpdateInfo? = null,
-    /** Banner hidden for 24 h ("Später"); the More row still shows. */
-    val snoozed: Boolean = false,
+    /** "Later" was tapped for this version: no banner; the More row still shows. */
+    val hidden: Boolean = false,
     val phase: UpdatePhase = UpdatePhase.IDLE,
     val progress: Float = 0f,
     val message: String? = null,
@@ -48,7 +50,7 @@ class UpdateController(
             prefs.edit().putLong("last_check", now).apply()
             val newer = info?.takeIf { UpdateLogic.isNewer(it, installedCode) }
             _state.update {
-                it.copy(info = newer, snoozed = UpdateLogic.snoozed(prefs.getLong("snooze_until", 0), now), needsPermission = false)
+                it.copy(info = newer, hidden = UpdateLogic.hidden(prefs.getInt("later_code", 0), newer), needsPermission = false)
             }
             if (newer != null && notifyEnabled && prefs.getInt("notified_code", 0) < newer.versionCode) {
                 prefs.edit().putInt("notified_code", newer.versionCode).apply()
@@ -58,9 +60,18 @@ class UpdateController(
     }
 
     fun later() {
-        prefs.edit().putLong("snooze_until", System.currentTimeMillis() + UpdateLogic.SNOOZE_MS).apply()
-        _state.update { it.copy(snoozed = true) }
+        val info = _state.value.info ?: return
+        prefs.edit().putInt("later_code", info.versionCode).apply()
+        _state.update { it.copy(hidden = true) }
     }
+
+    /** Back from the settings: the permission is there now, so the button says "Update" again. */
+    fun permissionChecked() {
+        if (_state.value.needsPermission && ApkInstaller.canInstall(app)) _state.update { it.copy(needsPermission = false) }
+    }
+
+    /** Link of the download page with a one-time code, for a phone that has no Jarvis app yet. */
+    suspend fun linkForOtherPhone(): String = (api() ?: error("not paired")).appDownloadLink()
 
     fun clear() {
         _state.value = UpdateUi()
@@ -79,7 +90,10 @@ class UpdateController(
             val file = File(app.cacheDir, "update.apk")
             try {
                 val sha = a.downloadApk(file) { p -> _state.update { it.copy(progress = p) } }
-                if (!UpdateLogic.sha256Matches(info.sha256, sha)) error("Checksum mismatch, download discarded")
+                if (!UpdateLogic.sha256Matches(info.sha256, sha)) {
+                    check(force = true) // most likely the server has a newer app by now
+                    error(app.appStrings().get(R.string.upd_checksum))
+                }
                 _state.update { it.copy(phase = UpdatePhase.INSTALLING, progress = 1f) }
                 ApkInstaller.install(app, file)
                 // the system dialog takes over; the app is replaced when the user confirms

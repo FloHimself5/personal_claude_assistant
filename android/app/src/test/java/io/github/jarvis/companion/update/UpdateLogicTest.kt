@@ -19,9 +19,30 @@ class UpdateLogicTest {
         assertTrue(UpdateLogic.checkDue(1_000, 1_000 + UpdateLogic.CHECK_EVERY_MS))
     }
 
-    @Test fun snoozeAndHash() {
-        assertTrue(UpdateLogic.snoozed(500, 400))
-        assertFalse(UpdateLogic.snoozed(500, 500))
+    @Test fun laterHidesThisVersionForGoodButNotTheNext() {
+        val i = UpdateInfo("0.4.4", 27, 10, "ab")
+        assertFalse(UpdateLogic.hidden(0, i))
+        assertTrue(UpdateLogic.hidden(27, i))
+        assertFalse(UpdateLogic.hidden(27, i.copy(versionCode = 28)))
+        assertFalse(UpdateLogic.hidden(27, null))
+    }
+
+    @Test fun whatsNewInTheAppsLanguage() {
+        val base = """"version": "0.9.0", "versionCode": 90, "size": 5, "sha256": "ab""""
+        val i = UpdateLogic.parse(org.json.JSONObject("""{$base, "notes": {"en": "Lists", "de": "Listen"}, "min_server": "0.9.0"}"""))!!
+        assertEquals("Listen", i.news("de"))
+        assertEquals("Lists", i.news("fr"))
+        assertNull(UpdateLogic.parse(org.json.JSONObject("{$base}"))!!.news("en")) // an older server
+        assertNull(UpdateLogic.parse(org.json.JSONObject("""{$base, "notes": "x"}"""))!!.news("en"))
+    }
+
+    @Test fun linkForAnotherPhoneKeepsTheCodeOutOfTheRequest() {
+        val l = UpdateLogic.downloadLink("https://h.example/", "/api/v1/app/get", "ABCD2345")
+        assertEquals("https://h.example/api/v1/app/get#ABCD2345", l)
+        assertEquals("/api/v1/app/get", java.net.URI(l).path)
+    }
+
+    @Test fun hash() {
         assertTrue(UpdateLogic.sha256Matches("AB12", "ab12"))
         assertFalse(UpdateLogic.sha256Matches("", ""))
     }

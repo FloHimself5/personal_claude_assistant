@@ -381,6 +381,10 @@ fun CompanionApp(vm: AppViewModel) {
                     SyncChip(vm, Modifier.align(Alignment.TopEnd).padding(top = if (newLayout) 58.dp else 2.dp, end = if (newLayout) 16.dp else 8.dp))
                     VpnBanner(vm, banner)
                     ServerDownBanner(vm, banner)
+                    // an offer, never in the way: start page only, and not while one of the two above has something to say
+                    if (state.connected && !state.onboarding && (onFront || (!newLayout && page == null && tab == tabs.first()))) {
+                        UpdateBanner(vm.update, banner) { open(MorePage.UPDATE) }
+                    }
                 }
             }
             state.viewer?.let { FileViewer(it, vm) }

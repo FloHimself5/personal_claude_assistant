@@ -72,6 +72,11 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
     suspend fun appUpdate(): io.github.jarvis.companion.update.UpdateInfo? =
         io.github.jarvis.companion.update.UpdateLogic.parse(call(request("/app/update").build()))
 
+    /** The page where a phone without the app gets it, with a fresh one-time code (`/app/download-code`). */
+    suspend fun appDownloadLink(): String = call(post("/app/download-code", JSONObject())).let {
+        io.github.jarvis.companion.update.UpdateLogic.downloadLink(baseUrl, it.getString("path"), it.getString("code"))
+    }
+
     /** Streams `/app/apk` into [dest]; returns its sha256 (hex). [progress] gets 0..1. */
     suspend fun downloadApk(dest: java.io.File, progress: (Float) -> Unit): String = withContext(Dispatchers.IO) {
         downloadHttp.newCall(request("/app/apk").build()).execute().use { r ->
