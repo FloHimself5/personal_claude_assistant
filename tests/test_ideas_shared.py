@@ -101,6 +101,22 @@ def test_concurrent_starts_neither_lose_nor_duplicate(tmp_path):
     assert not legacy.exists() and Path(f"{legacy}.pre-share-20261211").exists()
 
 
+def test_a_start_that_renames_first_does_not_crash_the_other(tmp_path, monkeypatch):
+    from personal_claude_assistant.ideas import store as mod
+
+    shared, legacy = tmp_path / "shared" / "ideas.md", tmp_path / "ideas.md"
+    legacy.write_text(HEADER + line("2026-12-01 10:00", "n", "Alex") + "\n")
+    write = mod._replace
+
+    def slow(fh, path, lines):
+        write(fh, path, lines)
+        legacy.rename(tmp_path / "ideas.md.pre-share-20261211")  # the other start, right after the new file
+
+    monkeypatch.setattr(mod, "_replace", slow)
+    assert merge_legacy(shared, legacy, "20261211") == 1
+    assert shared.read_text().count("- 2026-12-01") == 1
+
+
 def test_two_instances_one_file_and_digest(tmp_path):
     ws_a, shared = shared_ws(tmp_path, "alex")
     ws_b = tmp_path / "sam" / "workspace"

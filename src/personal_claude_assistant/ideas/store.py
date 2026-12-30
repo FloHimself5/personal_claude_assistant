@@ -8,6 +8,7 @@ reads the file later; Jarvis never touches any other plan file."""
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import os
@@ -197,7 +198,9 @@ def merge_legacy(shared: Path, legacy: Path, today: str = "") -> int:
         day = today or datetime.now().strftime("%Y%m%d")
         if added:
             _replace(fh, shared, lines)
-        legacy.replace(legacy.with_name(f"{legacy.name}.pre-share-{day}"))
+        # `_replace` put a new file there, whose lock is free: another start may have renamed `legacy` by now
+        with contextlib.suppress(FileNotFoundError):
+            legacy.replace(legacy.with_name(f"{legacy.name}.pre-share-{day}"))
     log.info("ideas: merged %d line(s) from %s into the shared file", added, legacy.name)
     return added
 
