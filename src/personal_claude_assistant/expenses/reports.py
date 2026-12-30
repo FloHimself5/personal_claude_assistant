@@ -4,7 +4,8 @@
 * `build_report` collects the numbers locally; `comment_prompt` hands ONLY the category totals to the model
   (two sentences of comment), never descriptions, payers or amounts of single entries.
 * `render_pdf` draws the report with Pillow (already a dependency; no PDF library needed) into the library.
-* `MonthlyReport` posts a report card on the 1st (deduplicated per month in a small state file)."""
+* `MonthlyReport` posts a report card on the 1st (deduplicated per month in a small state file; a report that no channel
+  took is posted again later, with the comment already written)."""
 
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from ..core.interfaces import Card, CardSection, CardStat
+from ..core.notify import NotDelivered
 from . import analysis
 from .analysis import Filters
 from .service import ExpenseService, money, safe_dir
@@ -165,6 +167,7 @@ def report_path(svc: ExpenseService, report: dict[str, Any]) -> Path:
 # ---- scheduler ------------------------------------------------------------------------------------
 
 Post = Callable[[str, Card], Awaitable[None]]
+"""Raises `NotDelivered` when no channel took the message (held for quiet hours or a digest counts as taken)."""
 Comment = Callable[[str], Awaitable[str | None]]
 
 
@@ -185,42 +188,67 @@ class MonthlyReport:
     ) -> None:
         self.svc, self.post, self.comment, self.state_path, self.hour = svc, post, comment, state_path, hour
         self.clock = clock or (lambda: datetime.now().astimezone())
+        self._posted: set[str] = set()
+        """Delivered by this process: not again, even when the state file could not be written."""
 
-    def _done(self) -> set[str]:
+    def _state(self) -> tuple[set[str], dict[str, str]]:
+        """(months done, month -> comment of a report not delivered yet); older files have only "done"."""
         try:
-            return set(json.loads(self.state_path.read_text(encoding="utf-8")).get("done", []))
+            data = json.loads(self.state_path.read_text(encoding="utf-8"))
+            return set(data.get("done", [])) | self._posted, dict(data.get("pending", {}))
         except (OSError, ValueError):
-            return set()
+            return set(self._posted), {}
+
+    def _save(self, done: set[str], pending: dict[str, str]) -> None:
+        data: dict[str, Any] = {"done": sorted(done)}
+        if pending:
+            data["pending"] = pending
+        tmp = self.state_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data), encoding="utf-8")
+        tmp.replace(self.state_path)
 
     def due(self, now: datetime) -> tuple[int, int] | None:
         if now.day > CATCH_UP_DAYS or now.hour < self.hour:
             return None
         y, m = previous_month(now.date())
-        done = self._done()
-        if now.day != 1:  # Jarvis was off on the 1st; only where the month before was reported (no surprise
-            py, pm = previous_month(date(y, m, 1))  # report on a new installation)
-            if f"{py:04d}-{pm:02d}" not in done:
+        done, pending = self._state()
+        key = f"{y:04d}-{m:02d}"
+        if now.day != 1 and key not in pending:  # Jarvis was off on the 1st; only where the month before was
+            py, pm = previous_month(date(y, m, 1))  # reported (no surprise report on a new installation)
+            if f"{py:04d}-{pm:02d}" not in done | set(pending):
                 return None
-        return (y, m) if f"{y:04d}-{m:02d}" not in done else None
+        return (y, m) if key not in done else None
 
     async def run_once(self, year: int, month: int) -> bool:
+        """Post the month's report; True = delivered. The month is done only then: until the catch-up window
+        ends a failed post is tried again, with the comment from the state file."""
         report = build_report(self.svc, year, month)
         key = report["month"]
-        self.state_path.write_text(json.dumps({"done": sorted(self._done() | {key})}), encoding="utf-8")
+        done, pending = self._state()
         if not report["count"]:
+            self._save(done | {key}, {})
             return False  # nothing was spent: no card, no file
         try:
             render_pdf(report, report_path(self.svc, report))
         except Exception:  # noqa: BLE001 - the card still goes out
             log.exception("expenses: monthly PDF failed")
-        comment = ""
-        if self.comment is not None:
+        comment = pending.get(key, "")
+        if key not in pending:
+            self._save(done, {key: ""})  # before the model call: never a second one, even after a restart
+        if key not in pending and self.comment is not None:
             try:
                 comment = " ".join((await self.comment(comment_prompt(report)) or "").split())
             except Exception:  # noqa: BLE001
                 log.exception("expenses: monthly comment failed")
+            self._save(done, {key: comment})
         text, card = card_for(report, comment)
-        await self.post(text, card)
+        try:
+            await self.post(text, card)
+        except NotDelivered as e:
+            log.warning("expenses: monthly report %s not delivered (%s); trying again later", key, e)
+            return False
+        self._posted.add(key)
+        self._save(done | {key}, {})
         return True
 
     async def run(self, stop: asyncio.Event, every: float = 900.0) -> None:

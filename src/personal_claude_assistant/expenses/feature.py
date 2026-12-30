@@ -150,7 +150,7 @@ class ExpensesFeature(Feature):
         notify = self._notify
 
         async def post(text: str, card: Any) -> None:
-            await notify.send(text, None, card=card, kind="report", open="money")
+            await notify.send(text, None, card=card, kind="report", open="money", must_deliver=True)
 
         async def comment(prompt: str) -> str | None:
             if self.agent is None:

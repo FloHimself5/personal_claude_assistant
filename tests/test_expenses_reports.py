@@ -4,12 +4,16 @@ action-inbox items."""
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fakes import FakeChannel
 
+from personal_claude_assistant.config import ExpensesConfig
+from personal_claude_assistant.core.notify import NotDelivered, Notify
 from personal_claude_assistant.expenses import insights
 from personal_claude_assistant.expenses.api_logic import suggest_payload
+from personal_claude_assistant.expenses.feature import ExpensesFeature
 from personal_claude_assistant.expenses.reports import (
     MonthlyReport,
     build_report,
@@ -150,3 +154,86 @@ def test_monthly_report_missed_on_the_first_is_caught_up(s, tmp_path):
     assert mr.due(datetime(2027, 1, 8, 9, 0, tzinfo=UTC)) is None
     state.write_text(json.dumps({"done": ["2026-11", "2026-12"]}))
     assert mr.due(datetime(2027, 1, 2, 9, 0, tzinfo=UTC)) is None
+
+
+async def test_monthly_report_nobody_took_is_sent_again_without_a_second_comment(s, tmp_path):
+    """Through the feature's own post (Notify.send), so a channel that is down is what fails."""
+
+    class Down(FakeChannel):
+        up = False
+
+        async def send(self, msg):
+            if not self.up:
+                raise RuntimeError("down")
+            return await super().send(msg)
+
+    class Agent:
+        calls = 0
+
+        async def oneshot(self, prompt, **kw):
+            self.calls += 1
+            return "Two sentences. Here."
+
+    ch, agent, state = Down("discord"), Agent(), tmp_path / "expenses_reports.json"
+
+    def monthly():
+        f = ExpensesFeature()
+        f.svc, f.agent, f._cfg, f._state = s, agent, ExpensesConfig(), state
+        f._notify = Notify({"discord": ch}, "discord", lambda: {"discord": "1"})
+        f._make_monthly()
+        return f.monthly
+
+    first = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+    mr = monthly()
+    assert await mr.run_once(*mr.due(first)) is False
+    assert json.loads(state.read_text()) == {"done": [], "pending": {"2026-11": "Two sentences. Here."}}
+
+    mr = monthly()  # restarted; on a new installation too the report is tried on the following days
+    assert mr.due(datetime(2026, 12, 8, 9, 0, tzinfo=UTC)) is None  # the catch-up window is over
+    due = mr.due(datetime(2026, 12, 7, 9, 0, tzinfo=UTC))
+    assert due == (2026, 11)
+    ch.up = True
+    assert await mr.run_once(*due) is True
+    assert agent.calls == 1 and len(ch.sent) == 1 and "Two sentences. Here." in ch.sent[0].text
+    assert mr.due(first) is None and monthly().due(first) is None
+    assert json.loads(state.read_text()) == {"done": ["2026-11"]}
+
+
+async def test_monthly_report_held_for_quiet_hours_counts_as_delivered(s, tmp_path):
+    ch = FakeChannel("discord")
+    f = ExpensesFeature()
+    f.svc, f._cfg, f._state = s, ExpensesConfig(), tmp_path / "state.json"
+    f._notify = Notify({"discord": ch}, "discord", lambda: {"discord": "1"})
+    f._notify.gate = SimpleNamespace(consider=lambda *a: True)
+    f._make_monthly()
+    assert await f.monthly.run_once(2026, 11) is True
+    assert f.monthly.due(datetime(2026, 12, 1, 9, 0, tzinfo=UTC)) is None and ch.sent == []
+
+
+async def test_monthly_report_delivered_is_not_repeated_when_the_state_cannot_be_saved(s, tmp_path):
+    posted = []
+    state = tmp_path / "state.json"
+
+    async def post(text, card):
+        posted.append(text)
+        state.with_suffix(".tmp").mkdir()  # the next write fails
+
+    mr = MonthlyReport(s, post, None, state)
+    with pytest.raises(OSError):
+        await mr.run_once(2026, 11)
+    assert len(posted) == 1 and mr.due(datetime(2026, 12, 1, 9, 0, tzinfo=UTC)) is None
+
+
+async def test_monthly_comment_that_failed_is_not_asked_for_again(s, tmp_path):
+    calls = []
+
+    async def post(text, card):
+        raise NotDelivered("no channel")
+
+    async def comment(prompt):
+        calls.append(prompt)
+        raise RuntimeError("model down")
+
+    mr = MonthlyReport(s, post, comment, tmp_path / "state.json")
+    assert await mr.run_once(2026, 11) is False and await mr.run_once(2026, 11) is False
+    assert len(calls) == 1
