@@ -2060,7 +2060,7 @@ wheels = [
 
 [[package]]
 name = "personal-claude-assistant"
-version = "0.8.19"
+version = "0.8.20"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },

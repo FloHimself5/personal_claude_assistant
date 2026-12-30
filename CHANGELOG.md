@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.8.20 (2026-12-30) — Whole answers on the kiosk
+- **Kiosk**: a longer answer that is written bit by bit is shown to its end; until now the screen kept only its first words. A late change to an earlier answer no longer appears under a new question.
+
 ## 0.8.19 (2026-12-30) — Colour glide
 - **Colour glide, a new light mode**: Hue colour lamps move softly from one colour to the next, each taking over its neighbour's. Five palettes (candle-warm, sunset, ocean, forest, party) and three speeds. "Colour glide ocean slow", "Farbverlauf an", "Farbverlauf aus": typed, spoken or at the kiosk, without a model call; the chat can do it too, and the app has it in the light controls. Switching a lamp off or choosing another colour ends it for that lamp; afterwards the lamps look as before. It ends by itself after six hours, or at night when nobody uses it (`smarthome.glide`).
 
