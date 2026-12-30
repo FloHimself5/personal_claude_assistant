@@ -1,7 +1,8 @@
 """Routine loop: built-in messages (briefing, evening, weekly, Trash review) and chat-defined routines.
 
 Each routine runs at most once per scheduled slot (last slot is stored before running); a slot missed
-while the bot was down still runs if it is at most MAX_LATE old (memory upkeep: CATCH_UP)."""
+while the bot was down still runs if it is at most MAX_LATE old (memory upkeep: CATCH_UP).
+A one-time chat routine missed by more than that is not run: the user gets one message, then it is removed."""
 
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from zoneinfo import ZoneInfo
 from ..config import DelegationRoutineConfig, RoutinesConfig
 from ..core.interfaces import ActionCallback, CardButton, OutgoingMessage, send_with_actions
 from ..core.limits import retry_delay
-from ..core.notice import make_notice
+from ..core.notice import make_notice, t
 from ..core.usage_gate import usage_gate
 from ..delegation.exports import with_context
 from ..delegation.manager import DelegationError, JobManager
@@ -53,6 +54,8 @@ log = logging.getLogger(__name__)
 TOP_KEY = "briefing:top"
 MAX_LATE = timedelta(hours=2)
 CATCH_UP = timedelta(hours=24)
+MISSED_RETRY = timedelta(minutes=10)
+"""How long to wait before a "missed" message that no channel took is tried again."""
 """How late a routine marked `catch_up` (maintenance, no message) may still run ..."""
 CATCH_UP_AFTER = timedelta(minutes=10)
 """... and how long after the start: a missed backup goes first."""
@@ -168,6 +171,11 @@ class RoutineService(Brief2Mixin):
         self._first_tick: datetime | None = None
         self.budget: Any = None
         """core.limits.DailyBudget (set by the wiring): once reached, model runs are skipped."""
+        self.language = "de"
+        """Language of the fixed texts (`notifications.language`, set by the wiring)."""
+        self.quiet_now: Callable[[], bool] = lambda: False
+        """Quiet hours of the notice gate (set by the wiring): "missed" messages wait until they end."""
+        self._missed_next: dict[int, datetime] = {}
         self._prefs: BriefPrefs | None = None
         self.report_url: Callable[[str], str | None] | None = None
         """Job id -> link of its report (set by the wiring when the dashboard is on)."""
@@ -321,10 +329,29 @@ class RoutineService(Brief2Mixin):
                 self._spawn(b.key, b.run())
         self.tick_brief(now)
         for r in self.store.list():
-            if self._due(
-                f"chat:{r.id}", parse_schedule(r.schedule), now, datetime.fromisoformat(r.created_at)
-            ):
+            sched, created = parse_schedule(r.schedule), datetime.fromisoformat(r.created_at)
+            if self._due(f"chat:{r.id}", sched, now, created):
                 self._spawn(f"chat:{r.id}", self._chat(r))
+            elif sched.once is not None and self._missed(r, sched.once, now, created):
+                self._missed_next[r.id] = datetime.max  # one attempt at a time
+                self._spawn(f"missed:{r.id}", self._report_missed(r, sched.once))
+
+    def _missed(self, r: Routine, slot: datetime, now: datetime, created: datetime) -> bool:
+        """A one-time routine that never started and is too late now, and whose message may go out."""
+        if now - slot <= MAX_LATE or slot < created or now < self._missed_next.get(r.id, now):
+            return False
+        return self.store.last_slot(f"chat:{r.id}") is None and not self.quiet_now()
+
+    async def _report_missed(self, r: Routine, slot: datetime) -> None:
+        """Tell the user once (no model call). Removing the routine is what keeps it from being told again."""
+        ids: list[str] = []
+        try:
+            ids = await self._post(t(self.language, "routine_missed", name=r.name, when=slot), r.channel_name)
+        finally:
+            if not ids:  # no channel took it
+                self._missed_next[r.id] = self._now() + MISSED_RETRY
+        if ids:
+            self.store.remove(r.id)
 
     def _spawn(self, name: str, coro: Awaitable[None]) -> None:
         async def guarded() -> None:
@@ -360,13 +387,13 @@ class RoutineService(Brief2Mixin):
             log.warning("routines: text channel #%s not found; using the main channel", name)
         return found
 
-    async def _post(self, text: str, channel_name: str | None = None, label: str = "") -> None:
+    async def _post(self, text: str, channel_name: str | None = None, label: str = "") -> list[str]:
         """Post to #`channel_name` (default the routines channel); where the channel has no such
         sub-channel the text goes to the main chat, prefixed with `label` when given."""
         found = await self._find(channel_name)
         if found is None and label and channel_name:
             text = f"**{label}**\n{text}"
-        await self.channel.send(OutgoingMessage(chat_id=found or self.main_chat_id, text=text))
+        return await self.channel.send(OutgoingMessage(chat_id=found or self.main_chat_id, text=text)) or []
 
     # --- routines -----------------------------------------------------------------------------
 

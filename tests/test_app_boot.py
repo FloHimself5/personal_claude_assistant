@@ -248,6 +248,7 @@ async def test_full_app_boots_and_shuts_down(home, monkeypatch):
 
     # routines
     assert app.routine_service is not None
+    assert app.routine_service.quiet_now == app.notify.gate.quiet_now
     assert {"briefing", "evening", "weekly", "memory_upkeep"} <= {
         b.key for b in app.routine_service.builtins()
     }

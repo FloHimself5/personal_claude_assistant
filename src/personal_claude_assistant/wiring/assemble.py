@@ -192,6 +192,9 @@ def _routines(app: App) -> None:
     )
     if svc is not None:  # briefing lines (routines/collectors.py "warnings"/"transit")
         svc.budget = app.budget  # daily soft cap: skip model runs once reached
+        svc.language = app.settings.notifications.language
+        if (gate := getattr(app.notify, "gate", None)) is not None:
+            svc.quiet_now = gate.quiet_now
         svc.base_ctx.extra.update(warnings=app.wx_warnings, transit=app.transit, commute=app.commute)
         if app.messages is not None:  # unread messages from other instances (collector "messages")
             m = app.messages

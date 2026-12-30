@@ -954,3 +954,72 @@ async def test_transit_line_is_looked_up_once_per_collect_run(tmp_path):
     await collect("briefing", ctx, extra=("leave",), only=("transit", "leave"))
     assert svc.calls == 2  # nothing is kept between runs
     assert await collectors.transit(ctx, "briefing") and svc.calls == 3  # on its own: a plain call
+
+
+async def test_missed_one_time_routine_is_told_once_and_not_run(tmp_path):
+    clock = Clock(dt("2026-03-10 12:00"))
+    agent = FakeAgent()
+    svc, chan, store = make_service(tmp_path, clock, agent=agent)
+    r = store.add("call the bank", "once 2026-03-10 13:00", "x", now=clock.now)
+    edge = store.add("edge", "once 2026-03-10 13:05", "x", now=clock.now)
+    clock.now = dt("2026-03-10 15:05")  # down until now: 13:00 is over the limit, 13:05 just within
+    quiet = [True]
+    svc.quiet_now = lambda: quiet[0]
+    svc.tick(clock.now)
+    await svc.drain()
+    assert [key for key, _ in agent.runs] == [f"routine:{edge.id}"]
+    assert not any("call the bank" in text for _, text in chan.sent)  # waits until quiet hours are over
+
+    quiet[0] = False
+    for _ in range(3):
+        svc.tick(clock.now)
+    await svc.drain()
+    told = [text for _, text in chan.sent if "call the bank" in text]
+    assert told == [
+        "Routine „call the bank“ verpasst: geplant war 10.03.2026, 13:00 Uhr. Ich hole sie nicht nach."
+    ]
+    assert len(agent.runs) == 1 and store.get(r.id) is None
+
+    again, chan2, _ = make_service(tmp_path, clock, agent=agent, store=store)  # same db, new process
+    again.tick(clock.now)
+    await again.drain()
+    assert not any("call the bank" in text for _, text in chan2.sent) and len(agent.runs) == 1
+
+
+async def test_missed_message_that_no_channel_took_is_tried_again(tmp_path):
+    class Down(Chan):
+        mode = "raise"
+
+        async def send(self, msg):
+            if self.mode == "raise":
+                raise RuntimeError("down")
+            return [] if self.mode == "nobody" else await super().send(msg)
+
+    clock = Clock(dt("2026-03-10 19:00"))
+    cfg = RoutinesConfig(briefing={"enabled": False}, evening={"enabled": False})
+    svc, chan, store = make_service(tmp_path, clock, chan=Down(), cfg=cfg)
+    svc.language = "en"
+    store.add("tickets", "once 2026-03-10 13:00", "x", now=dt("2026-03-10 12:00"))
+    for mode, minute in (("raise", 0), ("nobody", 10), ("up", 15), ("up", 20), ("up", 40)):
+        chan.mode, clock.now = mode, dt(f"2026-03-10 19:{minute:02d}")
+        svc.tick(clock.now)
+        await svc.drain()
+        assert len(chan.sent) == (minute >= 20)
+    assert chan.sent[0][1] == (
+        "Missed routine “tickets”: it was planned for 2026-03-10 13:00. I will not run it late."
+    )
+
+
+async def test_one_time_routine_that_started_is_not_called_missed(tmp_path):
+    class Broken(FakeAgent):
+        async def run(self, key, prompt, **kw):
+            raise RuntimeError("model down")
+
+    clock = Clock(dt("2026-03-10 13:00"))
+    svc, chan, store = make_service(tmp_path, clock, agent=Broken())
+    store.add("tickets", "once 2026-03-10 13:00", "x", now=dt("2026-03-10 12:00"))
+    for at in ("13:00", "16:00"):
+        clock.now = dt(f"2026-03-10 {at}")
+        svc.tick(clock.now)
+        await svc.drain()
+    assert not any("tickets" in text for _, text in chan.sent)
