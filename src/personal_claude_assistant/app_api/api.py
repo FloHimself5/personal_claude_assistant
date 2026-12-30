@@ -231,6 +231,7 @@ def app_api_router(
     guest_wifi: Any | None = None,
     wifi_current: Callable[[], Awaitable[Any]] | None = None,
     local_pairing: LocalKioskPairing | None = None,
+    screens: Any | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix=PREFIX)
     pair_limit = SlidingLimit(PAIR_PER_MINUTE, clock)
@@ -258,6 +259,8 @@ def app_api_router(
             raise HTTPException(403, "device belongs to another user")
         if device.is_kiosk:  # deny by default: only the routes on the kiosk allow-list
             check_kiosk_request(request, PREFIX)
+            if screens is not None:  # which screen machine the page is on (kiosk/screens.py)
+                screens.note(device, request.headers)
         lim = per_device.setdefault(device.id, SlidingLimit(rate_per_minute, clock))
         if not lim.allow():
             raise limited()
@@ -1130,14 +1133,19 @@ def app_api_router(
         lang = lang if lang in KIOSK_LANGS else "en"
         return await (glance(lang) if glance is not None else build_glance(lang))
 
+    def display_of(device: Device) -> Any | None:
+        """The display the page is on: a remote screen's (`kiosk/screens.py`), else this machine's."""
+        return (screens.display_for(device) if screens is not None else None) or display
+
     @router.get("/kiosk/display")
     async def kiosk_display_get(device: Authed) -> dict[str, Any]:
         """Host screen brightness (`kiosk/display.py`); `available: false` when off or not supported."""
         from ..kiosk.display import LEVELS
 
         percent = None
-        if display is not None and display.enabled:
-            percent = await display.get_percent()
+        shown = display_of(device)
+        if shown is not None and shown.enabled:
+            percent = await shown.get_percent()
         return {"available": percent is not None, "percent": percent, "levels": list(LEVELS)}
 
     @router.get("/kiosk/wifi")
@@ -1165,9 +1173,10 @@ def app_api_router(
         value = data.get("percent")
         if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 100:
             raise HTTPException(400, "percent must be an integer from 1 to 100")
-        if display is None or not display.enabled:
+        shown = display_of(device)
+        if shown is None or not shown.enabled:
             raise HTTPException(404, "screen brightness control is not available")
-        percent = await display.set_percent(value)
+        percent = await shown.set_percent(value)
         if percent is None:
             raise HTTPException(404, "screen brightness control is not available")
         return {"available": True, "percent": percent}
@@ -1203,6 +1212,8 @@ def app_api_router(
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
+    if screens is not None:
+        screens.api_routes(router, ApiDeps(auth=device_auth, channel=channel))
     for add in extra_routes:  # feature routes: (router, ApiDeps), same prefix and device auth
         add(router, ApiDeps(auth=device_auth, channel=channel))
     return router

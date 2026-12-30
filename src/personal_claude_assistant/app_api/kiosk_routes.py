@@ -29,6 +29,9 @@ KIOSK_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/kiosk/rooms"),  # room pictures of the lights panel (kiosk/rooms.py)
         ("GET", "/kiosk/rooms/{room}/{picture}"),  # only files a room's manifest lists
         ("POST", "/kiosk/display"),  # host screen brightness, set 1..100 percent
+        ("POST", "/kiosk/screen"),  # a screen agent registers (kiosk/screens.py)
+        ("POST", "/kiosk/screen/wake"),  # its wake word: goes to the page on the same screen only
+        ("POST", "/kiosk/screen/display"),  # its answer to a brightness request
     }
 )
 

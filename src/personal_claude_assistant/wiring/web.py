@@ -302,6 +302,7 @@ def _mount_app_api(
     app_settings = settings.data_dir / "app_settings.json"
     use_app_settings(app_settings)  # the app's language choice beats notifications.language
     from ..kiosk.display import KioskDisplay
+    from ..kiosk.screens import ScreenHub
     from ..kiosk.web import kiosk_web_router
 
     app.include_router(kiosk_web_router())  # static shell: no data, no credentials
@@ -348,6 +349,7 @@ def _mount_app_api(
             glance=_kiosk_glance(settings, dctx, transit),
             display=KioskDisplay(settings.kiosk.display_control),
             guest_wifi=settings.kiosk.guest_wifi,
+            screens=ScreenHub(channel),
             local_pairing=_local_pairing(settings) if settings.kiosk.auto_pair_local else None,
             messages=messages,
             todos=dctx.todo_store,

@@ -437,6 +437,13 @@ class AppChannel:
             self._publish(chat_id, {"type": type_, "data": data})
         return n
 
+    def send_kiosk(self, chat_id: str, type_: str, data: dict[str, Any]) -> int:
+        """Like `broadcast_kiosk`, but to one kiosk device's chat only."""
+        n = len(self._subs.get(chat_id, ())) if is_kiosk_chat(chat_id) else 0
+        if n:
+            self._publish(chat_id, {"type": type_, "data": data})
+        return n
+
     async def drain(self) -> None:
         """Wait for background work (routed messages, clicks); for tests and shutdown."""
         while self._tasks:
