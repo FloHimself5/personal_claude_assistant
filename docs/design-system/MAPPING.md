@@ -69,4 +69,4 @@ none while off screen.
 2. **Admin**: take over the colours, `--rec`, `--on-accent`, `--r-pill`, the 20/24 radii and one spacing scale.
 3. **Spacing scale** as Android `Dimens` and admin `--space-*`.
 4. **Generate** the Android palette from `tokens.json` instead of comparing it in a test.
-5. **Home screen widgets**: they take the colours, their shapes and icons are older.
+5. **Home screen widgets**: Board, Needs you and Scan have the new surfaces and icons (`widget/WidgetSurfaces.kt`); the others only take the colours.
