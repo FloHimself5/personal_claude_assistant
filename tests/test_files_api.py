@@ -339,6 +339,33 @@ def test_feature_wiring_and_tools(env, tmp_path):
     assert feat.build(ctx, LibraryConfig()) is None
     ctx.services["library"] = env.lib
     assert feat.build(ctx, LibraryConfig()) is feat.svc
-    _, names = feat.mcp_servers()["files"]
-    assert set(names) == {f"mcp__files__files_{n}" for n in ("find", "rename", "move", "delete")}
+    assert {t.name for t in feat.chat_tools()} == {f"files_{n}" for n in ("find", "rename", "move", "delete")}
+    assert "files" not in feat.mcp_servers()  # they ride on the per-turn server (test_tool_servers.py)
     assert "vault" in feat.prompt().lower()
+
+
+async def test_chat_tools_only_propose_even_when_the_level_is_raised(auto, env):
+    """Called from chat nothing changes before the user confirms, whatever level somebody set."""
+    feat = FilesFeature()
+    feat.svc = env.svc
+    tools = {t.name: t.handler for t in feat.chat_tools()}
+    did = f"lib:{env.doc.id}"
+    before = env.svc.get(did)
+    for kind in (MANAGE, VAULT_REMOVE):
+        auto.policy.levels[kind] = "silent"
+    calls = [
+        ("files_rename", {"id": did, "title": "Renamed"}),
+        ("files_move", {"id": did, "kind": "Reports"}),
+        ("files_delete", {"id": did}),
+        ("files_delete", {"id": VID}),
+    ]
+    for name, args in calls:
+        text = (await tools[name](args))["content"][0]["text"]
+        assert "Nothing has changed yet" in text, name
+    assert env.svc.get(did) == before and not env.svc.trash() and env.lib.vault.list()
+
+    moved = await tools["files_move"]({"id": VID, "kind": "Reports"})
+    assert "can't be moved" in moved["content"][0]["text"]
+    set_autonomy(None)  # without the confirm step the tools refuse
+    assert "it is off" in (await tools["files_delete"]({"id": did}))["content"][0]["text"]
+    assert env.svc.get(did) == before

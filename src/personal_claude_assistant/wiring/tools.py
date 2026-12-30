@@ -144,8 +144,10 @@ def _files_tools(app: App) -> None:
     library = app.library
     if library is None:
         return
+    from claude_agent_sdk import create_sdk_mcp_server
+
     from ..delegation.reports import ReportSaver
-    from ..tools.files import FILES_PROMPT, SendRoots, create_files_server
+    from ..tools.files import FILES_PROMPT, SendRoots, file_tools
 
     settings, manager, bridge = app.settings, app.manager, app.bridge
     ctx, own_key = app.ctx, app.own_key
@@ -174,8 +176,12 @@ def _files_tools(app: App) -> None:
         servers, names = files_inner(key) if files_inner else ({}, [])
         channel, chat_id = own_key(key)
         ch = ctx.channels.get(channel)
-        server, f_names = create_files_server(roots, ch, chat_id, saver, public_url, open_buttons)
-        return {**servers, "files": server}, names + f_names
+        tools = file_tools(roots, ch, chat_id, saver, public_url, open_buttons)
+        for a in app.features:  # built after this phase, hence looked up per turn
+            if a.feature.name == "files":  # files_find / rename / move / delete share the server
+                tools += a.feature.chat_tools()
+        server = create_sdk_mcp_server(name="files", tools=tools)
+        return {**servers, "files": server}, names + [f"mcp__files__{t.name}" for t in tools]
 
     app.turn_servers = files_turn_servers
     if bridge is not None and saver is not None:

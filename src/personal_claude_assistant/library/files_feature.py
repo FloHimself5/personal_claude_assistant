@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse
 from ..config import LibraryConfig
 from ..core.autonomy import ActionKind, register_kind
 from ..core.autonomy_service import autonomy
-from ..core.feature import ApiDeps, Feature, FeatureContext, McpServer
+from ..core.feature import ApiDeps, Feature, FeatureContext
 from ..core.interfaces import Attachment
 from .files import KINDS, FilesError, FilesService, Item
 
@@ -113,12 +113,14 @@ class FilesFeature(Feature):
 
     # ---- Jarvis tools ------------------------------------------------------------------------
 
-    def mcp_servers(self) -> dict[str, McpServer]:
-        from claude_agent_sdk import create_sdk_mcp_server, tool
+    def chat_tools(self) -> list[Any]:
+        """The files_* tools. They belong on the per-turn `files` server (wiring/tools.py) next to send_file:
+        a server of the same name from `mcp_servers` would be replaced by that one."""
+        from claude_agent_sdk import tool
 
         svc = self.svc
         if svc is None:
-            return {}
+            return []
 
         ref = {
             "id": {
@@ -218,15 +220,7 @@ class FilesFeature(Feature):
             except FilesError as err:
                 return _text(str(err))
 
-        server = create_sdk_mcp_server(
-            name="files", tools=[files_find, files_rename, files_move, files_delete]
-        )
-        return {
-            "files": (
-                server,
-                [f"mcp__files__{n}" for n in ("files_find", "files_rename", "files_move", "files_delete")],
-            )
-        }
+        return [files_find, files_rename, files_move, files_delete]
 
     # ---- phone API ---------------------------------------------------------------------------
 
