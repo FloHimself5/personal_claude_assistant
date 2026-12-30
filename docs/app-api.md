@@ -65,7 +65,8 @@ token goes only to the device that redeems the code; it is stored hashed and nev
   `app:kiosk:<device id>`, never the owner's chat or shared session. The router skips slash commands, capture,
   delegation, intercepts, attachments and incoming hooks for it.
 - **Tools** (`core/kiosk.py`, exact names, deny by default): shopping add/list/check, lights/scenes, plug
-  status/set, timer/alarm, transit departures/journey, `list_todos`. No built-in tools (bash, web, files), no
+  status/set, timer/alarm, transit departures/journey, `kiosk_todos` `list_todos` (only what its screen shows,
+  `todos/kiosk_view.py`; the owner's `list_todos` is denied). No built-in tools (bash, web, files), no
   memory, mail, money, calendar, health, messages, delegation, dev tools. A PreToolUse guard denies anything
   else even if the model asks. Its system prompt is the short kiosk prompt only; no persona, profile, memory
   block or day context, and its session is never summarized into the owner's notes.

@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from .format import group_todos, is_slipped
-from .store import AUTOMATION_SOURCES, INBOX_SOURCES, Todo
+from .store import AUTOMATION_SOURCES, INBOX_SOURCES, SLIP_DAYS, Todo
 
 TILE_MAX = 3
 PANEL_MAX = 7
@@ -62,3 +62,17 @@ def kiosk_todos(rows: list[Todo], now: datetime) -> dict[str, Any]:
         "slipped_items": [short_title(t.text) for t in slipped[:SLIPPED_MAX]],
         "kiosk": True,
     }
+
+
+def kiosk_todos_text(rows: list[Todo], now: datetime) -> str:
+    """What a kiosk may say: the rows of its screen; the counts cover household-safe items only. Slipped ones
+    are a count without titles, as on the screen until somebody opens them."""
+    view = kiosk_todos(rows, now)
+    lines = [f"- {i['text']} ({'overdue' if i['overdue'] else 'today'})" for i in view["items"]]
+    if not lines:
+        lines = ["Nothing due today."]
+    if more := view["open"] - len(view["items"]):
+        lines.append(f"and {more} more due")
+    if view["slipped"]:
+        lines.append(f"{view['slipped']} slipped (more than {SLIP_DAYS} days late)")
+    return "\n".join(lines)

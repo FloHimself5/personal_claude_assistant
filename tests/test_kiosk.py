@@ -135,6 +135,12 @@ async def test_kiosk_chat_is_its_own_session_and_isolated(parts, clock, tmp_path
     owner_auth, _, _ = pair(devices, "Phone")
     agent = FakeAgent()
     router = make_router(ch, agent)
+    seen: list[str] = []
+
+    async def intercept(msg):  # like the local fast path: never for a kiosk
+        seen.append(msg.text)
+
+    router.intercepts.append(intercept)
     _, client = make_app(ch, devices, clock, tmp_path)
     async with client, running(ch, router.handle):
         await client.post(f"{PREFIX}/chat", headers=owner_auth, json={"text": "my secret plan"})
@@ -142,6 +148,7 @@ async def test_kiosk_chat_is_its_own_session_and_isolated(parts, clock, tmp_path
         # slash commands do not run on a kiosk: it is plain text for the restricted session
         await client.post(f"{PREFIX}/chat", headers=kiosk_auth, json={"text": "/tools stats"})
         await ch.drain()
+        assert seen == ["my secret plan"]
         keys = [k for k, _ in agent.prompts]
         assert keys[0] == "shared:main"
         assert keys[1] == f"app:{kiosk_chat_id(kdev.id)}" and is_kiosk_session(keys[1])
@@ -198,7 +205,8 @@ class FakeServer:
 
 def test_tool_filter_denies_everything_off_the_list():
     servers = {
-        n: FakeServer() for n in ("memory", "kitchen", "home", "mail", "files", "web", "tasks", "todos")
+        n: FakeServer()
+        for n in ("memory", "kitchen", "home", "mail", "files", "web", "tasks", "todos", "kiosk_todos")
     }
     all_tools = [
         "mcp__memory__memory_write",
@@ -211,6 +219,7 @@ def test_tool_filter_denies_everything_off_the_list():
         "mcp__tasks__delegate",
         "mcp__todos__add_todo",
         "mcp__todos__list_todos",
+        "mcp__kiosk_todos__list_todos",
         "mcp__expenses__expense_add",
         "Bash",
         "WebFetch",
@@ -219,9 +228,9 @@ def test_tool_filter_denies_everything_off_the_list():
     assert set(allowed) == {
         "mcp__kitchen__shopping_add",
         "mcp__home__light_set",
-        "mcp__todos__list_todos",
+        "mcp__kiosk_todos__list_todos",
     }
-    assert set(keep) == {"kitchen", "home", "todos"}
+    assert set(keep) == {"kitchen", "home", "kiosk_todos"}  # never the owner's full to-do list
     assert set(allowed) <= KIOSK_TOOLS
     leaked = [
         t

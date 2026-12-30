@@ -27,7 +27,7 @@ KIOSK_TOOLS: frozenset[str] = frozenset(
         "mcp__device__set_alarm",
         "mcp__transit__departures",
         "mcp__transit__journey",
-        "mcp__todos__list_todos",
+        "mcp__kiosk_todos__list_todos",  # what the screen shows (todos/kiosk_tool.py), not the owner's list
     }
 )
 """Exact tool names a kiosk session may call. Nothing else is attached, whatever the model asks for."""

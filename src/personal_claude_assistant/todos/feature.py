@@ -1,4 +1,5 @@
-"""Todo upkeep: archives done todos after 7 days and expires stale automation-created ones (no deletes)."""
+"""Todo upkeep: archives done todos after 7 days and expires stale automation-created ones (no deletes).
+Also gives kiosk sessions their own to-do tool (`kiosk_tool`)."""
 
 from __future__ import annotations
 
@@ -6,7 +7,8 @@ import asyncio
 import logging
 from typing import Any
 
-from ..core.feature import BackgroundTask, Feature, FeatureContext
+from ..core.feature import BackgroundTask, ChatRef, Feature, FeatureContext, McpServer
+from ..core.kiosk import is_kiosk_session
 from .store import TodoStore
 
 log = logging.getLogger("assistant")
@@ -28,6 +30,14 @@ class TodosUpkeepFeature(Feature):
     def build(self, ctx: FeatureContext, cfg: Any) -> Any | None:
         self.store = ctx.get("todos")
         return self.store
+
+    def turn_servers(self, chat: ChatRef) -> dict[str, McpServer]:
+        """A kiosk session gets a to-do tool that knows only what its screen shows."""
+        if self.store is None or not is_kiosk_session(chat.key):
+            return {}
+        from .kiosk_tool import create_kiosk_todo_server
+
+        return {"kiosk_todos": create_kiosk_todo_server(self.store)}
 
     def sweep(self) -> dict[str, int]:
         if self.store is None:

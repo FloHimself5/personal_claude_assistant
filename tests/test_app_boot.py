@@ -226,6 +226,8 @@ async def test_full_app_boots_and_shuts_down(home, monkeypatch):
     assert {"tasks", "parking"} <= set(turn_servers)
     assert any(t.startswith("mcp__tasks__") for t in turn_tools)
     assert "mcp__parking__where_did_i_park" in turn_tools
+    assert "mcp__kiosk_todos__list_todos" not in turn_tools  # only a kiosk gets the screen's to-dos
+    assert "mcp__kiosk_todos__list_todos" in app.turn_servers("app:kiosk:7")[1]
     assert "parking" in [a.feature.name for a in app.features]  # parking is wired as a Feature
     assert {"learning", "household"} <= {a.feature.name for a in app.features}
     assert "tts" in [a.feature.name for a in app.features]  # spoken replies are wired as a Feature
