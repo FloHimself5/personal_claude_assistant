@@ -100,7 +100,7 @@ fun CompanionApp(vm: AppViewModel) {
     // Bottom bar / code -> pager (animated); a finished swipe -> tab.
     LaunchedEffect(tab, tabs) { val i = tabs.indexOf(tab); if (!newLayout && i >= 0 && pager.currentPage != i) pager.animateScrollToPage(i) }
     LaunchedEffect(pager.settledPage) {
-        if (!newLayout && pager.targetPage == pager.settledPage) tabsNow.value.getOrNull(pager.settledPage)?.let { nav = nav.go(nav.here.copy(tab = it)) }
+        if (!newLayout && pager.targetPage == pager.settledPage) tabsNow.value.getOrNull(pager.settledPage)?.let { nav = nav.tab(nav.here.copy(tab = it)) }
     }
     // Open a section: its tab when pinned, else a sub-page of More (deep links, widgets, tools).
     // Every entry point (deep link, notification, tool, search, card) goes through EntryPoints: Health is a full page.
@@ -324,7 +324,7 @@ fun CompanionApp(vm: AppViewModel) {
                         nav = when {
                             it == tabs.first() -> nav.home(NavState(it, next.page))
                             it == tab -> nav.up(next) // More tapped again: out of the sub-page, back to the list
-                            else -> nav.go(next)
+                            else -> nav.tab(next)
                         }
                     }
                 }
