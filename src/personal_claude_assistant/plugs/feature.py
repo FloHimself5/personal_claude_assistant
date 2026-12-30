@@ -200,13 +200,11 @@ class PlugsFeature(Feature):
 
 
 def everyone_away(location: Any, us: Any) -> bool:
-    """True only when my fresh position is away from home and the shared partner state (if any) is away."""
+    """True only when my fresh position is away from home and there is no partner who may still be there
+    (nobody's location is shared)."""
     if location is None:
         return False
     p = location.fresh()
     if p is None or location.at_home(p):
         return False
-    pres = getattr(us, "presence", None)
-    if pres is not None and getattr(pres, "partner", None):
-        return str(pres.view().get("state") or "unknown") == "away"
-    return True
+    return not getattr(us, "partner", None)

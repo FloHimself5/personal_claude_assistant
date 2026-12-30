@@ -3,10 +3,10 @@
 
 - ``smarthome.arrive_lights_on`` (default "tell"): your phone enters the home zone between sunset (computed
   from the saved home coordinates, no network) and ``dark_until_hour``: configured scene/rooms on. Skipped when
-  those lights are already on or the partner's shared presence says "home". Undo restores on/off + brightness.
-- ``smarthome.leave_lights_off`` (default "tell"): you leave the home zone and the partner's shared presence
-  (state word only) is not "home" (unknown counts as away only with ``unknown_is_away``): lights off. Undo
-  restores the previous state.
+  those lights are already on. Undo restores on/off + brightness.
+- ``smarthome.leave_lights_off`` (default "tell"): you leave the home zone: lights off, but only with
+  ``unknown_is_away``, because nobody's location is shared and somebody else may still be home. Undo restores
+  the previous state.
 
 One actor: ``only_admin`` limits it to the admin instance; otherwise every instance acts for its own person and a
 claim file next to the shared Hue credentials makes sure one real-world event switches the lights once."""
@@ -68,13 +68,12 @@ class HomeLights:
         home: Any,
         cfg: Any,
         location: Any,
-        presence: Callable[[], Any],
         tz: Any,
         claim_path: Path | None = None,
         is_admin: bool = True,
         now: Callable[[], datetime] | None = None,
     ) -> None:
-        self.home, self.cfg, self.location, self.presence = home, cfg, location, presence
+        self.home, self.cfg, self.location = home, cfg, location
         self.tz, self.claim_path, self.is_admin = tz, claim_path, is_admin
         self._now = now
 
@@ -100,7 +99,7 @@ class HomeLights:
                 reversible=True,
                 max_level="silent",
                 default_level="tell",
-                title="Lights off when everyone has left",
+                title="Lights off when you leave home",
             ),
             do=self._do_off,
             undo=self._undo,
@@ -143,13 +142,6 @@ class HomeLights:
         except Exception:
             log.exception("smarthome: lights automation failed")
 
-    def partner_state(self) -> str:
-        """The partner's shared state word: home | away | on_the_way | paused | unknown."""
-        pres = self.presence()
-        if pres is None or not getattr(pres, "partner", None):
-            return "unknown"
-        return str(pres.view().get("state") or "unknown")
-
     def _may_act(self) -> bool:
         return self.is_admin or not self.cfg.only_admin
 
@@ -168,8 +160,6 @@ class HomeLights:
         pos = self.location.home_position() if self.location is not None else None
         if pos is None or not is_dark_window(self.now(), pos[0], pos[1], self.cfg.dark_until_hour):
             return ""
-        if self.partner_state() == "home":
-            return ""  # someone is home already
         if any(s["on"] for s in (await self.home.light_state(list(self.cfg.arrive_rooms))).values()):
             return ""  # already lit
         if not self._claimed(ON_KIND):
@@ -183,12 +173,11 @@ class HomeLights:
             return ""
         if not auto.policy.decide(OFF_KIND).allowed:
             return ""
-        state = self.partner_state()
-        if state == "home" or (state in ("unknown", "paused") and not self.cfg.unknown_is_away):
-            return ""
+        if not self.cfg.unknown_is_away:
+            return ""  # somebody else may still be home
         if not any(s["on"] for s in (await self.home.light_state(list(self.cfg.leave_rooms))).values()):
             return ""  # nothing to switch off
         if not self._claimed(OFF_KIND):
             return ""
-        out = await auto.propose(OFF_KIND, {}, title="Everyone is out: lights off", source="smarthome")
+        out = await auto.propose(OFF_KIND, {}, title="You left home: lights off", source="smarthome")
         return out.state

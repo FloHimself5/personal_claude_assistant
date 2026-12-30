@@ -8,7 +8,7 @@ tokens and usage stay in that folder; only the Claude login and the run-slot lim
   instances.yaml                 registry: name, port, color, enabled, person (optional)
   limits.yaml                    shared limits for all instances (optional)
   shared/locks/slot-<n>.lock     run slots (flock), see "Shared Claude login"
-  shared/kitchen/ home/ messages/ ideas/ car/  share points (see "Share points")
+  shared/kitchen/ home/ messages/ ideas/       share points (see "Share points")
   instances/<name>/              config.yaml agents.yaml .env workspace/ data/
   backups/                       tar.gz made by the migration
   archive/                       removed instances (never deleted)
@@ -68,7 +68,7 @@ uv run jarvis-instances new alice [--color "#7c4dff"] [--port N] [--no-service]
 uv run jarvis-instances list
 uv run jarvis-instances start|stop|restart <name|all> [--timeout 600] [--force]
 uv run jarvis-instances remove alice
-uv run jarvis-instances share kitchen|home|messages|ideas|car|jokes|expenses|us|contracts|mealplan alice bob [--apply] [--restart]
+uv run jarvis-instances share kitchen|home|messages|ideas|jokes|expenses|us|contracts|mealplan alice bob [--apply] [--restart]
 uv run jarvis-instances role alice admin|user
 .venv/bin/jarvis-instances update [--dry-run] [--to <tag>|main] [--status] [--rollback]
 ```
@@ -272,7 +272,6 @@ shared:
   home: [alice, bob]      # one Hue bridge key: <root>/shared/home/hue/credentials.json
   messages: [alice, bob]  # messages between the members' Jarvis: <root>/shared/messages/messages.db
   ideas: [alice, bob]     # one ideas list: <root>/shared/ideas/ideas.md (each plans/ideas.md links to it)
-  car: [alice, bob]       # one car: <root>/shared/car/parking.db
   jokes: [alice, bob]     # inside jokes: <root>/shared/jokes/jokes.db
   expenses: [alice, bob]  # shared ledger: <root>/shared/expenses/expenses.db
   us: [alice, bob]        # a couple: <root>/shared/us/us.db (see "Us")
@@ -298,13 +297,9 @@ unless `--apply`; tar.gz backup of every touched file to `<root>/backups/` first
 - `mealplan`: one week plan for the household (docs/app-api.md "Shared plan"); see "Shared meal plan" below.
 - `messages`: nothing to move; registry entry + `shared/messages/` (the db is created on first use).
   Running members need not be stopped; restart them to turn it on (or pass `--restart`).
-- `car`: nothing to move; registry entry + `shared/car/` (`parking.db` is created on first use). Members need
-  not be stopped; restart them to turn it on. The members drive the same car: the parking spot lives in one
-  db, each spot records who parked (the instance's `person` name, see `instances.yaml`), whoever disconnects
-  last sets the spot, the next connect by any member marks it as left for everyone. `where_did_i_park`,
-  `/park` and `GET /car/parking` then say "parked by <person>" when it was not you. The route hint on connect
-  goes only to the instance whose phone sent the connect. Non-members keep their own `data/parking.db`.
-  Enable: `uv run jarvis-instances share car alice bob --apply`.
+- `car` is gone (up to 0.8.15 the members shared one parking spot): it told where the other person had parked. Every
+  instance keeps its own `data/parking.db`; at the next start each takes its own spots back out of
+  `shared/car/parking.db`. An old `car:` line in `instances.yaml` is ignored and can be deleted.
 - `ideas`: the first member's real `workspace/plans/ideas.md` moves to `shared/ideas/ideas.md`; the other
   members' files are appended to it (lines already there are skipped) and renamed `ideas.md.pre-share`.
   Then every member's `workspace/plans/ideas.md` becomes a relative symlink to the shared file (`plans/`

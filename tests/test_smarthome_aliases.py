@@ -124,13 +124,13 @@ async def test_light_state_and_restore_with_alias(svc, bridge):
 
 
 async def test_auto_rooms_accept_alias(bridge, svc):
-    from test_smarthome_automations import HOME, FakeLocation, FakePresence  # noqa: F401
+    from test_smarthome_automations import HOME, FakeLocation  # noqa: F401
 
     from personal_claude_assistant.config import SmarthomeAutoConfig
     from personal_claude_assistant.smarthome.automations import HomeLights
 
     cfg = SmarthomeAutoConfig(enabled=True, arrive_rooms=["TV lights"], leave_rooms=["TV lights"])
-    hl = HomeLights(svc, cfg, FakeLocation(), lambda: FakePresence(), None)
+    hl = HomeLights(svc, cfg, FakeLocation(), None)
     out = await hl._do_off({})
     assert set(puts(bridge)) == {"light/l1", "light/l3"}
     assert set(out["undo"]["state"]) == {"l1", "l3"}

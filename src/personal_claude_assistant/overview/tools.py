@@ -34,7 +34,7 @@ def create_overview_server(
     @tool(
         "overview_get",
         "One short on/off overview of THIS instance: features, automations (level per kind, kill switch, "
-        "5-hour deferral), on/off settings, sharing (location, presence). Optional group for the details.",
+        "5-hour deferral), on/off settings, location tracking. Optional group for the details.",
         {"type": "object", "properties": {"group": {"type": "string"}}},
     )
     async def overview_get(args: dict[str, Any]) -> dict[str, Any]:

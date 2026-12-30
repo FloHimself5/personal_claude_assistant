@@ -31,15 +31,6 @@ def at(h: int, m: int = 0, day: int = 21, month: int = 12) -> datetime:
     return datetime(2026, month, day, h, m, tzinfo=TZ)
 
 
-class FakePresence:
-    def __init__(self, state: str | None = "away") -> None:
-        self.partner = "sam" if state is not None else None
-        self.state = state
-
-    def view(self) -> dict:
-        return {"state": self.state or "unknown"}
-
-
 class FakeLocation:
     def __init__(self, pos=HOME) -> None:
         self.pos = pos
@@ -103,14 +94,13 @@ def auto():
     unregister_kind(OFF_KIND)
 
 
-def lights(home, now=None, partner="away", pos=HOME, claim_path=None, is_admin=True, **cfg):
+def lights(home, now=None, pos=HOME, claim_path=None, is_admin=True, **cfg):
     cfg.setdefault("arrive_rooms", ["Raum Über"])
     c = SmarthomeAutoConfig(enabled=True, **cfg)
     hl = HomeLights(
         home,
         c,
         FakeLocation(pos),
-        lambda: FakePresence(partner),
         TZ,
         claim_path,
         is_admin,
@@ -154,18 +144,16 @@ async def test_arrive_scene_recalled_in_room(auto, home, bridge):
     assert ("scene/s1", {"recall": {"action": "active"}}) in bridge.puts
 
 
-async def test_arrive_skips_in_daylight_lit_or_partner_home(auto, home, bridge):
+async def test_arrive_skips_in_daylight_or_lit(auto, home, bridge):
     assert await lights(home, now=at(12)).arrived() == ""  # not dark yet
     assert await lights(home, now=at(2)).arrived() == ""  # past 01:00
-    assert await lights(home, partner="home").arrived() == ""  # someone is home
     set_on(bridge, "l1")
     assert await lights(home).arrived() == ""  # lights already on
     assert await lights(home, pos=None).arrived() == ""  # no saved home: no sunset
     assert not bridge.puts
 
 
-async def test_arrive_unknown_partner_still_acts_and_nothing_configured_does_nothing(auto, home, bridge):
-    assert await lights(home, partner=None).arrived() == "done"
+async def test_arrive_with_nothing_configured_does_nothing(auto, home, bridge):
     assert await lights(home, arrive_rooms=[]).arrived() == ""
 
 
@@ -176,9 +164,9 @@ async def test_arrive_midnight_window(auto, home, bridge):
 # ---- A30 leave ---------------------------------------------------------------------------------
 
 
-async def test_leave_turns_off_when_partner_away_and_undo_restores(auto, home, bridge):
+async def test_leave_turns_off_and_undo_restores(auto, home, bridge):
     set_on(bridge, "l1")
-    hl = lights(home, partner="away")
+    hl = lights(home, unknown_is_away=True)
     assert await hl.left() == "done"
     assert any(b == {"on": {"on": False}} for _, b in puts(bridge, "grouped_light/"))
     row = auto.log.recent(1)[0]
@@ -189,24 +177,18 @@ async def test_leave_turns_off_when_partner_away_and_undo_restores(auto, home, b
     assert body["on"] == {"on": True} and body["dimming"]["brightness"] == 80.0
 
 
-@pytest.mark.parametrize(
-    "partner,expected",
-    [("home", ""), ("away", "done"), ("on_the_way", "done"), ("unknown", ""), ("paused", ""), (None, "")],
-)
-async def test_leave_presence_combos(auto, home, bridge, partner, expected):
+async def test_leave_does_nothing_by_default_somebody_may_be_home(auto, home, bridge):
     set_on(bridge, "l1")
-    assert await lights(home, partner=partner).left() == expected
-
-
-async def test_leave_unknown_counts_as_away_when_configured(auto, home, bridge):
-    set_on(bridge, "l1")
-    assert await lights(home, partner=None, unknown_is_away=True).left() == "done"
+    assert await lights(home).left() == ""
+    assert not bridge.puts and not auto.log.recent(1)
 
 
 async def test_leave_with_rooms_and_nothing_on(auto, home, bridge):
-    assert await lights(home, leave_rooms=["Raum Über"]).left() == ""  # all dark already
+    assert (
+        await lights(home, leave_rooms=["Raum Über"], unknown_is_away=True).left() == ""
+    )  # all dark already
     set_on(bridge, "l1")
-    assert await lights(home, leave_rooms=["Raum Über"]).left() == "done"
+    assert await lights(home, leave_rooms=["Raum Über"], unknown_is_away=True).left() == "done"
     assert ("grouped_light/g1", {"on": {"on": False}}) in bridge.puts
 
 
@@ -217,7 +199,7 @@ async def test_level_off_blocks_and_ask_queues(home, bridge):
     a = make_auto({ON_KIND: "off", OFF_KIND: "ask"})
     try:
         set_on(bridge, "l1")
-        hl = lights(home)
+        hl = lights(home, unknown_is_away=True)
         assert await hl.left() == "pending"
         assert not bridge.puts
         set_on(bridge)
@@ -253,8 +235,8 @@ async def test_only_admin(auto, home, bridge):
 async def test_claim_file_makes_one_instance_act(auto, home, bridge, tmp_path: Path):
     path = tmp_path / "home" / "auto-claims.json"
     set_on(bridge, "l1")
-    a = lights(home, partner="away", claim_path=path)
-    b = lights(home, partner="away", claim_path=path)  # the other instance, same shared home
+    a = lights(home, unknown_is_away=True, claim_path=path)
+    b = lights(home, unknown_is_away=True, claim_path=path)  # the other instance, same shared home
     assert await a.left() == "done"
     set_on(bridge, "l1")
     assert await b.left() == ""

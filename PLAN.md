@@ -36,7 +36,6 @@ Done in 0.4.x (see `CHANGELOG.md`):
 
 Next, after 0.5:
 - Developer verification for sideloaded apps (Android's new rules for apps outside the Play Store).
-- Presence (who is home) as an input for the briefing and the smart home.
 - Off-machine encrypted backup (the local backup is done; the copy elsewhere is not).
 - Google Play internal test track for the app.
 - Raspberry Pi as an always-on host (long-term goal; Linux/systemd/Docker paths exist, see `docs/platforms.md`).

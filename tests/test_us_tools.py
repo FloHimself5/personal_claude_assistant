@@ -35,7 +35,7 @@ def run(tmp_path, monkeypatch):
 
 
 def test_tool_count_and_old_names_gone(run):
-    assert len(run.names) == 12
+    assert len(run.names) == 11
     for old in ("date_list", "question_skip", "surprise_list", "bucket_deck", "interest_unshare"):
         assert f"mcp__us__us_{old}" not in run.names
 

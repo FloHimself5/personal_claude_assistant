@@ -340,7 +340,7 @@ def test_core_does_not_import_tts_package():
 
 @pytest.mark.parametrize(
     ("name", "shared"),
-    [("expenses", 1), ("jokes", 1), ("car", 1), ("us", 1), ("connections", 0), ("backup", 0)],
+    [("expenses", 1), ("jokes", 1), ("parking", 0), ("us", 1), ("connections", 0), ("backup", 0)],
 )
 def test_builtin_feature_registered(name, shared, monkeypatch):
     monkeypatch.undo()  # the autouse fixture emptied the registry; use the real one

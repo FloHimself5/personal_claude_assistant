@@ -1,10 +1,9 @@
 """The parking feature: car Bluetooth events -> spot; `where_did_i_park` tool, `/park`, `/api/v1/car/*`.
 
-Share point `car`: members of ``instances.yaml shared.car`` keep one ``parking.db`` under
-``<root>/shared/car/`` (the same car, several drivers); spots record who parked."""
+The spot tells where a person is, so every instance keeps its own ``data/parking.db``. Up to 0.8.15 the
+members of ``shared.car`` kept one file for all; `take_own_spots` moves each person's own spots back out."""
 
 import logging
-from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -19,31 +18,11 @@ log = logging.getLogger("assistant")
 DB_NAME = "parking.db"
 
 
-def car_identity(settings: Any) -> tuple[Path, str, str]:
-    """(parking.db path, instance name, person name). A managed instance that is a member of the `car` share
-    point uses the shared db; everyone else keeps their own `data/parking.db`."""
-    own = settings.data_dir / DB_NAME
-    if not settings.instance.managed:
-        return own, "", ""
-    from ..instances.registry import find
-    from ..instances.shared import shared_dir
-
-    name = settings.base_dir.name
-    try:
-        inst = find(name)
-    except Exception:  # noqa: BLE001 - a broken registry must not stop the instance
-        inst = None
-    person = inst.display_name if inst else name.capitalize()
-    shared = shared_dir("car", name)
-    return (shared / DB_NAME if shared else own), name, person
-
-
 class ParkingFeature(Feature):
     name = "parking"
     config_model = ParkingConfig
     config_section = "parking"
     app_capability = "parking"
-    share_point = "car"
     after = ("location", "driving", "calendar")
 
     def __init__(self) -> None:
@@ -52,34 +31,34 @@ class ParkingFeature(Feature):
         self.location: Any = None
 
     def build(self, ctx: FeatureContext, cfg: ParkingConfig) -> Any:
+        from ..instances.shared import feature_dir
         from ..location.geocode import ReverseGeocoder
         from .service import ParkingService
-        from .store import ParkingStore
+        from .store import ParkingStore, take_own_spots
 
         settings = ctx.settings
-        db, instance, person = car_identity(settings)
+        store = ParkingStore(settings.data_dir / DB_NAME, cfg.keep_days)
+        if settings.instance.managed:
+            try:
+                take_own_spots(store, feature_dir("car") / DB_NAME, settings.base_dir.name)
+            except Exception:  # an old file must not stop the instance; the next start tries again
+                log.exception("parking: could not take my spots out of the former shared file")
         self.location = ctx.get("location")
         self.channels = ctx.channels
         if self.location is None:
             log.warning(
                 "parking enabled but location is off: every car disconnect is stored (no saved places)"
             )
-        log.info(
-            "parking on (ignore radius %s m%s)",
-            cfg.ignore_radius_m,
-            ", shared car" if instance and db != settings.data_dir / DB_NAME else "",
-        )
+        log.info("parking on (ignore radius %s m)", cfg.ignore_radius_m)
         geo = ReverseGeocoder(settings.location.nominatim_url)
         self.svc = ParkingService(
             cfg,
-            ParkingStore(db, cfg.keep_days),
+            store,
             self.location.zones if self.location is not None else None,
             geo.reverse,
             driving=ctx.get("driving"),
             calendar=ctx.get("calendar"),
             post=tagged(ctx.alert, "nudge", open="today"),
-            instance=instance,
-            person=person,
         )
         return self.svc
 
@@ -127,8 +106,8 @@ class ParkingFeature(Feature):
 
         @router.get("/car/parking")
         async def car_parking(device: Authed) -> dict[str, Any]:
-            """Current spot {ts, address, left, walk_min|null, maps_url, by?} or {spot: null}; `by` is the
-            person who parked it when that was not this instance (shared car)."""
+            """Current spot {ts, address, left, walk_min|null, maps_url} or {spot: null};
+            only where this person parked."""
             here = getattr(self.location, "fresh_position", None)
             return {"spot": svc.current(here() if callable(here) else None)}
 

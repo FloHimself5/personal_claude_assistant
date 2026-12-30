@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends
 
 from ..core.feature import ApiDeps, BackgroundTask, Feature, FeatureContext
 from . import privacy
-from .live import KITCHEN_AREAS, MEALPLAN_AREAS, US_AREAS, DbWatch, LiveRefresh
+from .live import KITCHEN_AREAS, MEALPLAN_AREAS, DbWatch, LiveRefresh
 
 
 class HouseholdFeature(Feature):
@@ -29,8 +29,6 @@ class HouseholdFeature(Feature):
             watches.append(DbWatch(ctx.settings.kitchen.db, KITCHEN_AREAS))
         if (plan := ctx.get("mealplan")) is not None:
             watches.append(DbWatch(plan.store.path, MEALPLAN_AREAS))
-        if (us := ctx.get("us")) is not None:
-            watches.append(DbWatch(us.store.path, US_AREAS))
         channels = ctx.channels
         self.live = LiveRefresh(watches, lambda: channels.get("app"))
         return self

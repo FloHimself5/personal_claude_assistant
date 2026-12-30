@@ -49,16 +49,19 @@ def test_nothing_shared_is_private_but_the_admin_note_is_there():
 
 def test_switches_and_share_points_change_the_page():
     shares = {k: ["alex"] for k in privacy.SHARE_POINTS}
-    a = by_key(page(facts(shares=shares, presence="on", lists=(2, 1), workouts=True)))
+    a = by_key(page(facts(shares=shares, lists=(2, 1), workouts=True)))
     assert {k for k, v in a.items() if v["state"] == "shared"} == {
         "kitchen", "mealplan", "money", "ideas", "jokes", "home",
     }  # fmt: skip
-    assert {k for k, v in a.items() if v["state"] == "private"} == {"chat", "mail", "todos", "notes"}
-    assert "Home, away" in a["location"]["others"] and "car" in a["location"]["others"]
+    assert {k for k, v in a.items() if v["state"] == "private"} == {
+        "chat",
+        "mail",
+        "todos",
+        "notes",
+        "location",
+    }
     assert "which appointment" in a["calendar"]["others"] and a["lists"]["others"].startswith("1 shared")
-    off = by_key(page(facts(shares={"us": ["alex"]}, presence="off")))
-    assert off["location"]["state"] == "private"
-    assert "paused" in by_key(page(facts(shares={"us": ["alex"]}, presence="paused")))["location"]["others"]
+    assert "sees nothing" in a["location"]["others"] and "parked" in a["location"]["stored"]
     # lists are shared through the folder of "Us", also when the page "Us" itself is off
     assert by_key(page(facts(lists=(2, 1))))["lists"]["state"] == "partly"
     # a workout count needs the message share to get anywhere
@@ -67,7 +70,7 @@ def test_switches_and_share_points_change_the_page():
 
 def test_the_less_flattering_facts_are_said():
     shares = {k: ["alex"] for k in privacy.SHARE_POINTS}
-    f = facts(shares=shares, kiosk=True, care=True, presence="on")
+    f = facts(shares=shares, kiosk=True, care=True)
     p, a = page(f), by_key(page(f))
     assert "medicine" in a["health"]["others"] and a["health"]["state"] == "partly"
     assert "only for yourself" in a["money"]["others"] and "receipts" in a["money"]["others"]
@@ -76,7 +79,7 @@ def test_the_less_flattering_facts_are_said():
     assert a["todos"]["state"] == "partly" and "anybody in the room" in a["todos"]["others"]
     notes = " ".join(p["notes"])
     assert "not encrypt" in notes and "reply you changed" in notes  # copies and sealed drafts on the phone
-    assert "sent later" in notes and "when somebody came home" in notes and "shared areas" in notes
+    assert "sent later" in notes and "somebody comes home or leaves" in notes and "shared areas" in notes
     # a dinner somebody else cooks is sent to them although the plan itself is not shared
     assert "as the cook" in by_key(page(facts(shares={"messages": ["alex"]})))["mealplan"]["others"]
 
@@ -106,7 +109,7 @@ def test_a_paired_display_is_found(tmp_path):
 
 @pytest.mark.parametrize("f", [
     facts(), facts(shares={k: ["alex"] for k in privacy.SHARE_POINTS}, kiosk=True, care=True, lists=(1, 1)),
-    facts(dormant={"kitchen", "us"}, on={"kitchen"}), facts(shares={k: ["alex"] for k in privacy.SHARE_POINTS}, presence="on", workouts=True, vault=True),
+    facts(dormant={"kitchen", "us"}, on={"kitchen"}), facts(shares={k: ["alex"] for k in privacy.SHARE_POINTS}, workouts=True, vault=True),
     facts(on=set()), Facts(),
 ])  # fmt: skip
 def test_german_and_english_are_complete(f):
@@ -132,15 +135,13 @@ def client(tmp_path, monkeypatch):
     lists = ListsService(
         ListStore(tmp_path / "l.db", "sam"), ListStore(tmp_path / "s.db", "sam"), "sam", NAMES
     )
-    presence = SimpleNamespace(share=False)
-    presence.api = lambda: {"share": presence.share, "me": {"paused": False}}
     settings = SimpleNamespace(
         base_dir=root / "instances" / "sam",
         instance=SimpleNamespace(managed=True, role="user", admin_name="Alex"),
         kitchen=SimpleNamespace(db=tmp_path / "k.db"),
         location=SimpleNamespace(history_days=3),
     )
-    us = SimpleNamespace(presence=presence, store=SimpleNamespace(path=tmp_path / "us.db"))
+    us = SimpleNamespace(store=SimpleNamespace(path=tmp_path / "us.db"))
     plan = SimpleNamespace(store=SimpleNamespace(shared=False, path=tmp_path / "m.db"))
     services = {"us": us, "lists": lists, "location": object(), "kitchen": object(), "mealplan": plan}
     f = HouseholdFeature()
@@ -149,11 +150,11 @@ def client(tmp_path, monkeypatch):
     f.api_routes(router, ApiDeps(auth=lambda: None))
     app = FastAPI()
     app.include_router(router)
-    return TestClient(app), presence, lists
+    return TestClient(app), lists
 
 
 def test_the_route_follows_the_real_settings(client):
-    c, presence, lists = client
+    c, lists = client
     p = c.get("/household/privacy").json()
     a = by_key(p)
     assert (p["partner"], p["admin"], p["you_are_admin"]) == ("Alex", "Alex", False)
@@ -161,8 +162,7 @@ def test_the_route_follows_the_real_settings(client):
     assert a["mealplan"]["state"] == "private"  # in the registry, but this instance runs on its own plan
     assert a["location"]["state"] == "private" and "3 days" in a["location"]["stored"]
     assert a["mail"]["state"] == "off"
-    presence.share = True
     lists.shared.create("Trip")
     a = by_key(c.get("/household/privacy?lang=de").json())
-    assert a["location"]["state"] == "partly" and "Zu Hause" in a["location"]["others"]
+    assert a["location"]["state"] == "private" and "sieht davon nichts" in a["location"]["others"]
     assert a["lists"]["state"] == "partly" and "Trip" not in str(a)

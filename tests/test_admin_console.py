@@ -190,8 +190,8 @@ def test_overview_view_model():
     assert ("old", "not responding") in ov["attention"]
     mb = views.menubar(_rows())
     assert mb["up"] == 2 and mb["issues"] == 3 and mb["needs"][0].startswith("sam:")
-    users = views.users(_rows(), {"kitchen": ["alex", "sam"], "car": ["alex"]})
-    assert users[0]["share_points"] == ["car", "kitchen"] and users[1]["share_points"] == ["kitchen"]
+    users = views.users(_rows(), {"kitchen": ["alex", "sam"], "ideas": ["alex"], "car": ["alex"]})
+    assert users[0]["share_points"] == ["ideas", "kitchen"] and users[1]["share_points"] == ["kitchen"]
 
 
 # --- console routes --------------------------------------------------------------------------------

@@ -13,6 +13,7 @@ from personal_claude_assistant.admin_console import automations
 from personal_claude_assistant.core.autonomy import ActionKind, register_kind, unregister_kind
 from personal_claude_assistant.core.donelog import DoneLog
 from personal_claude_assistant.instances.home import instance_dir
+from personal_claude_assistant.smarthome.automations import OFF_KIND, ON_KIND
 
 SHOP = "kitchen.shopping_add"
 PAY = "expenses.pay_bill"
@@ -168,3 +169,23 @@ def test_screens_and_form_flow(tmp_path):
         ).text
         assert "Pause" in page and "Type" in page and 'name="on" value="true"' in page
         assert not any(s[2] == {"set": {"autonomy.kill_switch": True}} for s in rig.sent)
+
+
+def test_when_a_person_came_home_or_left_is_not_shown(tmp_path):
+    app, rig = _app(tmp_path)
+    _, dl = _seed(rig, "sam", time.time())
+    dl.record(ON_KIND, "tell", "ARRIVED-TITLE", undo={"x": 1})
+    dl.record(OFF_KIND, "tell", "LEFT-TITLE", undo={"x": 1})
+    dl.close()
+    rows = _rows()
+    fd = automations.feed(rows, rig.root)
+    assert fd["items"] == [] and fd["kinds"] == []
+    kinds = automations.person_kinds("sam", rows[1], rig.root)["kinds"]
+    mine = [k for k in kinds if k["name"] in (ON_KIND, OFF_KIND)]
+    assert len(mine) == 2 and all(k["hidden"] and k["last"] is None for k in mine)
+    with TestClient(app, client=LOCAL) as c:
+        _signed_in(c, rig.svc)
+        page = c.get("/admin/people/sam/automations").text
+        assert "not shown (it would tell" in page
+        for text in (page, c.get("/admin/activity/did").text, c.get("/admin/compare/automations").text):
+            assert "ARRIVED-TITLE" not in text and "LEFT-TITLE" not in text

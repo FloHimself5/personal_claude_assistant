@@ -9,8 +9,6 @@ every touched file to ``<root>/backups/`` first):
   other members' copies are renamed ``*.pre-share``.
 - messages: nothing to move; creates ``<root>/shared/messages/`` (``messages.db`` is made on first use).
   Members need not be stopped; they pick the share point up on their next start.
-- car: nothing to move (the spot is short-lived); creates ``<root>/shared/car/`` (``parking.db`` is made on
-  first use). Members need not be stopped; they pick it up on their next start.
 - ideas: the first member's real ``workspace/plans/ideas.md`` moves to ``<root>/shared/ideas/ideas.md``;
   the other members' files are appended (lines already there skipped) and renamed ``*.pre-share``; then
   every member's ``workspace/plans/ideas.md`` becomes a relative symlink to the shared file. The members'
@@ -50,7 +48,6 @@ PRE = ".pre-share"
 KITCHEN_DB = "kitchen.db"
 HUE_CREDS = Path("hue/credentials.json")
 MESSAGES_DB = "messages.db"
-PARKING_DB = "parking.db"
 JOKES_DB = "jokes.db"
 EXPENSES_DB = "expenses.db"
 US_DB = "us.db"
@@ -58,9 +55,9 @@ CONTRACTS_DB = "contracts.db"
 MEALPLAN_DB = "mealplan.db"
 IDEAS = "ideas.md"
 IDEAS_HEADER = "# Ideas\n\n"
-NO_DATA = ("messages", "car", "jokes", "expenses", "us", "contracts")
+NO_DATA = ("messages", "jokes", "expenses", "us", "contracts")
 """Share points without per-instance data to bring along (registry entry + folder only)."""
-NO_STOP = ("messages", "ideas", "car", "jokes", "expenses", "us", "contracts")
+NO_STOP = ("messages", "ideas", "jokes", "expenses", "us", "contracts")
 """Share points whose members may keep running during the migration (restart to turn them on)."""
 WITH_WAL = ("kitchen", "mealplan")
 """SQLite share points whose files are moved or renamed: their ``-wal``/``-shm`` go along."""
@@ -144,7 +141,6 @@ def plan(feature: str, names: list[str], root: Path) -> SharePlan:
             raise ValueError(f"unknown instance {n!r} (see: jarvis-instances list)")
     if feature in NO_DATA:
         db = {
-            "car": PARKING_DB,
             "jokes": JOKES_DB,
             "expenses": EXPENSES_DB,
             "us": US_DB,

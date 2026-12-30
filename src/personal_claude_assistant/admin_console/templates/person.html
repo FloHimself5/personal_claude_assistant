@@ -167,7 +167,7 @@
           <small>Now: <b>{{ a.level_names.get(k.level, k.level) }}</b> · up to {{ a.level_names.get(k.cap, k.cap) }}{% if k.overridden %} · set by the console{% endif %}{% if k.locked %} · locked: {{ k.never|join(", ")|replace("_", " ") or "never automatic" }}{% endif %}</small>
           {% if k.lowered %}<small style="color:var(--warn)">Lowered itself one level after being undone often.</small>{% endif %}
           {% if k.suggest %}<small style="color:var(--ok)">Approved every time lately; could go one level up.</small>{% endif %}
-          <small>Last: {% if k.last %}{{ k.last.state }} · {{ k.last.at|ago }}{% if k.last.title %} · {{ k.last.title }}{% endif %}{% else %}nothing yet{% endif %}</small></div>
+          <small>Last: {% if k.last %}{{ k.last.state }} · {{ k.last.at|ago }}{% if k.last.title %} · {{ k.last.title }}{% endif %}{% elif k.hidden %}not shown (it would tell when this person came or left){% else %}nothing yet{% endif %}</small></div>
         {% if k.locked %}<span class="pill">locked</span>
         {% else %}
         <form method="post" action="/admin/do" class="inline row">{{ hidden("autolevel", p.name, back, {"kind": k.name}) }}

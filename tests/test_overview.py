@@ -57,14 +57,13 @@ def autonomy(**kw):
     return SimpleNamespace(policy=Policy(**kw), log=SimpleNamespace(audit=Audit()))
 
 
-def sources(svc=None, active=("kitchen", "todos"), location=None, us=None, settings_svc=None):
+def sources(svc=None, active=("kitchen", "todos"), location=None, settings_svc=None):
     return Sources(
         all_features=lambda: ["kitchen", "todos", "smarthome", "routines", "backup"],
         active_features=lambda: set(active),
         autonomy=lambda: svc,
         settings_svc=lambda: settings_svc,
         location=lambda: location,
-        us=lambda: us,
         instance="alex",
     )
 
@@ -166,27 +165,13 @@ def test_settings_group_only_server_bools(tmp_path):
     assert service.settings_group(sources(), "de").summary == "nicht verfügbar"
 
 
-class FakePresence:
-    def __init__(self, share=True, paused=False, state="home", eta=None):
-        self._a = {"share": share, "me": {"state": state, "eta_min": eta, "paused": paused}, "partner": None}
-
-    def api(self):
-        return self._a
-
-
-def test_sharing_states():
+def test_sharing_says_the_location_is_the_persons_own():
     loc = SimpleNamespace(is_paused=lambda: False)
-    us = SimpleNamespace(presence=FakePresence(eta=20, state="on_the_way"))
-    g = service.sharing_group(sources(location=loc, us=us), "en")
-    assert g.data == {"location": "on", "presence": "on", "partner_sees": "on_the_way"}
-    assert g.summary == "location on, presence on"
-    assert "partner sees: on the way · ~20 min; never places" in g.lines[1]
-    paused = SimpleNamespace(presence=FakePresence(paused=True))
-    g = service.sharing_group(sources(location=SimpleNamespace(is_paused=lambda: True), us=paused), "de")
-    assert g.summary == "Standort pausiert, Anwesenheit pausiert" and "sieht 'pausiert'" in g.lines[1]
-    g = service.sharing_group(sources(us=SimpleNamespace(presence=FakePresence(share=False))), "en")
-    assert g.data["location"] == "off" and g.data["presence"] == "off" and g.data["partner_sees"] is None
-    assert service.sharing_group(sources(), "en").data["presence"] == "off"
+    g = service.sharing_group(sources(location=loc), "en")
+    assert g.data == {"location": "on"} and g.summary == "location on" and "only for you" in g.lines[1]
+    g = service.sharing_group(sources(location=SimpleNamespace(is_paused=lambda: True)), "de")
+    assert g.summary == "Standort pausiert" and "nur für dich" in g.lines[1]
+    assert service.sharing_group(sources(), "en").data == {"location": "off"}
 
 
 # ---- automation_set_level --------------------------------------------------------------------------

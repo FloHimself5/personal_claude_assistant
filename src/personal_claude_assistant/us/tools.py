@@ -13,7 +13,7 @@ NAMES = [
     f"mcp__us__us_{n}"
     for n in (
         "dates", "question_answer", "thanks_send", "surprise", "pause", "bucket_add", "bucket_list",
-        "bucket_swipe", "bucket_done", "date_night", "presence", "interest",
+        "bucket_swipe", "bucket_done", "date_night", "interest",
     )
 ]  # fmt: skip
 US_PROMPT = (
@@ -32,8 +32,8 @@ US_PROMPT = (
     "Shared interests: us_interest action=share proposes an interest as 'ours'; it only becomes shared when the partner "
     "confirms too (they get a Yes/No card); either can action=unshare. Never reveal the partner's private "
     "interests. "
-    "Presence: us_presence gives the partner's coarse state (home, away, on the way ~ETA, paused, unknown) and "
-    "what the user shares; it never knows where anyone is, so never guess places."
+    "Nobody's location is shared: you cannot know where the partner is, whether they are home or when they "
+    "arrive. Say so when asked and never guess."
 )
 
 
@@ -249,17 +249,6 @@ def create_us_server(svc: UsService) -> tuple[McpSdkServerConfig, list[str]]:
         return await _err(go, a)
 
     @tool(
-        "us_presence",
-        "The partner's coarse presence (home / away / on the way with a rough ETA / paused / unknown) and what "
-        "the user shares. Only the user switches sharing on or off (app: Us, or /presence on | off | pause).",
-        {"type": "object", "properties": {}},
-    )
-    async def us_presence(_a: dict[str, Any]) -> dict[str, Any]:
-        if svc.presence is None:
-            return _text("Presence is not available.")
-        return _text(svc.presence.status())
-
-    @tool(
         "us_interest",
         "Shared 'us' interests. action=list: interests both partners said yes to and the user's own open "
         "proposals. action=share: propose one of the user's interests (name, optional kind); the partner is "
@@ -289,7 +278,7 @@ def create_us_server(svc: UsService) -> tuple[McpSdkServerConfig, list[str]]:
         name="us",
         tools=[
             us_dates, us_question_answer, us_thanks_send, us_surprise, us_pause, us_bucket_add,
-            us_bucket_list, us_bucket_swipe, us_bucket_done, us_date_night, us_presence, us_interest,
+            us_bucket_list, us_bucket_swipe, us_bucket_done, us_date_night, us_interest,
         ],
     )  # fmt: skip
     return server, list(NAMES)

@@ -14,6 +14,7 @@ from ..core.feature_labels import (  # noqa: F401 - shared with the chat overvie
     feature_label,
 )
 from ..instances.ops import _uptime
+from ..instances.shared import FEATURES
 
 NEEDS_ACTION = ("needs_action", "error")
 
@@ -136,7 +137,7 @@ def users(rows: list[dict[str, Any]], shared: dict[str, list[str]]) -> list[dict
                 **{k: c[k] for k in ("name", "person", "role", "port", "status", "version", "uptime")},
                 "devices_count": c["devices_count"],
                 "app_versions": c["app_versions"],
-                "share_points": sorted(f for f, members in shared.items() if c["name"] in members),
+                "share_points": sorted(f for f, m in shared.items() if f in FEATURES and c["name"] in m),
                 "restart_needed": bool(_control(r).get("restart_needed")),
             }
         )

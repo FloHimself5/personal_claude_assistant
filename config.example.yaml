@@ -502,7 +502,7 @@ plugs:
   #                           #   start_above_w: 20, start_minutes: 2, done_below_w: 4, done_minutes: 3},
   #                           #  {plug: "Iron", kind: still_on, enabled: true, above_w: 20, minutes: 10}]
   #                           # cycle_done -> "done" notice; still_on -> asks (Switch off / Leave on) while you
-  #                           # (and your partner, if shared) are away; needs location, strings EN + DE
+  #                           # are away and no partner may be home; needs location, strings EN + DE
 
 # Smart home (Philips Hue, CLIP v2): Jarvis tools home_status / light_set / scene_activate, `/light` (`/licht`)
 # for instant control, GET/POST /api/v1/home and the app's Home tab. Pair the bridge once (press its button,
@@ -522,9 +522,9 @@ smarthome:
     arrive_scene: ""          # Hue scene name; empty = just switch arrive_rooms on
     arrive_rooms: []          # e.g. ["Living room"]
     dark_until_hour: 1
-    leave_off: true           # you left and the partner is not "home" (us presence): lights off
+    leave_off: true           # you left: lights off; only with unknown_is_away
     leave_rooms: []           # empty = all lights
-    unknown_is_away: false    # partner sharing off/paused/stale counts as away
+    unknown_is_away: false    # true: also when somebody else may still be home (Jarvis only knows where you are)
     only_admin: false         # true: only the admin instance acts (default: any, a claim file dedupes)
 
 kitchen:                      # shopping list, stock, recipes (data/kitchen.db); /shop /stock /cook
@@ -650,11 +650,6 @@ us:
   night_end: "08:00"
   appreciation_prompt: false  # Sunday "anything you appreciated this week?" (private)
   today_days: 30              # countdown lines in the Today feed (0: none)
-  presence:                   # coarse presence for the partner: home / away / on the way (+ ~ETA); never places
-    share: false              # starting value only; then each person's own switch: app > Us, or /presence on | off
-    stale_hours: 2            # older than this -> the partner sees "unknown"
-    partner_zone: ""          # one of YOUR saved places that is the partner's place (ETA when heading there)
-    eta_driving: true         # ETA from the driving feature (throttled), else a local estimate
 
 # Language learning (French): tools, /learn, immersion, quiz notifications, app screens. Data: <data_dir>/learning.db
 learning:

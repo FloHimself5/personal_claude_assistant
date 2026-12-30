@@ -89,12 +89,7 @@ class EventBus:
         self._subs.clear()
 
 
-TOPICS: dict[str, str] = {
-    "us.presence_changed": (
-        "us/presence.PresenceChanged: a member's coarse presence changed (person, state home|away|on_the_way|"
-        "paused|unknown, eta_min, mine). No coordinates or place names."
-    ),
-}
+TOPICS: dict[str, str] = {}
 """Known publishable topics (name -> what the event carries), for automations to pick from."""
 
 

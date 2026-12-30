@@ -19,7 +19,7 @@ class OverviewFeature(Feature):
     config_model = OverviewConfig
     config_section = "overview"
     app_capability = "overview"
-    after = ("autonomy", "usersettings", "us", "location", "admin_console")
+    after = ("autonomy", "usersettings", "location", "admin_console")
 
     def __init__(self) -> None:
         self.ctx: FeatureContext | None = None
@@ -41,7 +41,6 @@ class OverviewFeature(Feature):
             autonomy=autonomy,
             settings_svc=lambda: ctx.get("usersettings"),
             location=lambda: ctx.get("location"),
-            us=lambda: ctx.get("us"),
             instance=own,
         )
         self.changer = LevelChanger(

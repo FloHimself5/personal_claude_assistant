@@ -1,5 +1,5 @@
-"""SmarthomeAutoFeature: lights on when you arrive home after dark, off when everyone has left
-(smarthome/automations.py). Needs smarthome, location and (for the partner check) us presence."""
+"""SmarthomeAutoFeature: lights on when you arrive home after dark, off when you leave
+(smarthome/automations.py). Needs smarthome and location."""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ class SmarthomeAutoFeature(Feature):
     name = "smarthome_auto"
     config_model = SmarthomeConfig
     config_section = "smarthome"
-    after = ("us",)
 
     def __init__(self) -> None:
         self.svc: Any = None
@@ -34,13 +33,11 @@ class SmarthomeAutoFeature(Feature):
         from ..location.store import ZoneEvent
         from .automations import HomeLights
 
-        us = ctx.get("us")
         inst = ctx.settings.instance
         self.svc = HomeLights(
             home,
             cfg.auto,
             location,
-            lambda: getattr(us, "presence", None),
             ctx.tz,
             cfg.hue.credentials.parent / "auto-claims.json",
             is_admin=inst.role == "admin",

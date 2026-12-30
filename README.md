@@ -245,9 +245,8 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
   markets) produce events; scoring is local (strength x event weight x freshness x nearness, zero tokens) and
   feeds the briefing's "For you" block and My day. Small talk may name up to 3 fitting interests to Claude.
   An interest becomes shared with a partner only when both confirm.
-- **Presence between partners.** Each instance reduces its own location to `home`, `away` or `on_the_way` plus a
-  5-minute-step ETA; only that state reaches the shared store (opt-in, pausable, stale after a while). Coordinates
-  and zone names never leave the instance.
+- **Location stays with its person.** Each instance uses its own person's location only (routes, leave-by times,
+  parking, lights on arrival). Nothing of it, not even "home" or "away", reaches the partner's instance.
 - **End-to-end vault.** Secret files are encrypted on the phone (PBKDF2-SHA256 600k, AES-256-GCM); the server and
   Jarvis hold ciphertext and names only, and vault items are excluded from memory, search, OCR and plaintext
   backups ([docs/vault.md](docs/vault.md)).
@@ -567,7 +566,7 @@ Other helpers: `uv run calendar-auth` (Google OAuth), `uv run owntracks-setup`, 
 - More channels behind the existing channel interface.
 - More built-ins moved onto the `Feature` plugin interface.
 - Health trend analysis once enough history exists.
-- After 0.5: developer verification for sideloaded apps, presence, an off-machine backup, a Play internal track,
+- After 0.5: developer verification for sideloaded apps, an off-machine backup, a Play internal track,
   a Raspberry Pi as always-on host, Spotify/TomTom/Claude login from the app, push without a permanent notification.
 
 ## License

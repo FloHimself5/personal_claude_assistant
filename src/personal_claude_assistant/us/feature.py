@@ -31,7 +31,6 @@ class UsFeature(Feature):
 
     def __init__(self) -> None:
         self.svc: Any = None
-        self._unsub: Any = None
 
     def build(self, ctx: FeatureContext, cfg: UsConfig) -> Any:
         settings = ctx.settings
@@ -79,19 +78,6 @@ class UsFeature(Feature):
         warnings = ctx.get("warnings")
         if warnings is not None:
             self.svc.weather = warnings.briefing
-        from ..core import events as core_events
-        from ..location.store import ZoneEvent
-        from .presence import Presence
-
-        self.svc.presence = pres = Presence(
-            self.svc.store, me, self.svc.partner, cfg.presence, ctx.get("location"), ctx.get("driving"),
-            self.svc.now, names=self.svc.members, private=self.svc.private,
-        )  # fmt: skip
-
-        async def on_zone(_e: ZoneEvent) -> None:
-            await pres.update()
-
-        self._unsub = core_events.bus().subscribe(ZoneEvent, on_zone)
         log.info("us on (%d members)", len(names))
         return self.svc
 
@@ -118,7 +104,7 @@ class UsFeature(Feature):
         return {"us": create_us_server(self.svc)}
 
     def commands(self) -> dict[str, CommandHandler]:
-        return {"us": self.svc.command, "presence": self.svc.presence.command}
+        return {"us": self.svc.command}
 
     async def turn_context(self, chat_key: str, now: datetime) -> str | None:
         return await self.svc.turn_context() if self.svc is not None else None
@@ -144,34 +130,13 @@ class UsFeature(Feature):
             return {"countdowns": svc.countdowns(horizon=max(1, min(days, 800)))}
 
         @router.get("/us/presence")
-        async def us_presence(device: Authed) -> dict[str, Any]:
-            """{share, location, me: {state, eta_min, paused, paused_until}, partner: {name, state, eta_min, updated_at}}."""
-            return svc.presence.api()
-
         @router.post("/us/presence/share")
-        async def us_presence_share(body: dict[str, Any], device: Authed) -> dict[str, Any]:
-            """{on: bool}: the person's own switch; off removes the shared state before it answers."""
-            if not isinstance(body.get("on"), bool):
-                raise HTTPException(400, "on must be true or false")
-            await svc.presence.set_share(body["on"])
-            return svc.presence.api()
-
         @router.post("/us/presence/pause")
-        async def us_presence_pause(body: dict[str, Any], device: Authed) -> dict[str, Any]:
-            hours = body.get("hours")
-            try:
-                h = None if hours in (None, "", 0) else float(hours)
-            except (TypeError, ValueError) as e:
-                raise HTTPException(400, "hours must be a number") from e
-            if h is not None and not 0 < h <= 24 * 30:
-                raise HTTPException(400, "hours out of range")
-            await svc.presence.pause(h)
-            return svc.presence.api()
-
         @router.post("/us/presence/resume")
-        async def us_presence_resume(device: Authed) -> dict[str, Any]:
-            await svc.presence.resume()
-            return svc.presence.api()
+        async def us_presence_gone(device: Authed) -> dict[str, Any]:
+            """Only for apps up to 0.8.15: nobody's whereabouts are shared any more, whatever is asked."""
+            me = {"state": "off", "eta_min": None, "paused": False, "paused_until": None}
+            return {"share": False, "me": me, "partner": None}
 
         @router.get("/us/bucket")
         async def us_bucket(device: Authed) -> dict[str, Any]:
@@ -228,8 +193,6 @@ class UsFeature(Feature):
                 raise HTTPException(400, str(e)) from e
 
     async def close(self) -> None:
-        if self._unsub is not None:
-            self._unsub()
         if self.svc is not None:
             self.svc.store.close()
             self.svc.private.close()

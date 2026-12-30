@@ -35,7 +35,6 @@ class Facts:
     """Share point -> the *other* members (only where this instance is a member and the feature runs)."""
     on: set[str] = field(default_factory=set)
     """Areas in use."""
-    presence: str = "off"  # off | on | paused
     lists: tuple[int, int] = (0, 0)  # own, shared
     workouts: bool = False
     """The weekly workout count goes to the partner."""
@@ -133,24 +132,11 @@ def rows(f: Facts) -> list[Row]:
         ("Every idea, also those you wrote, with your name. {p} can change and delete them.",
          "Jede Idee, auch deine, mit deinem Namen. {p} kann sie ändern und löschen.") if "ideas" in s else None,
         ("All ideas.", "Alle Ideen."), whole=True, points=("ideas",))  # fmt: skip
-    pres: Text | None = None
-    if "us" in s:
-        pres = {
-            "on": ("Home, away or on the way with a rough arrival time, because you switched it on. Never places. "
-                   "{p}'s Jarvis may use it too, for example for the lights.",
-                   "Zu Hause, unterwegs oder auf dem Weg mit grober Ankunftszeit, weil du es eingeschaltet hast. "
-                   "Nie Orte. Der Jarvis von {p} darf es auch benutzen, zum Beispiel für das Licht."),
-            "paused": ("Only that you paused sharing.", "Nur, dass du das Teilen pausiert hast."),
-        }.get(f.presence)  # fmt: skip
-    car: Text | None = (
-        ("Where the shared car is parked, also when you parked it.",
-         "Wo das gemeinsame Auto steht, auch wenn du es geparkt hast.")
-        if "car" in s else None
-    )  # fmt: skip
-    add("location", ("Location", "Standort"), _join(pres, car) if pres or car else None, (
-        f"Your exact positions of the last {f.history_days:g} days and your saved places.",
-        f"Deine genauen Positionen der letzten {f.history_days:g} Tage und deine gespeicherten Orte.",
-    ), points=("car",))  # fmt: skip
+    add("location", ("Location", "Standort"), None, (
+        f"Your exact positions of the last {f.history_days:g} days, your saved places and where you parked.",
+        f"Deine genauen Positionen der letzten {f.history_days:g} Tage, deine gespeicherten Orte und wo du geparkt "
+        "hast.",
+    ))  # fmt: skip
     add("kitchen", ("Kitchen and shopping", "Küche und Einkauf"),
         ("Everything: shopping list, stock, recipes, what was cooked or thrown away, what Jarvis fills in from your "
          "receipts, and who added what. {p} can change it too. A display at home shows the shopping list to anybody.",
@@ -286,12 +272,11 @@ def notes(f: Facts) -> list[Text]:
         out.append((
             f"{who[0]} in the admin pages for every Jarvis here: whether it runs, versions, costs, how much it is used, "
             "which functions and services are on, which part had errors, and which automatic actions and jobs ran and "
-            "when. From a time like \"lights on when you arrive\" one can tell when somebody came home. Never what is "
+            "when, except the ones that run because somebody comes home or leaves. Never what is "
             "in chats, mails, notes or files. The admin can also switch functions on and off.",
             f"{who[1]} auf den Admin-Seiten für jeden Jarvis hier: ob er läuft, Versionen, Kosten, wie viel er benutzt "
             "wird, welche Funktionen und Dienste an sind, welcher Teil Fehler hatte und welche automatischen Aktionen und "
-            "Aufträge wann liefen. Aus einer Uhrzeit wie bei \"Licht an, wenn du heimkommst\" lässt sich ablesen, wann "
-            "jemand nach Hause kam. Nie, was in Chats, Mails, Notizen oder Dateien steht. Der Admin kann auch Funktionen "
+            "Aufträge wann liefen, außer denen, die laufen, weil jemand heimkommt oder geht. Nie, was in Chats, Mails, Notizen oder Dateien steht. Der Admin kann auch Funktionen "
             "an- und ausschalten.",
         ))  # fmt: skip
     out.append((
@@ -363,7 +348,6 @@ SHARE_POINTS = (
     "contracts",
     "us",
     "messages",
-    "car",
     "home",
     "ideas",
     "jokes",
@@ -424,7 +408,6 @@ def collect(
         "contracts": running("contracts"),
         "us": running("us"),
         "messages": running("messages"),
-        "car": running("parking"),
         "home": running("smarthome") or running("plugs"),
         "ideas": running("ideas"),
         "jokes": running("jokes"),
@@ -449,7 +432,7 @@ def collect(
     ):
         if running(area):
             f.on.add(area)
-    if running("location") or "car" in f.shares:
+    if running("location") or running("parking"):
         f.on.add("location")
     if running("expenses") or running("contracts"):
         f.on.add("money")
@@ -461,10 +444,6 @@ def collect(
     f.kiosk = has_kiosk(settings)
     f.history_days = float(getattr(getattr(settings, "location", None), "history_days", 7))
     f.vault = running("vault")
-    pres = getattr(get("us"), "presence", None)
-    if pres is not None:
-        api = pres.api()
-        f.presence = "off" if not api["share"] else "paused" if api["me"]["paused"] else "on"
     if (lists := get("lists")) is not None:
         every = lists.all(False) + lists.all(True)
         f.lists = (sum(not x["shared"] for x in every), sum(bool(x["shared"]) for x in every))

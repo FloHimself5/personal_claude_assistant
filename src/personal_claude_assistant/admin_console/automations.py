@@ -22,6 +22,7 @@ from ..core.donelog import STATES, DoneLog
 from ..core.feature_labels import feature_label
 from ..instances import overrides
 from ..instances.home import instance_dir
+from ..smarthome.automations import OFF_KIND, ON_KIND
 from ..util.db import read_only_uri
 
 log = logging.getLogger(__name__)
@@ -29,6 +30,8 @@ log = logging.getLogger(__name__)
 LEVELS_KEY = "autonomy.levels"
 KILL_KEY = "autonomy.kill_switch"
 LEVEL_NAMES = {"off": "Off", "ask": "Ask me first", "tell": "Do it and tell", "silent": "Do it quietly"}
+LOCATION_KINDS = frozenset({ON_KIND, OFF_KIND})
+"""They run when a person comes home or leaves; when they ran is not shown, it would tell where they are."""
 STALE_ASK = 24 * 3600.0
 _KIND = re.compile(r"[a-z][a-z0-9_]{0,40}\.[a-z0-9_]{1,60}")
 
@@ -115,7 +118,9 @@ def _kind_row(
     d: dict[str, Any] = {
         "name": name, "label": kind_label(name), "known": k is not None,
         "choices": level_choices(name), "overridden": name in over_levels,
-        "last": None if last is None else {"at": last["created"], "state": last["state"],
+        "hidden": name in LOCATION_KINDS,
+        "last": None if last is None or name in LOCATION_KINDS else {
+                                           "at": last["created"], "state": last["state"],
                                            "title": last["title"]},
     }  # fmt: skip
     if k is None:
@@ -169,7 +174,8 @@ def feed(
     state: str = "",
     limit: int = 100,
 ) -> dict[str, Any]:
-    """Done-log rows of every instance, newest first (kind, level, title, state, time: nothing else)."""
+    """Done-log rows of every instance, newest first (kind, level, title, state, time: nothing else;
+    without `LOCATION_KINDS`)."""
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
     for r in rows:
@@ -182,6 +188,8 @@ def feed(
             continue
         try:
             for x in dl.recent(200):
+                if x["kind"] in LOCATION_KINDS:
+                    continue
                 seen.add(x["kind"])
                 if (
                     (person and n != person)

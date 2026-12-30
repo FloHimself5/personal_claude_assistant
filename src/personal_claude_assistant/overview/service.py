@@ -65,7 +65,6 @@ class Sources:
     """-> core/autonomy_service.Autonomy | None"""
     settings_svc: Callable[[], Any] = lambda: None
     location: Callable[[], Any] = lambda: None
-    us: Callable[[], Any] = lambda: None
     instance: str = ""
 
 
@@ -210,55 +209,23 @@ def settings_group(src: Sources, lang: str) -> Group:
 
 
 def sharing_group(src: Sources, lang: str) -> Group:
-    from ..us.presence import label
-
-    title = t(lang, "Sharing", "Teilen")
-    loc, us = src.location(), src.us()
-    loc_state = "off" if loc is None else "paused" if loc.is_paused() else "on"
+    loc = src.location()
+    state = "off" if loc is None else "paused" if loc.is_paused() else "on"
+    word = STATE_DE[state] if lang == "de" else state
     lines = [
-        f"{t(lang, 'Location tracking', 'Standort-Erfassung')}: {STATE_DE[loc_state] if lang == 'de' else loc_state}"
+        f"{t(lang, 'Location tracking', 'Standort-Erfassung')}: {word}",
+        t(
+            lang,
+            "Your location is only for you; no other person gets it.",
+            "Dein Standort ist nur für dich; keine andere Person bekommt ihn.",
+        ),
     ]
-    pres = getattr(us, "presence", None) if us is not None else None
-    pres_state, sees = "off", None
-    head = t(lang, "Presence share with partner", "Anwesenheit für Partner*in")
-    if pres is None:
-        lines.append(t(lang, f"{head}: off (no shared space)", f"{head}: aus (kein gemeinsamer Bereich)"))
-    else:
-        api = pres.api()
-        mine = api["me"]
-        if not api["share"]:
-            lines.append(f"{head}: {onoff(False, lang)}")
-        elif mine["paused"]:
-            pres_state = "paused"
-            lines.append(
-                t(
-                    lang,
-                    f"{head}: paused (partner sees 'paused')",
-                    f"{head}: pausiert (sie/er sieht 'pausiert')",
-                )
-            )
-        else:
-            pres_state, sees = "on", mine["state"]
-            seen = label(mine["state"], mine["eta_min"], lang)
-            lines.append(
-                t(
-                    lang,
-                    f"{head}: on (partner sees: {seen}; never places)",
-                    f"{head}: an (sie/er sieht: {seen}; nie Orte)",
-                )
-            )
-    word = (lambda s: STATE_DE[s]) if lang == "de" else (lambda s: s)
-    summary = t(
-        lang,
-        f"location {word(loc_state)}, presence {word(pres_state)}",
-        f"Standort {word(loc_state)}, Anwesenheit {word(pres_state)}",
-    )
     return Group(
         "sharing",
-        title,
-        summary,
+        t(lang, "Sharing", "Teilen"),
+        t(lang, f"location {word}", f"Standort {word}"),
         lines,
-        {"location": loc_state, "presence": pres_state, "partner_sees": sees},
+        {"location": state},
     )
 
 

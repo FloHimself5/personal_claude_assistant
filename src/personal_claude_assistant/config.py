@@ -1185,26 +1185,6 @@ class SpotifyAfterBriefing(BaseModel):
     volume: int = Field(30, ge=0, le=100)
 
 
-class UsPresenceConfig(BaseModel):
-    """Coarse presence for the partner (C63): only "home", "away", "on the way" (+ a rounded ETA when
-    clearly heading home or to `partner_zone`). Never coordinates, places or history. Opt-in (`share`)."""
-
-    share: bool = False
-    """Starting value only: taken over once, at the first start. Afterwards each person switches their own
-    sharing in the app (Us) or with `/presence on|off`; a later change here does nothing. Off: nothing is
-    written (the partner sees "unknown"); you still see the partner's state if they share."""
-    stale_hours: float = Field(2.0, gt=0, le=48)
-    """A state older than this is shown to the partner as "unknown"."""
-    partner_zone: str = ""
-    """Name of one of YOUR saved places that is the partner's place (ETA when heading there). Stays local."""
-    moving_kmh: float = Field(7.0, gt=0)
-    """Faster than this (phone speed or recent movement) counts as "on the way"."""
-    eta_driving: bool = True
-    """ETA from the driving feature (TomTom, at most one route per 10 min); else a local estimate."""
-    eta_max_minutes: int = Field(120, ge=5, le=600)
-    """No ETA beyond this (then it is just "on the way")."""
-
-
 class UsConfig(BaseModel):
     """Two Jarvis, one couple (``us`` share point, ``docs/instances.md``): wall, surprises, questions, dates,
     appreciation notes. Active only for a member of ``shared.us`` in ``instances.yaml``."""
@@ -1238,8 +1218,6 @@ class UsConfig(BaseModel):
     """Date-night planner: a free-text budget hint shown with each proposal (e.g. "about 60 EUR")."""
     date_days: int = Field(10, ge=1, le=30)
     """Date-night planner: how many days ahead it looks."""
-    presence: UsPresenceConfig = Field(default_factory=UsPresenceConfig)
-    """Coarse presence sharing with the partner (opt-in, `share: false` by default)."""
 
 
 class JokesFrequency(BaseModel):
@@ -1585,11 +1563,12 @@ class SmarthomeAutoConfig(BaseModel):
     dark_until_hour: int = Field(1, ge=0, le=6)
     """Local hour (after midnight) when "after dark" ends."""
     leave_off: bool = True
-    """You left and the partner's shared presence is not "home": lights off."""
+    """You left: lights off. In effect only with `unknown_is_away`."""
     leave_rooms: list[str] = Field(default_factory=list)
     """What to switch off; empty: every light."""
     unknown_is_away: bool = False
-    """Partner sharing off / paused / stale ("unknown"): treat as away (default: maybe home, do nothing)."""
+    """Jarvis only knows where you are. True: lights off when you leave, also when somebody else may still be
+    home. Default: do nothing."""
     only_admin: bool = False
     """Only the admin instance acts (default: any instance for its own person; a claim file next to the Hue
     credentials makes sure a shared home is switched once)."""

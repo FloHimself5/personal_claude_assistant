@@ -233,7 +233,7 @@ data: {"id": "9", "role": "assistant", "text": "...", ...}
 | `job.finished` | Job with final `status` (`done`, `failed`, `cancelled`); the result card follows in chat | no (not replayed) |
 | `command` | Command `{id, type, payload, created}` (see Command protocol) | no (not replayed; the phone reads `GET /commands` on connect) |
 | `app_update` | `{versionCode}`: the APK on the server changed (checked every 5 min); the app runs its update check at once | no (not replayed) |
-| `data.changed` | `{"areas": ["shopping", "stock", "mealplan", "presence"]}`: these changed on the server, by this app, in chat or by the other instance of a shared kitchen / meal plan (within about 2 s); reload what is on screen, with own unsent changes kept on top. The app reloads at most every 3 s, waits while it sends a change itself, and also reloads when the stream (re)connects. Older apps ignore the event | no (not replayed) |
+| `data.changed` | `{"areas": ["shopping", "stock", "mealplan"]}`: these changed on the server, by this app, in chat or by the other instance of a shared kitchen / meal plan (within about 2 s); reload what is on screen, with own unsent changes kept on top. The app reloads at most every 3 s, waits while it sends a change itself, and also reloads when the stream (re)connects. Older apps ignore the event | no (not replayed) |
 | `kiosk.wake` | `{"score": 0.87, "at": "2026-12-16T18:04:05+00:00"}`: the local "Hey Jarvis" wake word was heard (`kiosk.wake_word`, docs/kiosk.md). Sent **only** to the event streams of kiosk-role devices (never to owner devices); no audio, only the score and the UTC time | no (not replayed) |
 | `reset` | `{}`: the resume point is older than the kept events; reload `/messages` | no |
 
@@ -791,8 +791,9 @@ Small read-only feeds for the home-screen widgets (each `404` when its feature i
     card (done, carried over, tomorrow, "Pick tomorrow's one thing", "Set alarm HH:MM?" as a `set_alarm` device
     action) is sent, skipped on empty days.
 - `GET /car/parking` (`parking.enabled`): `{"spot": {"ts": epoch, "address", "left": false, "walk_min": 6|null,
-  "maps_url": "<Google Maps walking link>", "by": "<person>"?} | null}`; `walk_min` is an estimate from the phone's
-  last position; `by` is present only when someone else parked it (shared `car` share point, see instances.md).
+  "maps_url": "<Google Maps walking link>"} | null}`; `walk_min` is an estimate from the phone's
+  last position; only spots this person parked at (servers up to
+  0.8.15 also sent another driver's spot with `by`).
 
 ### Music (`/music/...`)
 
@@ -1547,8 +1548,7 @@ The same overview as chat `/status all` (this instance only; details per group w
 
 - `GET /status/overview?lang=en|de` -> `{instance, lang, groups: [{key, title, summary, lines: [str], ...}]}`;
   keys `features` (`on`, `off`, `areas`), `automations` (`available`, `paused`, `counts`, `usage`, `kinds: [{name,
-  title, level, cap, lowered}]`), `settings` (`on`, `off`), `sharing` (`location`, `presence`: `on|off|paused`,
-  `partner_sees`). `lang` defaults to the stored reply language.
+  title, level, cap, lowered}]`), `settings` (`on`, `off`), `sharing` (`location`: `on|off|paused`). `lang` defaults to the stored reply language.
 - Changing levels by chat: tool `automation_set_level` (same rules as `PUT /autonomy/levels`, with an Undo card);
   other instances and feature on/off stay in the admin app.
 
@@ -1724,25 +1724,14 @@ is computed on write and is the only thing the partner's instance ever sees.
   mail, calendar, todos, notes, ideas, location, kitchen, mealplan, money, lists, messages, us, jokes, health, files,
   home, kiosk (show unknown keys too). `notes` also say what lies on the phone (offline copies, unsent changes, sealed
   mail replies). When something is uncertain the page says the less flattering version. Written from the running
-  setup (share points this instance started with, the person's own presence and workout switches, shared lists), see
+  setup (share points this instance started with, the person's own workout switch, shared lists), see
   `household/privacy.py`; a feature that starts sharing something new must be added there. No contents, only counts.
 
-### Presence (`/us/presence`)
+### Presence: gone (`/us/presence*`)
 
-Coarse presence only (C63): a state is one of `home`, `away`, `on_the_way`, `paused`, `unknown` (the own side can also be
-`off` = not shared). `eta_min` is set only for `on_the_way` when the person is clearly heading home or to the partner's
-place, in whole 5-minute steps. Never coordinates, place or zone names, or history: the shared row is overwritten.
-A state older than `us.presence.stale_hours` (default 2) shows as `unknown`; a paused person shows as `paused`.
-Off until the person switches it on (Us screen, `/presence on`); the choice is kept in the instance's own
-`data/us_private.db`. `us.presence.share` is taken over once at the first start (existing opt-ins keep working); later
-changes in the config do nothing. Off deletes the shared row at once.
-
-- `GET /us/presence` -> `{share, location (the server gets the phone's location), me: {state, eta_min, paused, paused_until}, partner: {name, state, eta_min, updated_at} | null}`.
-- `POST /us/presence/share` `{on: bool}` -> same shape: the person's own switch. Chat: `/presence on | off`. Servers up
-  to 0.8.12 have neither this route nor `location` in the answer: the app then offers only pause and resume.
-- `POST /us/presence/pause` `{hours?}` -> same shape. No `hours`: paused until resumed. Chat: `/presence pause [2h|30m|1d]`.
-- `POST /us/presence/resume` -> same shape. Chat: `/presence resume`, `/presence status`.
-- Every change (own or the partner's) is published on the event bus as `us.presence_changed` (`core/events.TOPICS`).
+Nobody's location is shared. `GET /us/presence` and `POST /us/presence/share|pause|resume` only stay for apps up to
+0.8.15 and always answer `{share: false, me: {state: "off", eta_min: null, paused: false, paused_until: null},
+partner: null}`; nothing is stored.
 
 ## Interests: `/interests*` (`features.interests`)
 

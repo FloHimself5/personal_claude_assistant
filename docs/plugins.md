@@ -122,8 +122,8 @@ Mail automations (`mail_auto/`) are the reference for event-driven kinds: `mail_
 `MailMoved` (ids only) and `mail_auto` turns them into `mail.*` proposals (parsing local, payloads without mail
 text; `mail.reply_draft` declares `risks=("send_external",)` and so never gets past `ask`).
 Home lights (`smarthome/automations.py`, `smarthome.auto` config): `smarthome.arrive_lights_on` (home zone entered
-between sunset and 01:00, sunset computed locally in `smarthome/sun.py`) and `smarthome.leave_lights_off` (you left
-and the partner's `us` presence state is not "home"); both undo to the saved on/brightness state, and a claim file
+between sunset and 01:00, sunset computed locally in `smarthome/sun.py`) and `smarthome.leave_lights_off` (you left;
+only with `unknown_is_away`, somebody else may still be home); both undo to the saved on/brightness state, and a claim file
 next to the Hue credentials keeps a shared home from being switched twice.
 Background work that may wait calls `await usage_gate().wait("label")` (core/usage_gate.py) before a model run.
 Every `background()` task runs supervised (core/supervise.py): a crash restarts it after 1/5/15 min, at most 3
@@ -147,7 +147,7 @@ Do it = Apply, Skip keeps the tested branch).
 ## First migrated feature: parking
 
 `parking/feature.py` (`ParkingFeature`, registered in `BUILTIN`) is the reference for a built-in with a service,
-a tool, a command, API routes and a share point. It replaced the hand wiring (`wiring/parking.py`,
+a tool, a command and API routes. It replaced the hand wiring (`wiring/parking.py`,
 `App.parking`, the `parking=` kwargs through `web.py`/`api.py`):
 
 | Contribution point | What parking does |
@@ -157,7 +157,6 @@ a tool, a command, API routes and a share point. It replaced the hand wiring (`w
 | `commands()` | `/park` |
 | `api_routes(router, deps)` | `POST /car/event`, `GET /car/parking` with the device auth `deps.auth` |
 | `app_capability = "parking"` | `features.parking` in `/status` |
-| `share_point = "car"` | members of `shared.car` use `<root>/shared/car/parking.db` |
 | `close()` | closes the db |
 
 Routes use the real FastAPI types at module level (no `from __future__ import annotations` in that module),

@@ -1,5 +1,8 @@
 """Parking: car events -> spot (ignored at saved places), connect marks it left, tool + /park, API auth."""
 
+import sqlite3
+import time
+
 import httpx
 import pytest
 from fastapi import FastAPI
@@ -13,7 +16,7 @@ from personal_claude_assistant.driving.card import destination_card
 from personal_claude_assistant.location.zones import Zone
 from personal_claude_assistant.parking.feature import ParkingFeature
 from personal_claude_assistant.parking.service import ParkingService
-from personal_claude_assistant.parking.store import ParkingStore
+from personal_claude_assistant.parking.store import ParkingStore, take_own_spots
 
 HOME = Zone("home", 52.0, 13.0, 100)
 NOW = 1_000_000.0
@@ -148,81 +151,45 @@ async def test_api_auth_validation_and_flag(parts, tmp_path):
         assert (await c.post("/api/v1/car/event", headers=auth, json=body)).status_code == 404
 
 
-# -- shared car (share point "car") ------------------------------------------------------------------
-def shared_pair(tmp_path, monkeypatch, members=("alice", "bob")):
-    from personal_claude_assistant.instances import registry
-    from personal_claude_assistant.instances.registry import Instance
-    from personal_claude_assistant.instances.shared import shared_dir
-
-    root = tmp_path / "root"
-    registry.save(
-        [Instance("alice", 8787, person="Alice"), Instance("bob", 8788), Instance("carol", 8789)],
-        root,
-        shared={"car": list(members)},
-    )
-    out = {}
-    for name, person in (("alice", "Alice"), ("bob", "Bob"), ("carol", "Carol")):
-        d = shared_dir("car", name, root)
-        db = (d / "parking.db") if d else tmp_path / name / "parking.db"
-        out[name] = ParkingService(
-            ParkingConfig(enabled=True, route_on_connect=False),
-            ParkingStore(db),
-            lambda: [HOME],
-            rev,
-            clock=lambda: NOW + 600,
-            instance=name,
-            person=person,
-        )
-    return out
-
-
-async def test_shared_car_by_person_and_connect_clears_for_all(tmp_path, monkeypatch):
-    s = shared_pair(tmp_path, monkeypatch)
-    a, b = s["alice"], s["bob"]
-    assert await a.event("disconnected", 52.01, 13.01, 10, NOW) == "stored"
-    text, _ = b.where_did_i_park()
-    assert text.startswith("Parked by Alice") and "Alice" not in a.where_did_i_park()[0]
-    assert b.current()["by"] == "Alice" and "by" not in a.current()
-    assert "Parked by Alice" in await b.command(None, "")
-    assert await b.event("disconnected", 52.02, 13.02, 10, NOW + 100) == "stored"  # last one sets the spot
-    assert a.current()["by"] == "Bob"
-    assert await b.event("connected", None, None, None, NOW + 200) == "left"
-    assert a.current()["left"] is True and b.current()["left"] is True
-    assert await a.event("connected", None, None, None, NOW + 300) == "noop"  # already cleared
-
-
-async def test_non_member_keeps_own_db(tmp_path, monkeypatch):
-    s = shared_pair(tmp_path, monkeypatch)
-    await s["alice"].event("disconnected", 52.01, 13.01, 10, NOW)
-    assert s["carol"].store.latest() is None
-    assert s["bob"].store.latest() is not None
-
-
-async def test_route_hint_only_for_the_connecting_instance(tmp_path, monkeypatch):
-    s = shared_pair(tmp_path, monkeypatch)
-    calls = []
-    for n in ("alice", "bob"):
-        s[n].cfg = ParkingConfig(enabled=True, route_on_connect=True)
-        s[n]._route_hint = lambda n=n: calls.append(n) or _noop()
-    await s["bob"].event("connected", None, None, None, NOW)
-    assert calls == ["bob"]
-
-
-async def _noop():
-    return None
-
-
-def test_old_db_gets_new_columns(tmp_path):
-    import sqlite3
-
-    p = tmp_path / "old.db"
-    con = sqlite3.connect(p)
+# -- the former shared car (up to 0.8.15) -----------------------------------------------------------
+def old_shared_file(path, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path)
     con.execute(
         "CREATE TABLE spots (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, lat REAL NOT NULL, "
-        "lon REAL NOT NULL, acc REAL, address TEXT NOT NULL DEFAULT '', left_ts REAL)"
+        "lon REAL NOT NULL, acc REAL, address TEXT NOT NULL DEFAULT '', left_ts REAL, "
+        "by_instance TEXT NOT NULL DEFAULT '', by_person TEXT NOT NULL DEFAULT '')"
     )
-    con.execute("INSERT INTO spots (ts, lat, lon) VALUES (1, 2, 3)")
+    con.executemany("INSERT INTO spots (ts, lat, lon, address, by_instance) VALUES (?,?,?,?,?)", rows)
     con.commit()
     con.close()
-    st = ParkingStore(p)
-    assert st.latest().by_instance == ""
+
+
+def test_everybody_takes_only_their_own_spots_out_of_the_shared_file(tmp_path):
+    shared, now = tmp_path / "shared" / "parking.db", time.time()
+    old_shared_file(
+        shared,
+        [
+            (now - 90, 52.1, 13.1, "Alice Street", "alice"),
+            (now - 50, 52.2, 13.2, "Bob Street", "bob"),
+            (now - 90 * 86400, 52.3, 13.3, "Long ago", ""),
+        ],
+    )
+    alice, bob = ParkingStore(tmp_path / "a.db"), ParkingStore(tmp_path / "b.db")
+    assert take_own_spots(alice, shared, "alice") == 1
+    assert [s.address for s in alice.history()] == ["Alice Street"]
+    con = sqlite3.connect(shared)
+    assert con.execute("SELECT address FROM spots").fetchall() == [("Bob Street",)]
+    con.close()
+    assert take_own_spots(alice, shared, "alice") == 0 and len(alice.history()) == 1
+    assert take_own_spots(bob, shared, "bob") == 1 and bob.latest().address == "Bob Street"
+    assert take_own_spots(bob, tmp_path / "none.db", "bob") == 0 and not (tmp_path / "none.db").exists()
+
+
+def test_a_cut_off_move_does_not_double_the_spots(tmp_path):
+    shared, now = tmp_path / "parking.db", time.time()
+    old_shared_file(shared, [(now, 52.1, 13.1, "Alice Street", "alice")])
+    own = ParkingStore(tmp_path / "a.db")
+    own.add(now, 52.1, 13.1, None)
+    take_own_spots(own, shared, "alice")
+    assert len(own.history()) == 1
