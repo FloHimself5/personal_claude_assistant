@@ -206,7 +206,7 @@ fun MealDaySheet(ui: MealPlanUi, week: MealPlanController, openRecipe: (Int) -> 
                         Text(a.recipe.title, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val sub = listOfNotNull(
                             a.recipe.timeMin?.let { stringResource(R.string.ui_week_min, it) },
-                            if (a.missingCount == 0) stringResource(R.string.ui_week_all_there) else stringResource(R.string.ui_week_missing, a.missingCount),
+                            if (a.missingCount > 0) stringResource(R.string.ui_week_missing, a.missingCount) else if (a.untracked == 0) stringResource(R.string.ui_week_all_there) else null,
                             a.reasons.firstOrNull(),
                         )
                         Text(sub.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, maxLines = 1)

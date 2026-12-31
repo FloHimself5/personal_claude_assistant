@@ -561,6 +561,8 @@ kitchen:                      # shopping list, stock, recipes (data/kitchen.db);
   staples: [Salz, Pfeffer, Wasser, Pflanzenöl, Olivenöl, Zucker]  # always "in stock" for /cook (name or alias); [] = off
   nonfood_keywords: []        # extra non-food words (deo, shampoo, bin bags... are built in): such purchases go to
                               # the "household" location, which recipes / cookable / eat soon skip
+  storage_only: false         # true: stock = the storage room only, kept by hand; shopping list and receipts add
+                              # nothing, no fridge/freezer, recipes judge only what is kept there
 
 messages:                     # messages between Jarvis instances; only active for a member of the
   enabled: true               # "messages" share point (docs/instances.md): send_message tool, /tell;

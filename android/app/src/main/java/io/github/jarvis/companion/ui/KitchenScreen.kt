@@ -76,8 +76,8 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill(stringResource(R.string.tool_scan_name), strong = true, icon = LineIcons.Barcode) { scan() }
-            if (fridgeUi.available == true) Pill(stringResource(R.string.fridge_btn)) { kitchen.fridge.open() }
-            Pill(stringResource(R.string.ui_stocktake_btn)) { kitchen.stockTake.open() }
+            if (fridgeUi.available == true && (ui.locations.isEmpty() || "fridge" in ui.locations)) Pill(stringResource(R.string.fridge_btn)) { kitchen.fridge.open() }
+            Pill(stringResource(R.string.ui_stocktake_btn)) { kitchen.stockTake.open(ui.locations) }
         }
         OfflineNote(ui.offline, ui.asOf)
         ui.notice?.let { Notice(it, kitchen::dismissNotice) }

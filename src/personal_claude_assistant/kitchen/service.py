@@ -99,12 +99,15 @@ class KitchenService:
             return "No recipes yet — ask me to save one."
         lines = []
         for c in items:
-            pct = round(c.share * 100)
+            pct = f"{round(c.share * 100)}%" if c.judged or not c.untracked else "nothing known"
             extra = f" · use up: {', '.join(c.expiring)}" if c.expiring else ""
-            miss = f" · missing: {missing_text(c)}" if c.missing else " · all there"
+            there = " · all there" if not c.untracked else " · storage room: all there" if c.judged else ""
+            miss = f" · missing: {missing_text(c)}" if c.missing else there
+            if c.untracked:
+                miss += f" · not tracked: {', '.join(m.name for m in c.untracked)}"
             sim = "; ".join(f"≈ {s['have']} instead of {s['want']}" for s in c.similar)
             extra += f" · {sim}" if sim else ""
-            lines.append(f"• #{c.recipe.id} {c.recipe.title} ({c.servings} serv.) — {pct}%{miss}{extra}")
+            lines.append(f"• #{c.recipe.id} {c.recipe.title} ({c.servings} serv.) — {pct}{miss}{extra}")
         return "What you can cook:\n" + "\n".join(lines)
 
     def recipe_text(self, r: Recipe) -> str:
@@ -209,6 +212,20 @@ class KitchenService:
         if not name:
             raise ValueError("Each item needs a name or a barcode.")
         return self.store.ensure_product(name, item.get("unit"), item.get("category"))
+
+    async def receipt_add(self, items: list[dict[str, Any]]) -> dict[str, Any]:
+        """Bought things nobody put into the stock by hand (receipts, "I bought ..."): like ``purchases_add``,
+        but with ``storage_only`` they are only ticked off the shopping list."""
+        if not self.store.storage_only:
+            return await self.purchases_add(items)
+        checked = []
+        for it in items if isinstance(items, list) else []:
+            hit = self.store.tick_off_name(str(it.get("name") or "")) if isinstance(it, dict) else None
+            if hit is not None:
+                checked.append(hit)
+        text = f"Ticked off the list: {', '.join(checked)}." if checked else "Nothing was on the list."
+        text += " The stock is kept by hand: nothing was added to it."
+        return {"added": [], "checked_off": checked, "unknown": [], "text": text}
 
     async def purchases_add(self, items: list[dict[str, Any]]) -> dict[str, Any]:
         """Batch into stock ({name|barcode, qty?, unit?, location?, best_before?}); ticks off the list.

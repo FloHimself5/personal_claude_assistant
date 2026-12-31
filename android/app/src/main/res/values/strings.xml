@@ -309,7 +309,7 @@
     <string name="tool_shopping_name">Shopping</string>
     <string name="tool_shopping_desc">The shopping list</string>
     <string name="tool_stock_name">Stock</string>
-    <string name="tool_stock_desc">What is in the pantry</string>
+    <string name="tool_stock_desc">What is in the storage room</string>
     <string name="tool_recipes_name">Recipes</string>
     <string name="tool_recipes_desc">Recipes and what is missing</string>
     <string name="tool_scan_name">Scan purchases</string>
@@ -947,7 +947,7 @@
     <string name="ui_map_unavailable">Map unavailable</string>
     <string name="conn_lidl_title">Lidl Plus</string>
     <string name="conn_lidl_blurb">Receipts into kitchen and expenses</string>
-    <string name="cs_lidl_intro">Sign in to Lidl Plus once; Jarvis then fetches new receipts and proposes them as expenses and kitchen stock.</string>
+    <string name="cs_lidl_intro">Sign in to Lidl Plus once; Jarvis then fetches new receipts, proposes them as expenses and ticks off your shopping list.</string>
     <string name="cs_lidl_connected">Connected. New receipts arrive on their own.</string>
     <string name="cs_lidl_last_sync">Last sync</string>
     <string name="cs_lidl_connect">Connect</string>
@@ -992,7 +992,7 @@
     <string name="ui_stocktake_where">Which place?</string>
     <string name="ui_stocktake_loc_fridge">Fridge</string>
     <string name="ui_stocktake_loc_freezer">Freezer</string>
-    <string name="ui_stocktake_loc_pantry">Pantry</string>
+    <string name="ui_stocktake_loc_pantry">Storage room</string>
     <string name="ui_stocktake_loc_household">Household</string>
     <string name="ui_stocktake_camera">Camera</string>
     <string name="ui_stocktake_gallery">Gallery</string>
@@ -1033,7 +1033,7 @@
     <string name="ui_dups_keep_both">Keep both</string>
     <string name="ui_dups_keep_only">Keep only %1$s</string>
     <string name="ui_stock_move_to">Move to</string>
-    <string name="ui_stock_loc_storage">Pantry</string>
+    <string name="ui_stock_loc_storage">Storage room</string>
     <string name="cs_lidl_review_btn">Review (%1$d)</string>
     <string name="cs_lidl_review_title">Unknown Lidl items</string>
     <string name="cs_lidl_review_done">Done</string>
@@ -1105,6 +1105,7 @@
     <string name="ui_recipe_keep_both">Keep both</string>
     <string name="ui_recipe_save">Save</string>
     <string name="ui_recipe_discard">Discard</string>
+    <string name="ui_untracked_hint">• not tracked: Jarvis only knows the storage room</string>
     <string name="ui_recipe_saved">Recipe saved.</string>
     <string name="ui_recipe_edit">Edit recipe</string>
     <string name="ui_recipe_deleted">Recipe deleted.</string>
@@ -1966,7 +1967,7 @@
     <string name="kt_more">More</string>
     <string name="kt_pull_to_load">Pull down to load.</string>
     <string name="kt_shopping_empty">The shopping list is empty.</string>
-    <string name="kt_stock_empty">Nothing in stock yet. Scan your purchases to fill it.</string>
+    <string name="kt_stock_empty">Nothing in stock yet. Add it above or scan it.</string>
     <string name="kt_recipes_empty">No recipes yet. Ask Jarvis to save one.</string>
     <string name="kt_scanner_unavailable">Scanner unavailable</string>
     <string name="kt_known_product">Known product</string>

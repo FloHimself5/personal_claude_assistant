@@ -13,7 +13,7 @@ object RecipeSearch {
     /** Matching recipes, A-Z by title, or most cookable first ([byCookable], ties A-Z). */
     fun filter(rows: List<RecipeSummary>, query: String, byCookable: Boolean = false): List<RecipeSummary> {
         val az = compareBy<RecipeSummary>({ StockSearch.normalize(it.title) }, { it.id })
-        val order = if (byCookable) compareByDescending<RecipeSummary> { it.share ?: -1.0 }.then(az) else az
+        val order = if (byCookable) compareByDescending<RecipeSummary> { if (it.unknown) -1.0 else it.share ?: -1.0 }.thenBy { it.untracked }.then(az) else az
         return rows.filter { matches(it, query) }.sortedWith(order)
     }
 

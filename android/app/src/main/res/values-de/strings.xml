@@ -222,7 +222,7 @@
     <string name="tool_shopping_name">Einkauf</string>
     <string name="tool_shopping_desc">Die Einkaufsliste</string>
     <string name="tool_stock_name">Vorrat</string>
-    <string name="tool_stock_desc">Was im Vorratsschrank ist</string>
+    <string name="tool_stock_desc">Was im Vorratsraum ist</string>
     <string name="tool_recipes_name">Rezepte</string>
     <string name="tool_recipes_desc">Rezepte und was fehlt</string>
     <string name="tool_scan_name">Einkäufe scannen</string>
@@ -860,7 +860,7 @@
     <string name="ui_map_unavailable">Karte nicht verfügbar</string>
     <string name="conn_lidl_title">Lidl Plus</string>
     <string name="conn_lidl_blurb">Kassenbons in Küche und Ausgaben</string>
-    <string name="cs_lidl_intro">Einmal bei Lidl Plus anmelden; Jarvis holt dann neue Kassenbons und schlägt sie als Ausgaben und Küchenvorrat vor.</string>
+    <string name="cs_lidl_intro">Einmal bei Lidl Plus anmelden; Jarvis holt dann neue Kassenbons, schlägt sie als Ausgaben vor und hakt die Einkaufsliste ab.</string>
     <string name="cs_lidl_connected">Verbunden. Neue Kassenbons kommen von selbst.</string>
     <string name="cs_lidl_last_sync">Letzter Abgleich</string>
     <string name="cs_lidl_connect">Verbinden</string>
@@ -905,7 +905,7 @@
     <string name="ui_stocktake_where">Welcher Ort?</string>
     <string name="ui_stocktake_loc_fridge">Kühlschrank</string>
     <string name="ui_stocktake_loc_freezer">Gefrierfach</string>
-    <string name="ui_stocktake_loc_pantry">Vorratsschrank</string>
+    <string name="ui_stocktake_loc_pantry">Vorratsraum</string>
     <string name="ui_stocktake_loc_household">Haushalt</string>
     <string name="ui_stocktake_camera">Kamera</string>
     <string name="ui_stocktake_gallery">Galerie</string>
@@ -946,7 +946,7 @@
     <string name="ui_dups_keep_both">Beides behalten</string>
     <string name="ui_dups_keep_only">Nur %1$s behalten</string>
     <string name="ui_stock_move_to">Verschieben nach</string>
-    <string name="ui_stock_loc_storage">Vorrat</string>
+    <string name="ui_stock_loc_storage">Vorratsraum</string>
     <string name="cs_lidl_review_btn">Prüfen (%1$d)</string>
     <string name="cs_lidl_review_title">Unbekannte Lidl-Artikel</string>
     <string name="cs_lidl_review_done">Fertig</string>
@@ -1018,6 +1018,7 @@
     <string name="ui_recipe_keep_both">Beide behalten</string>
     <string name="ui_recipe_save">Speichern</string>
     <string name="ui_recipe_discard">Verwerfen</string>
+    <string name="ui_untracked_hint">• nicht erfasst: Jarvis kennt nur den Vorratsraum</string>
     <string name="ui_recipe_saved">Rezept gespeichert.</string>
     <string name="ui_recipe_edit">Rezept bearbeiten</string>
     <string name="ui_recipe_deleted">Rezept gelöscht.</string>
@@ -1965,7 +1966,7 @@
     <string name="kt_more">Mehr</string>
     <string name="kt_pull_to_load">Zum Laden nach unten ziehen.</string>
     <string name="kt_shopping_empty">Die Einkaufsliste ist leer.</string>
-    <string name="kt_stock_empty">Noch nichts im Vorrat. Scanne deine Einkäufe, um ihn zu füllen.</string>
+    <string name="kt_stock_empty">Noch nichts im Vorrat. Oben eintragen oder scannen.</string>
     <string name="kt_recipes_empty">Noch keine Rezepte. Bitte Jarvis, eins zu speichern.</string>
     <string name="kt_scanner_unavailable">Scanner nicht verfügbar</string>
     <string name="kt_known_product">Bekanntes Produkt</string>

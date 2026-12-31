@@ -44,7 +44,13 @@ data class RecipeSummary(
     val image: String? = null,
     /** The server knows dish photos (sends `image`, even null); older ones: letter tiles only, no actions. */
     val photos: Boolean = false,
-)
+    /** How many ingredients [share] is about and how many are not tracked (stock = the storage room only); null: older server. */
+    val judged: Int? = null,
+    val untracked: Int = 0,
+) {
+    /** Nothing in it is ever kept in stock: a percentage would say something nobody knows. */
+    val unknown get() = judged == 0 && untracked > 0
+}
 
 /** Placeholder tile of a recipe without a photo: first letter of the title, colour picked from the title. */
 object RecipeTile {
@@ -73,7 +79,12 @@ data class Coverage(
     val missing: List<Missing>,
     val expiring: List<String>,
     val similar: List<Similar> = emptyList(),
-)
+    /** Names of ingredients that are never kept in stock: neither there nor missing, just not known. */
+    val untracked: List<String> = emptyList(),
+    val judged: Int? = null,
+) {
+    val unknown get() = judged == 0 && untracked.isNotEmpty()
+}
 
 data class RecipeIngredient(val name: String, val qty: Double?, val unit: String, val optional: Boolean, val note: String?)
 
@@ -159,12 +170,16 @@ object KitchenFormat {
 
     /** Badge for a recipe: "Cookable" when everything is there, else the covered percentage. */
     fun badge(c: Coverage?, s: Strings): String? = when {
-        c == null -> null
+        c == null || c.unknown -> null
         cookable(c) -> s.get(R.string.ui_cookable)
         else -> s.get(R.string.ui_percent, (c.share * 100).toInt())
     }
 
-    fun cookable(c: Coverage?): Boolean = c != null && (c.missing.isEmpty() || c.share >= 0.999)
+    fun cookable(c: Coverage?): Boolean = c != null && c.untracked.isEmpty() && (c.missing.isEmpty() || c.share >= 0.999)
+
+    /** Whether nobody can say if [ing] is at home (only the storage room is known). */
+    fun isUntracked(ing: RecipeIngredient, c: Coverage?): Boolean =
+        c?.untracked?.any { it.equals(ing.name, ignoreCase = true) } == true
 
     /** Whether an ingredient is listed as missing (case-insensitive name match). */
     fun isMissing(ing: RecipeIngredient, c: Coverage?): Boolean =
@@ -299,6 +314,8 @@ object KitchenParse {
             share = if (it.has("share") && !it.isNull("share")) it.optDouble("share").takeIf { d -> !d.isNaN() } else null,
             ingredients = it.optJSONArray("ingredients").strings(),
             aliases = it.optJSONArray("aliases").strings(),
+            judged = it.intOrNull("judged"),
+            untracked = it.optInt("untracked"),
         )
     }
 
@@ -309,6 +326,8 @@ object KitchenParse {
         missing = o.optJSONArray("missing").objs { Missing(it.str("name"), it.dbl("qty"), it.str("unit")) },
         expiring = o.optJSONArray("expiring").strings(),
         similar = o.optJSONArray("similar").objs { Similar(it.str("want"), it.str("have")) }.filter { it.want.isNotBlank() && it.have.isNotBlank() },
+        untracked = o.optJSONArray("untracked").objs { it.str("name") },
+        judged = o.intOrNull("judged"),
     )
 
     fun cookable(o: JSONObject): List<Coverage> = o.optJSONArray("recipes").objs(::coverage)

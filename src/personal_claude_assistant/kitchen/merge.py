@@ -122,6 +122,12 @@ def merge_products(store: KitchenStore, group: MergeGroup) -> MergeResult:
         sets.update(fill)
         cols = ", ".join(f"{k}=?" for k in sets)
         db.execute(f"UPDATE products SET {cols} WHERE id=?", (*sets.values(), keep_id))
+        marks = ",".join("?" * len(others))
+        best = f"(SELECT max(tracked) FROM products WHERE id IN ({marks}))"
+        db.execute(
+            f"UPDATE products SET tracked=max(tracked, {best}) WHERE id=?",
+            (*(o.id for o in others), keep_id),
+        )
         db.executemany("DELETE FROM products WHERE id=?", [(o.id,) for o in others])
         db.commit()
     except Exception:

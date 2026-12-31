@@ -130,9 +130,9 @@ async def put_in_stock(kitchen: Any, d: Decision, it: Item) -> None:
     """Add one receipt line per decision ("product" or "new")."""
     row = stock_row(d, it)
     try:
-        await kitchen.purchases_add([row])
+        await kitchen.receipt_add([row])
     except ValueError:  # unit clash (kg vs pieces): count it once instead of dropping it
-        await kitchen.purchases_add([{"name": d.name}])
+        await kitchen.receipt_add([{"name": d.name}])
 
 
 async def reprocess_review(store: LidlStore, kitchen: Any, cfg: Any = None) -> dict[str, int]:

@@ -66,6 +66,36 @@ _ITEM = {
 }
 
 
+_BY_HAND = (
+    "The stock is ONLY the storage room and the user keeps it by hand: no fridge, no freezer. Buying "
+    "something, a receipt or a ticked-off shopping entry never changes the stock; call `stock_add` only when "
+    "the user says something is in, or goes into, the storage room (or its amount). Recipe ingredients that "
+    "are never kept there are 'not tracked': say you do not know whether they are at home, not that they are "
+    "missing.\n"
+)
+
+
+def kitchen_prompt(storage_only: bool = False) -> str:
+    if not storage_only:
+        return KITCHEN_PROMPT
+    return KITCHEN_PROMPT.replace("Stock (storage/fridge/freezer)", "Stock (storage room)") + _BY_HAND
+
+
+_BY_HAND_TOOLS = {
+    "stock_add": "Put something into the storage room (adds up); exact qty + unit (g, kg, ml, l, Stk, EL, "
+    "TL). set=true replaces the amount instead. Only when the user says it is or goes in there; never after "
+    "shopping or a receipt. min_qty: keep at least this much (falls below → onto the shopping list).",
+    "shopping_check": "Mark a shopping entry (#id or name) as bought. The stock does not change.",
+    "purchases_add": "Tick a batch of bought items off the shopping list (receipt photo, 'I bought ...'). "
+    "The stock does not change. Receipt (Kassenbon): read the bought items, ignore deposit (Pfand), bags, "
+    "discounts and totals; show the parsed list, let the user confirm, then call this once with all items.",
+    "stock_take": "Guided stock take of the storage room (location pantry, or household for cleaning "
+    "things). With text='rice, 2 tomato cans' it returns a proposal (nothing is saved). After the user "
+    "confirms, call again with location + rows to SET the quantities (never adds; unseen stock is kept).",
+}
+"""Other descriptions when the stock is only the storage room, kept by hand (config ``storage_only``)."""
+
+
 def _text(s: str) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": s}]}
 
@@ -142,6 +172,7 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
                 name = hit.name if hit is not None else name
                 if how == "used_up":
                     p, took, unit = st.stock_remove(name, i.get("qty"), unit_in, loc_in)
+                    st.track(p.id)  # used up, not a mistake: missing from now on
                 else:
                     p, took, unit = st.consume(name, i.get("qty"), unit_in, loc_in, thrown=how == "thrown")
             except LookupError as e:
@@ -205,7 +236,7 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
             _str(args, "best_before"),
         )
         if stock is None:
-            return f"{item.text} was already ticked off."
+            return f"{item.text} is ticked off." + (" The stock did not change." if st.storage_only else "")
         line = stock_line(stock, st.today(), st.instance)
         return f"Bought {item.text}: {line} in {loc_label(stock.location)}."
 
@@ -317,7 +348,7 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
         return f"Logged {r.title}. Used: {parts}."
 
     async def _purchases_add(args: dict[str, Any]) -> str:
-        return (await svc.purchases_add(_list(args.get("items"))))["text"]
+        return (await svc.receipt_add(_list(args.get("items"))))["text"]
 
     async def _barcode_lookup(args: dict[str, Any]) -> str:
         res = await svc.barcode_lookup(str(args.get("barcode") or ""))
@@ -606,7 +637,8 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
             _barcode_lookup,
         ),
     ]
-    return [tool(name, desc, schema)(_safe(fn)) for name, desc, schema, fn in defs]
+    other = _BY_HAND_TOOLS if st.storage_only else {}
+    return [tool(name, other.get(name, desc), schema)(_safe(fn)) for name, desc, schema, fn in defs]
 
 
 def create_kitchen_server(svc: KitchenService) -> tuple[McpSdkServerConfig, list[str]]:

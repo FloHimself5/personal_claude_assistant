@@ -33,7 +33,7 @@ EXPENSES_PROMPT = (
     'Shared expenses (Tricount-style ledger): when the user says they paid something ("I paid 42.50 for '
     'groceries, 50/50") call expense_add with text = their sentence unchanged. Never ask for confirmation '
     "first: it is saved and a card with Edit/Undo is shown. A photo of a receipt: read the total, date, shop "
-    "and a category from it and call expense_propose (not expense_add): the user confirms on a card first (a grocery receipt: also pass its lines as items {name, qty, unit}; after Save they go into the kitchen stock). Balances, settling, trips, recurring costs and "
+    "and a category from it and call expense_propose (not expense_add): the user confirms on a card first (a grocery receipt: also pass its lines as items {name, qty, unit}; after Save the kitchen ticks them off the shopping list and, unless the stock is kept by hand, stocks them). Balances, settling, trips, recurring costs and "
     "spending analysis: the other expense_*/expenses_* tools (search them). Never request the raw ledger."
 )
 
@@ -299,7 +299,7 @@ def create_expenses_server(
                 "items": {
                     "type": "array",
                     "items": {"type": "object"},
-                    "description": "grocery receipt lines {name, qty?, unit?}: added to the kitchen stock after Save (only when the kitchen is on)",
+                    "description": "grocery receipt lines {name, qty?, unit?}: after Save they are ticked off the shopping list and stocked, unless the stock is kept by hand (only when the kitchen is on)",
                 },
             },
             "required": ["shop", "amount"],

@@ -61,9 +61,9 @@ def register(kitchen: Any) -> None:
         before_open = {i.id for i in store.shopping()}
         for row in p.get("rows", []):
             try:
-                await kitchen.purchases_add([row])
+                await kitchen.receipt_add([row])
             except ValueError:  # unit clash (kg vs pieces): count it once instead of dropping it
-                await kitchen.purchases_add([{"name": row["name"]}])
+                await kitchen.receipt_add([{"name": row["name"]}])
             except Exception:
                 log.exception("kitchen: receipt line skipped")
         after = store.stock_snapshot()
@@ -132,7 +132,7 @@ def receipt_stocker(kitchen: Any, source: str = "photo") -> Any:
     async def stock(rows: list[dict[str, Any]]) -> Any:
         if await propose_receipt(kitchen, rows, source):
             return None
-        return await kitchen.purchases_add(rows)
+        return await kitchen.receipt_add(rows)
 
     return stock
 
@@ -150,9 +150,14 @@ async def propose_receipt(kitchen: Any, rows: list[dict[str, Any]], source: str 
     ticks = 0
     for r in rows:
         p = store.find_product(r["name"])
-        ticks += p is not None and store.open_entry(p.id, p.name) is not None
-    title = f"Receipt: {len(rows)} item(s) added to stock" + (
-        f", {ticks} ticked off the list" if ticks else ""
-    )
+        ticks += store.open_entry(p.id if p else None, p.name if p else r["name"]) is not None
+    if store.storage_only:
+        if not ticks:
+            return "done"  # the stock is kept by hand and nothing was on the list: nothing to do or to say
+        title = f"Receipt: {ticks} item(s) ticked off the list"
+    else:
+        title = f"Receipt: {len(rows)} item(s) added to stock" + (
+            f", {ticks} ticked off the list" if ticks else ""
+        )
     out = await auto.propose(RECEIPT_KIND, {"rows": rows}, title=title, source=source)
     return out.state if out.state in ("done", "pending") else ""

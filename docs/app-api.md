@@ -901,6 +901,13 @@ in full form); product `{"id", "name", "default_unit", "category", "barcode", "m
   median}]}` from synced Lidl receipts (unit price, pack sizes normalised; EUR). `[]` when Lidl is off or never bought.
 - `POST /lidl/review/map-all` `{"confirm": false}` lists `{pairs: [{name, product}]}` (review names with exactly one
   strong suggestion; `/lidl/review` items carry `strong`); `{"confirm": true}` maps them -> `{mapped, pairs, remaining}`.
+- **Storage room only** (`kitchen.storage_only: true`): the stock is the storage room, kept by hand. Ticking off a
+  shopping entry and receipts (Lidl, photo, "I bought ...") never add stock; `locations` is `["storage",
+  "household"]`, other places are refused (`400`), `/kitchen/fridge` answers `404`. A recipe's `coverage` and
+  `/cookable` judge only products that are or were kept there: the others are in `"untracked"` (same rows as
+  `missing`), not in `missing` or `share`; `"judged"` says how many ingredients `share` is about. `shop-missing`
+  adds both. `GET /kitchen/recipes` rows carry `judged` and `untracked` as numbers. Every instance that shares the
+  kitchen needs the same value.
 - `GET /kitchen/recipes?q=` → `{"recipes": [recipe]}` (title, tag or ingredient match).
 - `GET /kitchen/recipes/<id>?servings=` → full recipe + `"coverage"` (as in `/cookable`).
 - Dish photo (one per recipe, set in the app; recipe import never stores one): every recipe JSON has `"image"`

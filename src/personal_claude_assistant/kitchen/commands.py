@@ -53,9 +53,8 @@ def run_shop(svc: KitchenService, arg: str) -> str:
             out = []
             for part in _split(rest):
                 item, stock = st.shopping_check(part)
-                out.append(
-                    f"{item.text} → {loc_label(stock.location)}" if stock else f"{item.text} (already done)"
-                )
+                done = "" if st.storage_only else " (already done)"
+                out.append(f"{item.text} → {loc_label(stock.location)}" if stock else f"{item.text}{done}")
             return "Bought: " + ", ".join(out)
         if verb in ("remove", "rm", "delete", "del"):
             return "Removed: " + ", ".join(st.shopping_remove(p).text for p in _split(rest))

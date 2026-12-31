@@ -57,6 +57,7 @@ enum class StockStep { Closed, Setup, Analyzing, Review, Applying, Done }
 data class StockTakeUi(
     val step: StockStep = StockStep.Closed,
     val location: String = "fridge",
+    val places: List<String> = StockTakeLogic.LOCATIONS,
     val rows: List<StockCheck> = emptyList(),
     val error: String? = null,
     /** Last apply summary, shown as a toast once. */
@@ -77,8 +78,12 @@ class StockTakeController(
     private val _state = MutableStateFlow(StockTakeUi())
     val state: StateFlow<StockTakeUi> = _state
 
-    fun open() = _state.update { StockTakeUi(StockStep.Setup, it.location) }
-    fun close() = _state.update { StockTakeUi(location = it.location) }
+    /** [known]: the stock places the server keeps. */
+    fun open(known: List<String> = emptyList()) = _state.update {
+        val places = StockTakeLogic.offered(known)
+        StockTakeUi(StockStep.Setup, it.location.takeIf { l -> l in places } ?: places.first(), places)
+    }
+    fun close() = _state.update { StockTakeUi(location = it.location, places = it.places) }
     fun pick(location: String) = _state.update { it.copy(location = location) }
     fun toastShown() = _state.update { it.copy(toast = null) }
 
@@ -185,7 +190,7 @@ private fun SetupPage(ui: StockTakeUi, c: StockTakeController, onTyped: (Boolean
     }
     Text(stringResource(R.string.ui_stocktake_where), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        StockTakeLogic.LOCATIONS.forEach { l ->
+        ui.places.forEach { l ->
             Pill(stringResource(locationLabel(l)), selected = ui.location == l) { c.pick(l) }
         }
     }

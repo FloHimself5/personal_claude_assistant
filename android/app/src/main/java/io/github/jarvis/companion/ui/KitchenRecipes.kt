@@ -161,7 +161,8 @@ private fun RecipeCard(r: RecipeSummary, c: Coverage?, kitchen: KitchenControlle
             // Newer servers send every recipe's share; older ones only the top /cookable hits (else no chip).
             val share = r.share ?: c?.share
             when {
-                KitchenFormat.cookable(c) || RecipeSearch.band(share) == RecipeSearch.Band.FULL -> Badge(stringResource(R.string.ui_cookable), ok = true)
+                r.unknown -> Unit
+                KitchenFormat.cookable(c) || (r.untracked == 0 && RecipeSearch.band(share) == RecipeSearch.Band.FULL) -> Badge(stringResource(R.string.ui_cookable), ok = true)
                 share != null -> ShareChip(share)
             }
         }
@@ -271,7 +272,7 @@ private fun PhotoHeader(r: RecipeSummary, kitchen: KitchenController) {
 /** "71 %" coverage chip, coloured by band (at least half: warn, less: muted). */
 @Composable
 private fun ShareChip(share: Double) {
-    val color = if (RecipeSearch.band(share) == RecipeSearch.Band.MID) Jarvis.Warn else Jarvis.TextMuted
+    val color = when (RecipeSearch.band(share)) { RecipeSearch.Band.FULL -> Jarvis.Ok; RecipeSearch.Band.MID -> Jarvis.Warn; else -> Jarvis.TextMuted }
     Text(
         stringResource(R.string.ui_percent, RecipeSearch.percent(share) ?: 0),
         Modifier.clip(Jarvis.Pill).background(color.copy(alpha = 0.15f)).padding(horizontal = 10.dp, vertical = 4.dp),
@@ -313,13 +314,15 @@ fun RecipeDetailDialog(d: RecipeDetail, kitchen: KitchenController) {
                 }
                 KitchenFormat.badge(d.coverage, LocalContext.current.appStrings())?.let { Badge(it, ok = KitchenFormat.cookable(d.coverage)) }
                 MonoLabel(stringResource(R.string.ui_ingredients, d.coverage?.servings ?: d.summary.servings), Modifier.padding(top = 6.dp))
+                if (d.coverage?.untracked?.isNotEmpty() == true) Text(stringResource(R.string.ui_untracked_hint), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
                 d.ingredients.forEach { ing ->
                     val missing = KitchenFormat.isMissing(ing, d.coverage)
+                    val unknown = KitchenFormat.isUntracked(ing, d.coverage)
                     val similar = if (missing) null else KitchenFormat.similarFor(ing, d.coverage)
                     Row {
                         Text(
-                            if (missing) "✗ " else if (similar != null) "≈ " else "✓ ",
-                            color = if (missing) Jarvis.Error else if (similar != null) Jarvis.Accent else Jarvis.Ok,
+                            if (unknown) "•  " else if (missing) "✗ " else if (similar != null) "≈ " else "✓ ",
+                            color = if (unknown) Jarvis.TextMuted else if (missing) Jarvis.Error else if (similar != null) Jarvis.Accent else Jarvis.Ok,
                         )
                         Column(Modifier.weight(1f)) {
                             Text(
@@ -342,7 +345,7 @@ fun RecipeDetailDialog(d: RecipeDetail, kitchen: KitchenController) {
         confirmButton = { TextButton(onClick = { kitchen.cooked(id) }) { Text(stringResource(R.string.ui_cooked)) } },
         dismissButton = {
             Row {
-                if (d.coverage?.missing?.isNotEmpty() == true) TextButton(onClick = { kitchen.shopMissing(id) }) { Text(stringResource(R.string.ui_shop_missing)) }
+                if (d.coverage?.missing?.isNotEmpty() == true || d.coverage?.untracked?.isNotEmpty() == true) TextButton(onClick = { kitchen.shopMissing(id) }) { Text(stringResource(R.string.ui_shop_missing)) }
                 TextButton(onClick = kitchen::closeRecipe) { Text(stringResource(R.string.ui_close)) }
             }
         },

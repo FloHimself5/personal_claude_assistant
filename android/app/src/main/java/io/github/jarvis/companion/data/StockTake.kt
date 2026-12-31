@@ -44,6 +44,10 @@ object StockTakeLogic {
     const val LOW_CONFIDENCE = 0.6
     val LOCATIONS = listOf("fridge", "freezer", "pantry", "household")
 
+    /** The places to offer: those the server keeps ([known], "storage" is the pantry); all when it did not say. */
+    fun offered(known: List<String>): List<String> =
+        LOCATIONS.filter { (if (it == "pantry") "storage" else it) in known }.ifEmpty { LOCATIONS }
+
     fun places(a: JSONArray?): List<StockPlace> = (0 until (a?.length() ?: 0)).mapNotNull { a?.optJSONObject(it) }
         .map { StockPlace(it.optString("location"), it.optDouble("qty", 0.0), it.optString("unit")) }
 

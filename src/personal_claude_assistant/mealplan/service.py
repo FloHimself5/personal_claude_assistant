@@ -177,7 +177,7 @@ class MealPlanService:
         recipes = [r for r in st.recipes() if r.ingredients]
         today = self.today()
         exp = expiring_items(st.expiring(EXPIRY_WINDOW), today, EXPIRY_WINDOW)
-        share = {r.id: st.coverage(r.id).share for r in recipes}
+        share = {r.id: st.coverage(r.id).known_share for r in recipes}
         return Ranker(recipes, exp, share, today, avoid or [])
 
     def too_few_text(self, have: int) -> str:
@@ -237,7 +237,7 @@ class MealPlanService:
         order and using the stock up as they go (two recipes on the same spinach both count). Same rules as
         the kitchen's recipe coverage: staples are there, household stock does not count, and an ingredient
         a similar product stands in for (``KitchenStore.coverage(...).similar``) is not missing; those go to
-        ``similar`` (date -> [{want, have}]) when given."""
+        ``similar`` (date -> [{want, have}]) when given. Items nobody keeps in stock carry ``untracked``."""
         st, today = self.kstore, self.today()
         staples = st.staple_ids()
         rows: dict[int, list[Any]] = {}
@@ -250,6 +250,7 @@ class MealPlanService:
             scale = (d.servings or r.servings) / max(r.servings, 1)
             cov = st.coverage(r.id, d.servings or r.servings)
             subs = {name_key(x["want"]): x["have"] for x in cov.similar}
+            unknown = {name_key(m.name) for m in cov.untracked}
             miss: list[dict[str, Any]] = []
             day_subs: list[dict[str, str]] = []
 
@@ -263,6 +264,11 @@ class MealPlanService:
 
             for ing in r.ingredients:
                 if ing.optional or ing.product_id in staples:
+                    continue
+                if name_key(ing.name) in unknown:  # for the shopping list, but not "missing"
+                    qty = None if ing.qty is None else round(ing.qty * scale, 2)
+                    miss.append({"name": ing.name, "qty": qty, "unit": ing.unit,
+                                 "product_id": ing.product_id, "untracked": True})  # fmt: skip
                     continue
                 have_rows = rows.setdefault(ing.product_id, st.food_stock_of(ing.product_id))
                 if ing.qty is None:
@@ -346,7 +352,7 @@ class MealPlanService:
         days = []
         for d in plan.days:
             r = self._recipe(d.recipe_id)
-            miss = per_day.get(d.date, [])
+            miss = [m for m in per_day.get(d.date, []) if not m.get("untracked")]
             row = d.json()
             for k in ("cook_who", "asked_by"):
                 row.pop(k)
@@ -443,10 +449,11 @@ class MealPlanService:
         return [
             {
                 "recipe": {"id": r.id, "title": r.title, "time_min": r.time_min, "servings": r.servings},
-                "missing_count": len(st.coverage(r.id).missing),
+                "missing_count": len(c.missing),
+                "untracked_count": len(c.untracked),
                 "reasons": ranker.reasons(r),
             }
-            for r in picks
+            for r, c in ((r, st.coverage(r.id)) for r in picks)
         ]
 
     @_atomic

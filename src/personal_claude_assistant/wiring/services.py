@@ -251,6 +251,7 @@ def _make_kitchen(settings):
 
     store = KitchenStore(db, instance=by)
     store.nonfood_keywords = list(kc.nonfood_keywords)
+    store.storage_only = kc.storage_only
     svc = KitchenService(store, off, kc.expiring_days, kc.staples)
     register_automations(svc)
     return svc

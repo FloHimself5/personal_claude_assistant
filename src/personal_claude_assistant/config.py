@@ -1620,6 +1620,10 @@ class KitchenConfig(BaseModel):
     nonfood_keywords: list[str] = Field(default_factory=list)
     """Extra name keywords for non-food (kitchen/nonfood.py): such products go to the "household" location,
     which recipes, cookable, use-it-up and eat-soon skip."""
+    storage_only: bool = False
+    """The stock is only the storage room and is kept by hand: ticking off the shopping list and receipts add
+    nothing, there is no fridge or freezer, and recipes judge only what is kept there (the rest counts as "not
+    tracked", not as missing). Instances that share the kitchen need the same value."""
     db: Path = Path("kitchen.db")
     """Relative to data_dir (or to ``<root>/shared/kitchen/`` for a member of the ``kitchen`` share
     point); made absolute at load time."""

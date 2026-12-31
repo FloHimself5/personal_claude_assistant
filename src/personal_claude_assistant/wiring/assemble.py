@@ -82,9 +82,9 @@ def _features(app: App) -> None:
         fragments.append(HOME_PROMPT)
     app.kitchen = _make_kitchen(settings)
     if app.kitchen is not None:
-        from ..kitchen.tools import KITCHEN_PROMPT
+        from ..kitchen.tools import kitchen_prompt
 
-        fragments.append(KITCHEN_PROMPT)
+        fragments.append(kitchen_prompt(settings.kitchen.storage_only))
     if app.routine_store is not None:
         from ..routines.brief_tools import BRIEFING_PROMPT
 

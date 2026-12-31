@@ -23,6 +23,8 @@ from .units import as_written, name_key, normalize, stem
 LOCATIONS = ("storage", "fridge", "freezer", HOUSEHOLD)
 FOOD_EXCLUDED = frozenset({HOUSEHOLD})
 """Locations the food logic skips (coverage, cookable, expiring, eat soon, default best-before)."""
+BY_HAND_LOCATIONS = ("storage", HOUSEHOLD)
+"""The places of a stock that is only the storage room (``KitchenStore.storage_only``)."""
 BUSY_TIMEOUT_MS = 5000
 """Several instances may share one kitchen.db (share points): a writer waits instead of failing."""
 LOCATION_ALIASES = {
@@ -30,6 +32,12 @@ LOCATION_ALIASES = {
     "speisekammer": "storage",
     "schrank": "storage",
     "pantry": "storage",
+    "vorratsraum": "storage",
+    "vorratskammer": "storage",
+    "abstellraum": "storage",
+    "abstellkammer": "storage",
+    "storage room": "storage",
+    "storeroom": "storage",
     "kuehlschrank": "fridge",
     "kuhlschrank": "fridge",
     "kuehl": "fridge",
@@ -134,7 +142,9 @@ _COLUMNS: dict[str, list[tuple[str, str]]] = {
     "products": [("brand", "TEXT"), ("pack_qty", "REAL"), ("pack_unit", "TEXT"), ("created", "TEXT")]
     # family: products with the same non-empty family are "similar" (light/dark soy sauce): one stands in
     # for the other when a recipe checks stock. One family per product.
-    + [("family", "TEXT")],
+    + [("family", "TEXT")]
+    # tracked: was put into the storage room by hand once (storage_only); then "none left" means missing
+    + [("tracked", "INTEGER NOT NULL DEFAULT 0")],
     # added_by_instance: the Jarvis instance that created the row (share points; NULL: classic mode or
     # older rows). Not "added_by", which on shopping is the source (user|auto|recipe).
     "shopping": [("checked_at", "TEXT"), ("added_by_instance", "TEXT")],
@@ -275,6 +285,18 @@ class Cookable:
     """Required ingredients counted as covered because they are staples (salt, oil, ...)."""
     similar: list[dict[str, str]] = field(default_factory=list)
     """Ingredients covered by a similar product in stock: [{"want": recipe name, "have": stocked name}]."""
+    untracked: list[Missing] = field(default_factory=list)
+    """Required ingredients that are never kept in the storage room (``storage_only``): whether they are there
+    is unknown, so they are neither missing nor part of ``share``. The whole amount."""
+    judged: int = 0
+    """How many ingredients ``share`` is about."""
+
+    @property
+    def known_share(self) -> float:
+        """``share`` of the whole recipe, "not tracked" counted as not there: for ranking, so that one jar of
+        rice does not make a dish with seven unknown ingredients the best one."""
+        n = self.judged + len(self.untracked)
+        return self.share * self.judged / n if n else self.share
 
     def json(self) -> dict[str, Any]:
         return {
@@ -286,6 +308,8 @@ class Cookable:
             "expiring": self.expiring,
             "staples": self.staples,
             "similar": self.similar,
+            "untracked": [m.json() for m in self.untracked],
+            "judged": self.judged,
         }
 
 
@@ -357,6 +381,8 @@ class KitchenStore:
         """Product names always counted as in stock for recipes (set by the service from config)."""
         self.nonfood_keywords: list[str] = []
         """Extra keywords for kitchen/nonfood.py (config ``kitchen.nonfood_keywords``)."""
+        self.storage_only = False
+        """Stock is only the storage room, kept by hand (config ``kitchen.storage_only``)."""
         self._db = locked_connect(path, timeout=BUSY_TIMEOUT_MS / 1000)
         self._db.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
         self._db.execute("PRAGMA journal_mode=WAL")
@@ -509,7 +535,25 @@ class KitchenStore:
     def default_location(self, p: Product) -> str:
         if is_nonfood(p.name, p.category, self.nonfood_keywords):
             return HOUSEHOLD
+        if self.storage_only:
+            return "storage"
         return CATEGORY_LOCATION.get((p.category or "").lower(), "storage")
+
+    def _place(self, location: str | None) -> str | None:
+        """``norm_location`` that refuses places this kitchen does not keep."""
+        loc = norm_location(location)
+        if self.storage_only and loc is not None and loc not in BY_HAND_LOCATIONS:
+            raise ValueError(f"Only the storage room is kept as stock, not '{loc}'.")
+        return loc
+
+    def track(self, product_id: int) -> None:
+        """The product is one that is kept in the storage room."""
+        if self.storage_only:
+            self._db.execute("UPDATE products SET tracked=1 WHERE id=? AND tracked=0", (product_id,))
+            self._db.commit()
+
+    def _tracked(self) -> set[int]:
+        return {i for (i,) in self._db.execute("SELECT id FROM products WHERE tracked=1")}
 
     # ---- stock ---------------------------------------------------------------------------------
 
@@ -552,6 +596,8 @@ class KitchenStore:
         return float(row[0])
 
     def locations(self) -> list[str]:
+        if self.storage_only:
+            return list(BY_HAND_LOCATIONS)
         used = [r[0] for r in self._db.execute("SELECT DISTINCT location FROM stock ORDER BY location")]
         return [*LOCATIONS, *(x for x in used if x not in LOCATIONS)]
 
@@ -577,7 +623,7 @@ class KitchenStore:
         best_before: str | None = None,
     ) -> StockItem:
         q, base = self._amount(p, qty, unit)
-        loc = norm_location(location) or self.default_location(p)
+        loc = self._place(location) or self.default_location(p)
         bb = _bb(best_before)
         row = self._db.execute(
             "SELECT id FROM stock WHERE product_id=? AND location=? AND unit=? AND best_before IS ?",
@@ -594,6 +640,7 @@ class KitchenStore:
             )
             sid = cur.lastrowid
         self._db.commit()
+        self.track(p.id)
         return self._stock_row(sid)
 
     def _stock_row(self, sid: Any) -> StockItem:
@@ -672,7 +719,7 @@ class KitchenStore:
         """Move stock to `to_location` (all of it, or `qty`), keeping unit and best-before and merging
         into what is already there. Without `from_location` everything stocked elsewhere moves."""
         p = self._need_product(name)
-        to = norm_location(to_location)
+        to = self._place(to_location)
         if to is None:
             raise ValueError("Say where to move it.")
         src = norm_location(from_location)
@@ -726,9 +773,11 @@ class KitchenStore:
     ) -> StockItem | None:
         """Replace the product's stock at that location with exactly `qty` (0 = none left)."""
         p = self.ensure_product(name, unit)
-        loc = norm_location(location) or self.default_location(p)
-        self._db.execute("DELETE FROM stock WHERE product_id=? AND location=?", (p.id, loc))
+        loc = self._place(location) or self.default_location(p)
+        gone = self._db.execute("DELETE FROM stock WHERE product_id=? AND location=?", (p.id, loc)).rowcount
         self._db.commit()
+        if gone:  # counted down to nothing: used up, so it is missing from now on
+            self.track(p.id)
         item = None
         if (_qty(qty) or 0) > 0:
             item = self.add_stock(p, qty, unit, loc, best_before)
@@ -865,6 +914,7 @@ class KitchenStore:
         rows = self.stock_of(p.id, loc)
         if not rows:
             raise LookupError(f"No {p.name} in stock" + (f" ({loc})." if loc else "."))
+        self.track(p.id)
         if _qty(qty) is None:
             if thrown:
                 for r in rows:
@@ -994,12 +1044,15 @@ class KitchenStore:
         unit: str | None = None,
         best_before: str | None = None,
     ) -> tuple[ShopItem, StockItem | None]:
-        """Bought: tick it off and put it into stock (location defaults by category)."""
+        """Bought: tick it off and put it into stock (location defaults by category). With ``storage_only``
+        it is only ticked off and the stock is None."""
         item = self.find_shop(ref)
         if item.checked:
             return item, None
         self._db.execute("UPDATE shopping SET checked=1, checked_at=? WHERE id=?", (_now(), item.id))
         self._db.commit()
+        if self.storage_only:
+            return self.shop_item(item.id) or item, None
         p = self.product(item.product_id) if item.product_id else None
         if p is None:
             p = self.ensure_product(item.text, item.unit)
@@ -1043,6 +1096,16 @@ class KitchenStore:
         cur = self._db.execute("DELETE FROM shopping WHERE checked=1")
         self._db.commit()
         return cur.rowcount
+
+    def tick_off_name(self, name: str) -> str | None:
+        """Mark the open entry called ``name`` as bought (product or free text); its text or None."""
+        p = self.find_product(name)
+        item = self.open_entry(p.id if p else None, p.name if p else name)
+        if item is None:
+            return None
+        self._db.execute("UPDATE shopping SET checked=1, checked_at=? WHERE id=?", (_now(), item.id))
+        self._db.commit()
+        return item.text
 
     def tick_off(self, p: Product) -> ShopItem | None:
         """Mark the open entry for `p` as bought (no stock change; used after purchases)."""
@@ -1358,6 +1421,8 @@ class KitchenStore:
         expiring: list[str] = []
         used_staples: list[str] = []
         subs: list[dict[str, str]] = []
+        untracked: list[Missing] = []
+        tracked = self._tracked() if self.storage_only else None
 
         def substitute(ing: Ingredient) -> bool:
             fam = family_of.get(ing.product_id)
@@ -1369,12 +1434,19 @@ class KitchenStore:
 
         for ing in required:
             if ing.product_id in staples:
-                fracs.append(1.0)
+                if (
+                    tracked is None
+                ):  # salt alone says nothing about a dish when only the storage room is known
+                    fracs.append(1.0)
                 used_staples.append(ing.name)
                 continue
             rows = self.food_stock_of(ing.product_id)
             if ing.product_id in soon:
                 expiring.append(ing.name)
+            if tracked is not None and not rows and ing.product_id not in tracked:
+                if not substitute(ing):
+                    untracked.append(Missing(ing.name, ing.qty and ing.qty * scale, ing.unit))
+                continue
             if ing.qty is None:
                 if rows:
                     fracs.append(1.0)
@@ -1395,7 +1467,9 @@ class KitchenStore:
                 missing.append(Missing(ing.name, need - have, ing.unit))
         share = sum(fracs) / len(fracs) if fracs else 0.0
         bonus = min(0.3, 0.1 * len(expiring))
-        return Cookable(r, share + bonus, share, missing, expiring, servings, used_staples, subs)
+        c = Cookable(r, 0.0, share, missing, expiring, servings, used_staples, subs, untracked, len(fracs))
+        c.score = c.known_share + bonus
+        return c
 
     def _soon_products(self, days: int = EXPIRY_BONUS_DAYS) -> set[int]:
         return {s.product_id for s in self.expiring(days)}
@@ -1408,7 +1482,7 @@ class KitchenStore:
             for r in self.recipes()
             if r.ingredients
         ]
-        out.sort(key=lambda c: (-c.score, len(c.missing), c.recipe.title.lower()))
+        out.sort(key=lambda c: (-c.score, len(c.missing), len(c.untracked), c.recipe.title.lower()))
         return out[:limit]
 
     def coverage(self, ref: str | int, servings: int | None = None) -> Cookable:
@@ -1417,7 +1491,8 @@ class KitchenStore:
 
     def shop_missing(self, ref: str | int, servings: int | None = None) -> list[ShopItem]:
         c = self.coverage(ref, servings)
-        return [self.shopping_add(m.name, m.qty, m.unit if m.qty else None, "recipe") for m in c.missing]
+        need = [*c.missing, *c.untracked]
+        return [self.shopping_add(m.name, m.qty, m.unit if m.qty else None, "recipe") for m in need]
 
     def cooked(
         self, ref: str | int, servings: int | None = None
@@ -1435,6 +1510,7 @@ class KitchenStore:
             if took:
                 used.append((ing.name, took, ing.unit))
                 touched.append(ing.product_id)
+                self.track(ing.product_id)
         today = self.today().isoformat()
         self._db.execute(
             "INSERT INTO cook_log (recipe_id, date, servings, added_by_instance) VALUES (?,?,?,?)",

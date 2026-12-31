@@ -142,6 +142,8 @@ def add_kitchen_routes(
     async def get_fridge(device: authed, location: str = "fridge") -> dict[str, Any]:
         """{"items": [{id, product_id, product, qty, unit, best_before, days_left, expired}]}: soonest
         best-before first, undated last."""
+        if st.storage_only:  # no fridge in this kitchen: the app hides the page
+            raise HTTPException(404, "no fridge is kept")
         return _errors(lambda: {"items": st.eat_soon(location)})
 
     @router.post("/kitchen/fridge")
@@ -189,16 +191,23 @@ def add_kitchen_routes(
         """Recipes A-Z (case-insensitive), each with `share` (0..1 of required ingredients in stock), the
         ingredient names and their product aliases (`aliases`), so the app can search and sort locally."""
         found = st.recipe_find(q)
-        shares = {c.recipe.id: c.share for c in st.cookable(None, 1_000_000)}
+        cover = {c.recipe.id: c for c in st.cookable(None, 1_000_000)}
         aliases = {p.id: p.aliases for p in st.products()}
         out = []
         for r in sorted(found, key=lambda r: (r.title.casefold(), r.id)):
-            share = shares.get(r.id, 0.0)
+            c = cover.get(r.id)
             ing = r.ingredients
             names = [i.name for i in ing]
             alias = sorted({a for i in ing for a in aliases.get(i.product_id, [])})
             out.append(
-                {**r.json(full=False), "share": round(share, 3), "ingredients": names, "aliases": alias}
+                {
+                    **r.json(full=False),
+                    "share": round(c.share if c else 0.0, 3),
+                    "judged": c.judged if c else 0,
+                    "untracked": len(c.untracked) if c else 0,
+                    "ingredients": names,
+                    "aliases": alias,
+                }
             )
         return {"recipes": out}
 

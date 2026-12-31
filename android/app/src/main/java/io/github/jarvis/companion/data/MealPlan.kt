@@ -55,7 +55,7 @@ data class MealPlan(
 }
 
 /** A swap candidate for one day (`/kitchen/mealplan/days/<date>/alternatives`). */
-data class MealAlternative(val recipe: MealRecipe, val missingCount: Int, val reasons: List<String>)
+data class MealAlternative(val recipe: MealRecipe, val missingCount: Int, val reasons: List<String>, val untracked: Int = 0)
 
 /** A plan response: [plan] null = none yet; [hint] = "add recipes" when there were too few; [text] = a short result line. */
 data class MealPlanResult(val plan: MealPlan?, val hint: String? = null, val text: String? = null, val added: List<String> = emptyList())
@@ -118,7 +118,7 @@ object MealPlanParse {
     )
 
     fun alternatives(o: JSONObject): List<MealAlternative> = o.optJSONArray("alternatives").each {
-        MealAlternative(recipe(it.optJSONObject("recipe")) ?: MealRecipe(0, "", null, 2), it.optInt("missing_count"), it.optJSONArray("reasons").texts())
+        MealAlternative(recipe(it.optJSONObject("recipe")) ?: MealRecipe(0, "", null, 2), it.optInt("missing_count"), it.optJSONArray("reasons").texts(), it.optInt("untracked_count"))
     }.filter { it.recipe.id > 0 }
 }
 

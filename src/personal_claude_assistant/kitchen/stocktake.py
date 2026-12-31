@@ -118,10 +118,16 @@ class StockTake:
     ) -> None:
         self.store, self.extract, self.tmp_dir = store, extract, tmp_dir
 
+    def place(self, value: str | None) -> str:
+        """``location_of``, refusing places this kitchen does not keep (``storage_only``)."""
+        loc = location_of(value)
+        self.store._place(loc)
+        return loc
+
     # ---- analyze ---------------------------------------------------------------------------------
 
     async def analyze_images(self, location: str, images: list[bytes]) -> list[dict[str, Any]]:
-        loc = location_of(location)
+        loc = self.place(location)
         if not 1 <= len(images) <= MAX_IMAGES:
             raise ValueError(f"send 1 to {MAX_IMAGES} photos")
         if self.extract is None:
@@ -142,7 +148,7 @@ class StockTake:
         return self.propose(loc, seen)
 
     async def analyze_text(self, location: str, text: str) -> list[dict[str, Any]]:
-        loc = location_of(location)
+        loc = self.place(location)
         text = (text or "").strip()
         if not text or len(text) > 4000:
             raise ValueError("text must be 1 to 4000 characters")
@@ -245,7 +251,7 @@ class StockTake:
     # ---- apply -----------------------------------------------------------------------------------
 
     def apply(self, location: str, rows: Any) -> dict[str, Any]:
-        loc = location_of(location)
+        loc = self.place(location)
         if not isinstance(rows, list) or len(rows) > MAX_ROWS or not all(isinstance(r, dict) for r in rows):
             raise ValueError("rows must be a list of objects")
         out = {"updated": 0, "created": 0, "removed": 0, "moved": 0, "skipped": 0}

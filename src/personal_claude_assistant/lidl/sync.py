@@ -209,6 +209,9 @@ class LidlSync:
         if self.kitchen is None or not self.cfg.kitchen:
             return 0, 0
         rows = [(r, it, self.decide(it.name)) for r in receipts for it in r.items if not self._skip(it)]
+        by_hand = getattr(getattr(self.kitchen, "store", None), "storage_only", False)
+        if by_hand:  # receipts only tick off the shopping list: nothing to stock, nothing to ask about
+            rows = [x for x in rows if x[2].kind == "product"]
         if self.cfg.model_normalize:
             unclear = sorted({it.name for _, it, d in rows if d.kind == "review"})
             guesses = await self._ask_model(unclear)
@@ -237,7 +240,7 @@ class LidlSync:
                 log.exception("lidl: kitchen import of one line failed; kept for review")
                 self.store.review_add(r.id, it)
                 reviewed += 1
-        return stocked, reviewed
+        return (0 if by_hand else stocked), reviewed
 
     async def _auto_stock(self, rows: list[dict[str, Any]]) -> str:
         """One autonomy action for the sync's stock lines (kitchen/automations.py): "done" / "pending" / "off"
