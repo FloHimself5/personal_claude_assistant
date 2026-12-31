@@ -114,7 +114,7 @@ class KitchenService:
         if r.tags:
             head += f" [{', '.join(r.tags)}]"
         ings = [
-            f"• {fmt_qty(i.qty, i.unit) + ' ' if i.qty is not None else ''}{i.name}"
+            f"• {fmt_qty(*i.shown) + ' ' if i.qty is not None else ''}{i.name}"
             + (" (optional)" if i.optional else "")
             for i in r.ingredients
         ]

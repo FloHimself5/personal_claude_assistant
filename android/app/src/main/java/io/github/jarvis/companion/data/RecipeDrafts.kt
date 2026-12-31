@@ -19,6 +19,7 @@ data class DraftLine(
     val suggestion: ProductRef? = null,
     /** Typed by the user ("200g Mehl"): sent as a line so the server parses and matches it. */
     val raw: Boolean = false,
+    val optional: Boolean = false,
 ) {
     val matched get() = productId != null
 }
@@ -38,6 +39,8 @@ data class RecipeDraft(
     val origin: String,
     val lines: List<DraftLine>,
     val duplicate: DraftDuplicate?,
+    /** The saved recipe this draft edits; saving changes it in place. Null: a new recipe. */
+    val editId: Int? = null,
 )
 
 /** A pending draft in the Recipes tab list. */
@@ -64,6 +67,7 @@ object RecipeDraftLogic {
                 if (it.isNull("product_id")) null else it.optInt("product_id"),
                 it.optBoolean("new_product"),
                 sug?.let { s -> ProductRef(s.optInt("id"), s.optString("name")) },
+                optional = it.optBoolean("optional"),
             )
         }
         val dup = d.optJSONObject("duplicate")?.let { DraftDuplicate(it.optInt("id"), it.optString("title"), it.optString("reason")) }
@@ -78,6 +82,7 @@ object RecipeDraftLogic {
             d.optString("origin"),
             lines,
             dup,
+            if (d.isNull("edit_id")) null else d.optInt("edit_id"),
         )
     }
 
@@ -120,6 +125,7 @@ object RecipeDraftLogic {
         .apply {
             if (l.productId != null) put("product_id", l.productId)
             if (l.newProduct) put("new_product", true)
+            if (l.optional) put("optional", true)
         }
 
     /** The line pointed at another product. */

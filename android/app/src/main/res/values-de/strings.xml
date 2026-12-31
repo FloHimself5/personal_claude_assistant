@@ -1019,6 +1019,10 @@
     <string name="ui_recipe_save">Speichern</string>
     <string name="ui_recipe_discard">Verwerfen</string>
     <string name="ui_recipe_saved">Rezept gespeichert.</string>
+    <string name="ui_recipe_edit">Rezept bearbeiten</string>
+    <string name="ui_recipe_deleted">Rezept gelöscht.</string>
+    <string name="ui_recipe_delete_ask">„%1$s“ löschen?</string>
+    <string name="ui_recipe_delete_hint">Das Rezept und sein Foto werden für alle im Haushalt gelöscht. Das lässt sich nicht rückgängig machen.</string>
     <string name="ui_recipe_discarded">Entwurf verworfen.</string>
     <string name="ui_recipe_matched">Produkt: %1$s</string>
     <string name="ui_recipe_new">Neues Produkt</string>

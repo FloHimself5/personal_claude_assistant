@@ -18,7 +18,7 @@ from typing import Any
 from personal_claude_assistant.util.db import connect as locked_connect
 
 from .nonfood import HOUSEHOLD, is_nonfood
-from .units import name_key, normalize, stem
+from .units import as_written, name_key, normalize, stem
 
 LOCATIONS = ("storage", "fridge", "freezer", HOUSEHOLD)
 FOOD_EXCLUDED = frozenset({HOUSEHOLD})
@@ -140,7 +140,8 @@ _COLUMNS: dict[str, list[tuple[str, str]]] = {
     "shopping": [("checked_at", "TEXT"), ("added_by_instance", "TEXT")],
     "stock": [("added_by_instance", "TEXT")],
     "cook_log": [("added_by_instance", "TEXT")],
-    "recipe_ingredients": [("note", "TEXT")],
+    # qty/unit are base units for the stock; as_qty/as_unit the amount as the recipe says it (NULL: the same)
+    "recipe_ingredients": [("note", "TEXT"), ("as_qty", "REAL"), ("as_unit", "TEXT")],
     # image: file name of the dish photo in <kitchen dir>/recipe-images/ (set from the app, never import)
     "recipes": [("created", "TEXT"), ("image", "TEXT")],
 }
@@ -204,9 +205,19 @@ class Ingredient:
     unit: str
     optional: bool
     note: str | None = None
+    as_qty: float | None = None
+    as_unit: str | None = None
+
+    @property
+    def shown(self) -> tuple[float | None, str]:
+        """The amount as the recipe says it ("2 EL"); ``qty``/``unit`` are the base unit for the stock."""
+        return (self.as_qty, self.as_unit) if self.as_unit else (self.qty, self.unit)
 
     def json(self) -> dict[str, Any]:
-        return dict(self.__dict__)
+        """For people: ``qty``/``unit`` as written."""
+        d = {k: v for k, v in self.__dict__.items() if k not in ("as_qty", "as_unit")}
+        d["qty"], d["unit"] = self.shown
+        return d
 
 
 def image_url(recipe_id: int, image: str | None) -> str | None:
@@ -1059,20 +1070,7 @@ class KitchenStore:
         source_url: str | None = None,
         notes: str | None = None,
     ) -> Recipe:
-        title = _clean_name(title)
-        if not ingredients:
-            raise ValueError("A recipe needs ingredients.")
-        servings = int(servings or 2)
-        if servings < 1:
-            raise ValueError("servings must be >= 1")
-        parsed = []
-        for ing in ingredients:
-            if not isinstance(ing, dict):
-                raise ValueError("ingredients must be objects {name, qty, unit, optional}")
-            name = _clean_name(ing.get("name"))
-            q, base = normalize(_qty(ing.get("qty")), ing.get("unit"))
-            parsed.append((name, q, base, bool(ing.get("optional")), ing.get("note")))
-        products = [self.ensure_product(name, base) for name, _q, base, *_ in parsed]
+        title, servings, parts = self._recipe_parts(title, ingredients, servings)
         try:  # one transaction: a crash or error never leaves a recipe without its ingredients/steps
             cur = self._db.execute(
                 "INSERT INTO recipes (title, servings, time_min, tags, source_url, notes, created) "
@@ -1087,24 +1085,88 @@ class KitchenStore:
                     _now(),
                 ),
             )
-            rid = cur.lastrowid
-            for p, (_name, q, base, optional, note) in zip(products, parsed, strict=True):
-                self._db.execute(
-                    "INSERT INTO recipe_ingredients (recipe_id, product_id, qty, unit, optional, note) "
-                    "VALUES (?,?,?,?,?,?)",
-                    (rid, p.id, q, base, int(optional), str(note) if note else None),
-                )
-            for n, text in enumerate([s for s in (steps or []) if str(s).strip()], 1):
-                self._db.execute(
-                    "INSERT INTO recipe_steps (recipe_id, n, text) VALUES (?,?,?)", (rid, n, str(text))
-                )
+            rid = cur.lastrowid or 0
+            self._write_parts(rid, parts, steps)
             self._db.commit()
         except BaseException:
             self._db.rollback()
             raise
-        out = self.recipe(rid or 0)
+        out = self.recipe(rid)
         assert out
         return out
+
+    def recipe_update(
+        self,
+        recipe_id: int,
+        title: str,
+        ingredients: list[dict[str, Any]],
+        steps: list[str] | None = None,
+        servings: int = 2,
+        time_min: int | None = None,
+        tags: list[str] | None = None,
+        source_url: str | None = None,
+    ) -> Recipe:
+        """Changes a saved recipe in place: id, photo, notes, rating, cook log and meal plan days stay."""
+        if self.recipe(int(recipe_id)) is None:
+            raise LookupError(f"No recipe #{recipe_id}.")
+        title, servings, parts = self._recipe_parts(title, ingredients, servings)
+        try:
+            self._db.execute(
+                "UPDATE recipes SET title=?, servings=?, time_min=?, tags=?, source_url=? WHERE id=?",
+                (
+                    title,
+                    servings,
+                    int(time_min) if time_min else None,
+                    json.dumps([str(t) for t in tags or []], ensure_ascii=False),
+                    source_url,
+                    int(recipe_id),
+                ),
+            )
+            self._db.execute("DELETE FROM recipe_ingredients WHERE recipe_id=?", (int(recipe_id),))
+            self._db.execute("DELETE FROM recipe_steps WHERE recipe_id=?", (int(recipe_id),))
+            self._write_parts(int(recipe_id), parts, steps)
+            self._db.commit()
+        except BaseException:
+            self._db.rollback()
+            raise
+        out = self.recipe(int(recipe_id))
+        assert out
+        return out
+
+    def _recipe_parts(
+        self, title: str, ingredients: list[dict[str, Any]], servings: int
+    ) -> tuple[str, int, list[tuple[Any, ...]]]:
+        """Checked title and servings, and the ingredient rows (their products are created when new)."""
+        title = _clean_name(title)
+        if not ingredients:
+            raise ValueError("A recipe needs ingredients.")
+        servings = int(servings or 2)
+        if servings < 1:
+            raise ValueError("servings must be >= 1")
+        parsed = []
+        for ing in ingredients:
+            if not isinstance(ing, dict):
+                raise ValueError("ingredients must be objects {name, qty, unit, optional}")
+            name = _clean_name(ing.get("name"))
+            qty = _qty(ing.get("qty"))
+            q, base = normalize(qty, ing.get("unit"))
+            shown_qty, shown = as_written(qty, ing.get("unit"))
+            kept = (None, None) if shown == base else (shown_qty, shown)
+            note = str(ing["note"]) if ing.get("note") else None
+            parsed.append((name, q, base, int(bool(ing.get("optional"))), note, *kept))
+        rows = [(self.ensure_product(name, base).id, q, base, *more) for name, q, base, *more in parsed]
+        return title, servings, rows
+
+    def _write_parts(self, recipe_id: int, parts: list[tuple[Any, ...]], steps: list[str] | None) -> None:
+        self._db.executemany(
+            "INSERT INTO recipe_ingredients (recipe_id, product_id, qty, unit, optional, note, as_qty, "
+            "as_unit) VALUES (?,?,?,?,?,?,?,?)",
+            [(recipe_id, *p) for p in parts],
+        )
+        self._db.executemany(
+            "INSERT INTO recipe_steps (recipe_id, n, text) VALUES (?,?,?)",
+            [(recipe_id, n, str(t)) for n, t in enumerate([s for s in steps or [] if str(s).strip()], 1)],
+        )
 
     def recipe(self, recipe_id: int) -> Recipe | None:
         row = self._db.execute(f"SELECT {self._RCOLS} FROM recipes WHERE id=?", (recipe_id,)).fetchone()
@@ -1113,9 +1175,10 @@ class KitchenStore:
         r = Recipe(*row)
         r.tags = json.loads(r.tags or "[]")  # type: ignore[arg-type]
         r.ingredients = [
-            Ingredient(pid, name, qty, unit, bool(opt), note)
-            for pid, name, qty, unit, opt, note in self._db.execute(
-                "SELECT i.product_id, p.name, i.qty, i.unit, i.optional, i.note FROM recipe_ingredients i "
+            Ingredient(pid, name, qty, unit, bool(opt), note, as_qty, as_unit)
+            for pid, name, qty, unit, opt, note, as_qty, as_unit in self._db.execute(
+                "SELECT i.product_id, p.name, i.qty, i.unit, i.optional, i.note, i.as_qty, i.as_unit "
+                "FROM recipe_ingredients i "
                 "JOIN products p ON p.id=i.product_id WHERE i.recipe_id=? ORDER BY i.id",
                 (recipe_id,),
             )

@@ -51,11 +51,13 @@ import io.github.jarvis.companion.data.RecipeDraftLogic
 import io.github.jarvis.companion.data.Strings
 import io.github.jarvis.companion.share.Staging
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import io.github.jarvis.companion.ui.kit.AlertDialog
@@ -84,14 +86,22 @@ data class RecipeAddUi(
     val link: String = "",
     /** The draft as the server has it; what differs from it is lost with the sheet. */
     val synced: RecipeDraft? = null,
+    /** The draft as it was opened. */
+    val opened: RecipeDraft? = null,
 ) {
-    val edited: Boolean get() = draft != synced
+    /** A saved recipe is being changed: its draft goes with the sheet, so everything since opening counts. */
+    val editing: Boolean get() = draft?.editId != null
+    val edited: Boolean get() = draft != (if (editing) opened else synced)
 
     /** The server has read it. Closed meanwhile: the draft waits in the list and does not jump at the person. */
-    fun arrived(d: RecipeDraft) = if (step == AddStep.Working) copy(step = AddStep.Review, draft = d, synced = d) else this
+    fun arrived(d: RecipeDraft) = if (step == AddStep.Working) copy(step = AddStep.Review, draft = d, synced = d, opened = d) else this
 
     /** It could not be read. Closed meanwhile: said in passing instead of on the sheet. */
-    fun failed(back: AddStep, message: String) = if (step == AddStep.Working) copy(step = back, error = message) else copy(toast = message)
+    fun failed(back: AddStep, message: String) = when {
+        step != AddStep.Working -> copy(toast = message)
+        back == AddStep.Closed -> RecipeAddUi(toast = message)
+        else -> copy(step = back, error = message)
+    }
 
     /** The edits are stored; [d] is the server's version. */
     fun stored(d: RecipeDraft) = if (draft?.id == d.id) copy(draft = d, synced = d, busy = false) else copy(busy = false)
@@ -112,10 +122,20 @@ class RecipeAddController(
 
     fun open() = _state.update { RecipeAddUi(AddStep.Choose) }
     fun choose(step: AddStep) = _state.update { it.copy(step = step, error = null) }
-    fun close() = _state.update { RecipeAddUi() }
+    fun close() {
+        dropEdit()
+        _state.update { RecipeAddUi() }
+    }
+
+    /** An edit that is left is over: its draft goes, the saved recipe stays as it was. */
+    private fun dropEdit() {
+        val d = _state.value.draft?.takeIf { it.editId != null } ?: return
+        val a = api() ?: return
+        scope.launch { runCatching { a.recipeDraftDiscard(d.id) } }
+    }
 
     /** One step back: a way to add leads to the choice of ways, the choice closes the sheet. */
-    fun back() = _state.update { if (it.step in ENTRY) it.copy(step = AddStep.Choose, error = null) else RecipeAddUi() }
+    fun back() = if (_state.value.step in ENTRY) _state.update { it.copy(step = AddStep.Choose, error = null) } else close()
     fun toastShown() = _state.update { it.copy(toast = null) }
 
     private fun create(block: suspend (Api) -> RecipeDraft, back: AddStep, cleanup: () -> Unit = {}) {
@@ -149,7 +169,7 @@ class RecipeAddController(
     /** Photos are temp files: deleted as soon as the server answered. */
     fun fromPhotos(files: List<File>) {
         if (files.isEmpty()) return
-        create({ it.recipeDraftPhoto(files) }, AddStep.Photo) { files.forEach { f -> f.delete() } }
+        create({ withContext(Dispatchers.IO) { files.forEach { f -> shrinkPhoto(f, PAGE_EDGE) } }; it.recipeDraftPhoto(files) }, AddStep.Photo) { files.forEach { f -> f.delete() } }
     }
 
     /** Picked files (Upload file / share): a PDF goes to the PDF endpoint, images are pages of one draft. */
@@ -173,6 +193,9 @@ class RecipeAddController(
     }
 
     fun openDraft(id: String) = create({ it.recipeDraft(id) }, AddStep.Choose)
+
+    /** A saved recipe to change; saving writes it back in place. */
+    fun openSaved(id: Int) = create({ it.kitchenRecipeEdit(id) }, AddStep.Closed)
 
     fun edit(f: (RecipeDraft) -> RecipeDraft) = _state.update { s -> s.copy(draft = s.draft?.let(f)) }
 
@@ -260,7 +283,7 @@ fun RecipeAddSheet(c: RecipeAddController) {
     val leave = rememberDiscardAsk(typed, c::back)
     FormSheet(typed, leave, c::close, back = leave) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            MonoLabel(stringResource(if (ui.step == AddStep.Review) R.string.ui_recipe_review else R.string.ui_recipe_add))
+            MonoLabel(stringResource(if (ui.editing) R.string.ui_recipe_edit else if (ui.step == AddStep.Review) R.string.ui_recipe_review else R.string.ui_recipe_add))
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             when (ui.step) {
                 AddStep.Choose -> ChoosePage(c)
@@ -272,7 +295,7 @@ fun RecipeAddSheet(c: RecipeAddController) {
                     CircularProgressIndicator(color = Jarvis.Accent)
                     Text(stringResource(R.string.ui_recipe_working), color = Jarvis.TextMuted)
                 }
-                AddStep.Review -> ui.draft?.let { ReviewPage(ui, it, c) { entered = it } }
+                AddStep.Review -> ui.draft?.let { ReviewPage(ui, it, c, leave) { entered = it } }
                 AddStep.Closed -> Unit
             }
         }
@@ -442,7 +465,7 @@ private fun LinePreview(l: DraftLine) {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun ReviewPage(ui: RecipeAddUi, d: RecipeDraft, c: RecipeAddController, onTyped: (Boolean) -> Unit) {
+private fun ReviewPage(ui: RecipeAddUi, d: RecipeDraft, c: RecipeAddController, leave: () -> Unit, onTyped: (Boolean) -> Unit) {
     var newLine by rememberSaveable(d.id) { mutableStateOf("") }
     LaunchedEffect(newLine) { onTyped(newLine.isNotBlank()) }
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -493,7 +516,8 @@ private fun ReviewPage(ui: RecipeAddUi, d: RecipeDraft, c: RecipeAddController, 
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 24.dp)) {
                 Pill(stringResource(R.string.ui_recipe_save), strong = true, enabled = !ui.busy && RecipeDraftLogic.canSave(d)) { c.save() }
-                Pill(stringResource(R.string.ui_recipe_discard), enabled = !ui.busy) { c.discard() }
+                if (ui.editing) Pill(stringResource(R.string.cancel), enabled = !ui.busy) { leave() }
+                else Pill(stringResource(R.string.ui_recipe_discard), enabled = !ui.busy) { c.discard() }
                 if (ui.busy) CircularProgressIndicator(Modifier.width(20.dp), color = Jarvis.Accent, strokeWidth = 2.dp)
             }
         }

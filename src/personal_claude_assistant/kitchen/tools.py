@@ -515,7 +515,7 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
             "path/library id of a photo (cookbook page, handwritten card), PDF or text file the user just "
             "sent. For a recipe from this conversation ('save the recipe we just talked about') pass its "
             "full text: title, servings, one ingredient per line with amount, then the steps. Reads it "
-            "(schema.org data for links, ingredient lines locally, else the model), normalises units, "
+            "(schema.org data for links, ingredient lines locally, else the model), keeps units as written, "
             "matches kitchen products and returns a PREVIEW draft (lines marked ? are unsure; duplicates "
             "are flagged). Then call show_recipe_draft (Save/Discard card) when available, else show the "
             "preview, point out lines marked ? and call confirm_recipe once the user agrees. Use "

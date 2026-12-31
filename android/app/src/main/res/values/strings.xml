@@ -1106,6 +1106,10 @@
     <string name="ui_recipe_save">Save</string>
     <string name="ui_recipe_discard">Discard</string>
     <string name="ui_recipe_saved">Recipe saved.</string>
+    <string name="ui_recipe_edit">Edit recipe</string>
+    <string name="ui_recipe_deleted">Recipe deleted.</string>
+    <string name="ui_recipe_delete_ask">Delete \'%1$s\'?</string>
+    <string name="ui_recipe_delete_hint">The recipe and its photo are deleted for everyone in the household. This cannot be undone.</string>
     <string name="ui_recipe_discarded">Draft discarded.</string>
     <string name="ui_recipe_matched">Product: %1$s</string>
     <string name="ui_recipe_new">New product</string>

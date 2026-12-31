@@ -620,6 +620,13 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
 
     suspend fun kitchenRecipe(id: Int): RecipeDetail = KitchenParse.detail(call(request("/kitchen/recipes/$id").build()))
 
+    /** `POST /kitchen/recipes/{id}/edit`: the saved recipe as a draft; saving that draft changes the recipe in place. */
+    suspend fun kitchenRecipeEdit(id: Int): RecipeDraft = RecipeDraftLogic.parse(call(post("/kitchen/recipes/$id/edit", JSONObject())))
+
+    suspend fun kitchenRecipeDelete(id: Int) {
+        call(request("/kitchen/recipes/$id").delete().build())
+    }
+
     /** JPEG bytes of a recipe's dish photo ([path] as the recipe JSON sends it), or null on 404. */
     suspend fun kitchenRecipeImage(path: String, thumb: Boolean): ByteArray? = withContext(Dispatchers.IO) {
         val p = path.removePrefix("/api/v1") + if (thumb) "&size=thumb" else ""

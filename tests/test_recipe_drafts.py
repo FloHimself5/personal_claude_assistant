@@ -76,7 +76,7 @@ def test_jsonld_escaped_block_and_attribute_order():
     d = parse_jsonld(SAMPLE_ESCAPED, "https://example.test/linsen")
     assert d is not None and d.name == "Linsensuppe" and d.servings == 4
     assert d.steps == ["Zwiebel anschwitzen.", "Linsen und Brühe dazu."]
-    assert (ing(d, "Gemüsebrühe").qty, ing(d, "Gemüsebrühe").unit) == (1000, "ml")
+    assert (ing(d, "Gemüsebrühe").qty, ing(d, "Gemüsebrühe").unit) == (1, "l")
     assert d.source == "https://example.test/linsen"
 
 
@@ -101,20 +101,20 @@ def test_jsonld_broken_html_and_no_recipe():
     [
         ("200 g Mehl", "Mehl", 200, "g", None),
         ("200g Mehl", "Mehl", 200, "g", None),
-        ("1/2 TL Salz", "Salz", 2.5, "ml", None),
-        ("2 EL Öl", "Öl", 30, "ml", None),
+        ("1/2 TL Salz", "Salz", 0.5, "TL", None),
+        ("2 EL Öl", "Öl", 2, "EL", None),
         ("3 Eier", "Eier", 3, "pcs", None),
         ("1 Prise Salz", "Salz", 1, "prise", None),
         ("eine Prise Muskat", "Muskat", 1, "prise", None),
         ("2-3 Möhren", "Möhren", 2, "pcs", "2-3"),
-        ("2–3 EL Zucker", "Zucker", 30, "ml", "2-3 EL"),
+        ("2–3 EL Zucker", "Zucker", 2, "EL", "2-3 EL"),
         ("Pfeffer nach Geschmack", "Pfeffer", None, "pcs", "nach Geschmack"),
         ("- 500 ml Milch", "Milch", 500, "ml", None),
-        ("1 ½ cups flour", "flour", 360, "ml", None),
+        ("1 ½ cups flour", "flour", 1.5, "cups", None),
         ("a pinch of salt", "salt", 1, "prise", None),
         ("salt to taste", "salt", None, "pcs", "to taste"),
         ("2 cloves garlic, minced", "garlic", 2, "cloves", "minced"),
-        ("3/4 lb butter", "butter", 340.2, "g", None),
+        ("3/4 lb butter", "butter", 0.75, "lb", None),
     ],
 )
 def test_ingredient_lines(line, name, qty, unit, note):

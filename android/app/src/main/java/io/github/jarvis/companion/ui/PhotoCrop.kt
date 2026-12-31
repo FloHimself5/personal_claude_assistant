@@ -50,12 +50,17 @@ import io.github.jarvis.companion.ui.kit.FullScreenDialog
 /** Longest edge the crop step works on (the server keeps at most 1280 px; a cut-out still has detail). */
 private const val CROP_MAX_EDGE = 3000
 
+/** What is sent: a dish photo a little above the 1280 px the server keeps, a cookbook page so that it stays readable. */
+private const val DISH_EDGE = 1600
+internal const val PAGE_EDGE = 2000
+private const val SMALL_ENOUGH = 700_000L
+
 /** [file] decoded (subsampled to about [CROP_MAX_EDGE]) and turned upright by its EXIF orientation. */
-private fun loadUpright(file: File): Bitmap? = runCatching {
+private fun loadUpright(file: File, edge: Int = CROP_MAX_EDGE): Bitmap? = runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= CROP_MAX_EDGE) sample *= 2
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= edge) sample *= 2
     val bmp = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
     val m = Matrix()
     when (ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
@@ -75,8 +80,26 @@ private fun loadUpright(file: File): Bitmap? = runCatching {
 private fun writeCrop(bmp: Bitmap, r: CropRect, src: File): File {
     val (l, t, w, h) = CropMath.pixels(r, bmp.width, bmp.height).toList()
     val out = File(src.parentFile, "dish-crop-${System.nanoTime()}.jpg")
-    out.outputStream().use { Bitmap.createBitmap(bmp, l, t, w, h).compress(Bitmap.CompressFormat.JPEG, 92, it) }
+    val cut = scaledTo(Bitmap.createBitmap(bmp, l, t, w, h), DISH_EDGE)
+    out.outputStream().use { cut.compress(Bitmap.CompressFormat.JPEG, 88, it) }
     return out
+}
+
+private fun scaledTo(b: Bitmap, edge: Int): Bitmap {
+    val (w, h) = CropMath.within(b.width, b.height, edge)
+    return if (w == b.width && h == b.height) b else Bitmap.createScaledBitmap(b, w, h, true)
+}
+
+/** Makes a big photo small enough to send quickly ([edge] px, upright), in place. One that cannot be read stays as it is. */
+internal fun shrinkPhoto(file: File, edge: Int) {
+    if (file.length() < SMALL_ENOUGH) return
+    val small = File(file.parentFile, file.name + ".small")
+    runCatching {
+        val b = scaledTo(loadUpright(file, edge) ?: return, edge)
+        small.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+        if (small.length() in 1 until file.length()) small.renameTo(file)
+    }
+    small.delete()
 }
 
 /**

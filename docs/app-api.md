@@ -910,6 +910,11 @@ in full form); product `{"id", "name", "default_unit", "category", "barcode", "m
   `GET …/image[?size=thumb]` serves the JPEG (immutable per `v`). Deleting the recipe deletes the files.
 - `POST /kitchen/recipes` with `{"title", "ingredients": [{"name", "qty"?, "unit"?, "optional"?}], "steps"?,
   "servings"?, "time_min"?, "tags"?, "source_url"?, "notes"?}` → `{"ok": true, "recipe": {…}}`.
+  Ingredient `qty`/`unit` are what the recipe says ("2 EL", "1.5 cups"); stock, `coverage` and `used` calculate in
+  g, ml and pcs.
+- `POST /kitchen/recipes/<id>/edit` → `{"draft"}` with `edit_id`: the saved recipe as a recipe draft (below). Saving
+  it changes the recipe in place (id, photo, notes, cook log stay); such drafts are not in the draft list.
+- `DELETE /kitchen/recipes/<id>` → `{"ok": true, "deleted": {"id", "title"}}` (with photo and cook log; `404` when gone).
 - `POST /kitchen/recipes/<id>/cooked` with `{"servings"?}` → subtracts the scaled ingredients, logs it:
   `{"ok": true, "recipe", "used": [{"name", "qty", "unit"}]}`.
 - `POST /kitchen/recipes/<id>/shop-missing` with `{"servings"?}` → `{"ok": true, "added": [entry], "items"}`.

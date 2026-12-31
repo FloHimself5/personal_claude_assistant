@@ -1,7 +1,8 @@
 """Units and names: normalise quantities to a base unit (g, ml, pcs), match product names.
 
 Mass and volume convert within themselves (EL = 15 ml, TL = 5 ml count as volume); any other unit is its own
-dimension and only compares with itself.
+dimension and only compares with itself. The base unit is only for calculating (stock, coverage): recipes also
+keep the amount as written (``as_written``), and that is what people see.
 """
 
 from __future__ import annotations
@@ -31,6 +32,29 @@ UNITS: dict[str, tuple[str, float]] = {
     "stueck": ("pcs", 1),
     "x": ("pcs", 1),
     "": ("pcs", 1),
+    "tasse": ("ml", 250),
+    "tassen": ("ml", 250),
+    "cup": ("ml", 240),
+    "cups": ("ml", 240),
+    "tablespoon": ("ml", 15),
+    "tablespoons": ("ml", 15),
+    "tbsps": ("ml", 15),
+    "esslöffel": ("ml", 15),
+    "teaspoon": ("ml", 5),
+    "teaspoons": ("ml", 5),
+    "tsps": ("ml", 5),
+    "teelöffel": ("ml", 5),
+    "litre": ("ml", 1000),
+    "kilo": ("g", 1000),
+    "oz": ("g", 28.35),
+    "lb": ("g", 453.6),
+    "lbs": ("g", 453.6),
+    "pinch": ("prise", 1),
+    "prisen": ("prise", 1),
+    "stücke": ("pcs", 1),
+    "stuecke": ("pcs", 1),
+    "pieces": ("pcs", 1),
+    "piece": ("pcs", 1),
 }
 DISPLAY = {"pcs": "Stk"}
 
@@ -46,6 +70,14 @@ def normalize(qty: float | None, unit: str | None) -> tuple[float | None, str]:
     u = (unit or "").strip().lower().rstrip(".")
     base, factor = UNITS.get(u, (u, 1.0))
     return (None if qty is None else float(qty) * factor), base
+
+
+def as_written(qty: float | None, unit: str | None) -> tuple[float | None, str]:
+    """The amount as the recipe says it: "2 EL" stays (2, "EL"), "1.5 kg" stays (1.5, "kg"). Only other
+    spellings of a base unit become that unit ("Gramm" -> "g", "Stück" -> "pcs"): no amount changes."""
+    raw = " ".join((unit or "").split()).rstrip(".")
+    base, factor = UNITS.get(raw.lower(), (raw.lower(), 1))
+    return (None if qty is None else round(float(qty), 3)), (base if factor == 1 else raw)
 
 
 def convert(qty: float, unit: str, to: str) -> float | None:

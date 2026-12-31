@@ -90,35 +90,35 @@ def test_jsonld_simple():
     assert (ing(d, "Eier").qty, ing(d, "Eier").unit) == (3, "pcs")
     assert (ing(d, "Salz").qty, ing(d, "Salz").unit) == (1, "prise")
     oil = ing(d, "Olivenöl")
-    assert (oil.qty, oil.unit, oil.note) == (30, "ml", "2-3 EL")
+    assert (oil.qty, oil.unit, oil.note) == (2, "EL", "2-3 EL")
 
 
 def test_jsonld_graph_sections():
     d = parse_jsonld(page(GRAPH))
     assert d.name == "Pancakes" and d.servings == 8 and d.time_min == 30
     assert d.steps == ["Mix dry.", "Add milk.", "Fry."]
-    assert ing(d, "flour").qty == 360 and ing(d, "flour").unit == "ml"
-    assert ing(d, "sugar").qty == 30
-    assert ing(d, "baking powder").qty == 7.5
+    assert ing(d, "flour").qty == 1.5 and ing(d, "flour").unit == "cups"
+    assert (ing(d, "sugar").qty, ing(d, "sugar").unit) == (2, "tbsp")
+    assert ing(d, "baking powder").qty == 1.5
     assert parse_jsonld("<html>no data</html>") is None
 
 
 @pytest.mark.parametrize(
     ("line", "name", "qty", "unit"),
     [
-        ("2 EL Olivenöl", "Olivenöl", 30, "ml"),
-        ("1 TL Salz", "Salz", 5, "ml"),
+        ("2 EL Olivenöl", "Olivenöl", 2, "EL"),
+        ("1 TL Salz", "Salz", 1, "TL"),
         ("1 Prise Zimt", "Zimt", 1, "prise"),
         ("6 Stk Eier", "Eier", 6, "pcs"),
-        ("1,5 kg Kartoffeln", "Kartoffeln", 1500, "g"),
+        ("1,5 kg Kartoffeln", "Kartoffeln", 1.5, "kg"),
         ("250 ml Milch", "Milch", 250, "ml"),
-        ("0,5 l Brühe", "Brühe", 500, "ml"),
-        ("1 Tasse Reis", "Reis", 250, "ml"),
-        ("1 cup rice", "rice", 240, "ml"),
-        ("3 tbsp butter", "butter", 45, "ml"),
-        ("2 tsp salt", "salt", 10, "ml"),
-        ("1/2 TL Zimt", "Zimt", 2.5, "ml"),
-        ("1½ kg Mehl", "Mehl", 1500, "g"),
+        ("0,5 l Brühe", "Brühe", 0.5, "l"),
+        ("1 Tasse Reis", "Reis", 1, "Tasse"),
+        ("1 cup rice", "rice", 1, "cup"),
+        ("3 tbsp butter", "butter", 3, "tbsp"),
+        ("2 tsp salt", "salt", 2, "tsp"),
+        ("1/2 TL Zimt", "Zimt", 0.5, "TL"),
+        ("1½ kg Mehl", "Mehl", 1.5, "kg"),
         ("2 Zwiebeln", "Zwiebeln", 2, "pcs"),
     ],
 )
@@ -187,7 +187,7 @@ def test_draft_from_model_normalises():
     assert (d.name, d.servings, d.source) == ("Omas Apfelkuchen", 12, "src")
     assert (ing(d, "Mehl").qty, ing(d, "Äpfel").unit) == (250, "pcs")
     z = ing(d, "Zucker")
-    assert (z.qty, z.unit) == (125, "ml")
+    assert (z.qty, z.unit) == (0.5, "Tasse")
     assert ing(d, "Zimt").unsure
     with pytest.raises(ValueError):
         draft_from_model(json.dumps({"error": "no recipe"}))

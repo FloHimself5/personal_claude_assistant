@@ -21,6 +21,13 @@ object CropMath {
     /** Scale that fits a [w]x[h] image into a [vw]x[vh] view. */
     fun fitScale(w: Int, h: Int, vw: Float, vh: Float): Float = if (w <= 0 || h <= 0) 1f else min(vw / w, vh / h)
 
+    /** [w]x[h] made smaller so that the longer side is at most [edge]; never bigger. */
+    fun within(w: Int, h: Int, edge: Int): Pair<Int, Int> {
+        val long = maxOf(w, h)
+        if (long <= edge) return w to h
+        return maxOf(1, (w.toLong() * edge / long).toInt()) to maxOf(1, (h.toLong() * edge / long).toInt())
+    }
+
     /** Start rectangle: centred, 80 % of the image (or the largest [aspect] rect inside that). */
     fun initial(w: Int, h: Int, aspect: Float? = null): CropRect {
         val r = CropRect(w * 0.1f, h * 0.1f, w * 0.9f, h * 0.9f)

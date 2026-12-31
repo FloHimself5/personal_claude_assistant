@@ -408,6 +408,17 @@ class KitchenController(
 
     fun closeRecipe() = _state.update { it.copy(detail = null) }
 
+    fun editRecipe(id: Int) {
+        closeRecipe()
+        recipeAdd.openSaved(id)
+    }
+
+    fun deleteRecipe(id: Int) = run { a ->
+        a.kitchenRecipeDelete(id)
+        _state.update { s -> s.copy(detail = s.detail?.takeIf { it.summary.id != id }, recipes = s.recipes.filter { it.id != id }, notice = str.get(R.string.ui_recipe_deleted)) }
+        reloadRecipes()
+    }
+
     // --- dish photos ---
     private val photoCache = object : android.util.LruCache<String, android.graphics.Bitmap>(PHOTO_CACHE_BYTES) {
         override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.byteCount

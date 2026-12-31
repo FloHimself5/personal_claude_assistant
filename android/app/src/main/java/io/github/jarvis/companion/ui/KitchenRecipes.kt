@@ -294,12 +294,23 @@ private fun Badge(text: String, ok: Boolean) {
 @Composable
 fun RecipeDetailDialog(d: RecipeDetail, kitchen: KitchenController) {
     val id = d.summary.id
-    AlertDialog(
+    var askDelete by remember(id) { mutableStateOf(false) }
+    if (askDelete) AlertDialog(
+        onDismissRequest = { askDelete = false },
+        title = { Text(stringResource(R.string.ui_recipe_delete_ask, d.summary.title)) },
+        text = { Text(stringResource(R.string.ui_recipe_delete_hint)) },
+        confirmButton = { TextButton(onClick = { askDelete = false; kitchen.deleteRecipe(id) }) { Text(stringResource(R.string.ui_delete), color = Jarvis.Error) } },
+        dismissButton = { TextButton(onClick = { askDelete = false }) { Text(stringResource(R.string.cancel)) } },
+    ) else AlertDialog(
         onDismissRequest = kitchen::closeRecipe,
         title = { Text(d.summary.title) },
         text = {
             Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 PhotoHeader(d.summary, kitchen)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { kitchen.editRecipe(id) }) { Text(stringResource(R.string.ui_recipe_edit)) }
+                    TextButton(onClick = { askDelete = true }) { Text(stringResource(R.string.ui_delete), color = Jarvis.Error) }
+                }
                 KitchenFormat.badge(d.coverage, LocalContext.current.appStrings())?.let { Badge(it, ok = KitchenFormat.cookable(d.coverage)) }
                 MonoLabel(stringResource(R.string.ui_ingredients, d.coverage?.servings ?: d.summary.servings), Modifier.padding(top = 6.dp))
                 d.ingredients.forEach { ing ->

@@ -1,6 +1,7 @@
 """``/api/v1/kitchen/...`` for the companion app (mounted by ``app_api.api.app_api_router``, same auth).
 No `from __future__ import annotations`: FastAPI reads the (runtime) ``authed`` annotation."""
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -208,6 +209,14 @@ def add_kitchen_routes(
             raise HTTPException(404, "no such recipe")
         return {**r.json(), "coverage": st.coverage(recipe_id, servings).json()}
 
+    @router.delete("/kitchen/recipes/{recipe_id}")
+    async def delete_recipe(recipe_id: int, device: authed) -> dict[str, Any]:
+        """Removes the recipe with its photo and cook log; stock and products stay."""
+        if st.recipe(recipe_id) is None:  # by id only: recipe_delete would also match a title
+            raise HTTPException(404, "no such recipe")
+        r = _errors(lambda: st.recipe_delete(recipe_id))
+        return {"ok": True, "deleted": {"id": r.id, "title": r.title}}
+
     @router.put("/kitchen/recipes/{recipe_id}/image")
     async def put_recipe_image(recipe_id: int, request: Request, device: authed) -> dict[str, Any]:
         """The finished-dish photo: multipart `file` or a raw image body (JPEG/PNG/WebP, <= 15 MB).
@@ -237,7 +246,10 @@ def add_kitchen_routes(
             raise HTTPException(413, "photo too large")
         if not blob:
             raise HTTPException(400, "no image")
-        full, thumb = _errors(lambda: images.process(blob))
+        try:  # about half a second on a Raspberry Pi: not on the loop that answers everyone else
+            full, thumb = await asyncio.to_thread(images.process, blob)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
         r = _errors(lambda: st.recipe_image_set(recipe_id, full, thumb))
         return {"ok": True, "recipe": r.json(full=False)}
 
@@ -506,6 +518,11 @@ def add_draft_routes(
         if not blob.startswith(b"%PDF"):
             raise HTTPException(400, "send a PDF file")
         return await made(imp().from_pdf(blob), "pdf")
+
+    @router.post("/kitchen/recipes/{recipe_id}/edit")
+    async def post_recipe_edit(recipe_id: int, device: authed) -> dict[str, Any]:
+        """-> {"draft"} of a saved recipe (`edit_id` set); saving it changes that recipe in place."""
+        return one(_errors(lambda: imp().edit_recipe(recipe_id)))
 
     @router.get("/kitchen/recipe-drafts/{draft_id}")
     async def get_draft(draft_id: str, device: authed) -> dict[str, Any]:
