@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.23 (2026-12-31) — Things that are always there, and Jarvis repairs badly read recipes
+- **Always there**: tap a stock entry and mark it (salt, oil, onions). It keeps no amount, recipes count it as at home, and cooking takes nothing out. Entering an amount counts it again.
+- **Let Jarvis tidy it**: a button when you edit a recipe or check a new one (or "tidy the mushroom soup recipe" in chat). It moves ingredients that ended up in the steps, units that ended up in names, and splits glued steps. You look it over before it is saved, and an answer that lost an ingredient or an amount is refused.
+- **Reading recipes**: ingredients without an amount (salt, butter, soy sauce) are no longer taken for steps, and a reading where that happened is repaired by itself.
+
 ## 0.8.22 (2026-12-31) — A stock that only holds what you put in it
 - **Storage room only** (`kitchen.storage_only: true`, off by default): the stock is the storage room and is kept by hand. Ticking off the shopping list and receipts no longer add anything; receipts still tick off the list. There is no fridge or freezer, and "Cooked" still takes the ingredients out.
 - **Recipes and the dinner plan** then judge only what is kept in the storage room. Everything else is marked "not tracked" instead of missing and does not lower the percentage; "Shop missing" still offers it.
