@@ -908,6 +908,9 @@ in full form); product `{"id", "name", "default_unit", "category", "barcode", "m
   `missing`), not in `missing` or `share`; `"judged"` says how many ingredients `share` is about. `shop-missing`
   adds both. `GET /kitchen/recipes` rows carry `judged` and `untracked` as numbers. Every instance that shares the
   kitchen needs the same value.
+- **Always there** (salt, onions): `POST /kitchen/stock` `{"action": "always", "name", "on"?: bool}` keeps no amount;
+  the row in `items` has `"always": true`, `qty: null` and a negative `id`. Recipes count it as at home, cooking takes
+  nothing out, `set` with an amount counts it again, `on: false` forgets it.
 - `GET /kitchen/recipes?q=` → `{"recipes": [recipe]}` (title, tag or ingredient match).
 - `GET /kitchen/recipes/<id>?servings=` → full recipe + `"coverage"` (as in `/cookable`).
 - Dish photo (one per recipe, set in the app; recipe import never stores one): every recipe JSON has `"image"`
@@ -978,6 +981,9 @@ survive a restart; at most 30, the oldest goes first) and also show up in the ac
   is a flagged duplicate and `update` is missing, nothing is saved: `{"ok": false, "draft", "duplicate"}`; ask
   "already have X: update or keep both?" and send `update: true` (replace it, keeping rating and last cooked) or
   `false` (keep both).
+- `POST /kitchen/recipe-drafts/<id>/tidy` with `{"note"?}` → `{"draft"}`: one model call sorts a badly read recipe
+  (ingredients among the steps, units inside names, glued steps). When an ingredient, an amount or a part of the steps
+  would get lost, nothing changes (`422`). For a saved recipe: `/kitchen/recipes/<id>/edit` first, then save the draft.
 - `DELETE /kitchen/recipe-drafts/<id>` → `{"ok": true}` (discard).
 - `POST /kitchen/ingredients/parse` with `{"lines": ["200g Mehl", …]}` (≤ 200) → `{"items": [{"name", "qty",
   "unit", "note", "unsure", "product_id", "product_name"}]}`: the local line parser for live splitting in a form.

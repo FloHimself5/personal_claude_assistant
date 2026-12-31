@@ -383,7 +383,13 @@ class KitchenController(
         reloadStock(a)
     }
 
-    fun deleteStock(row: StockRow) = stock(JSONObject().put("action", "remove").put("name", row.name).put("location", row.location))
+    fun deleteStock(row: StockRow) {
+        if (row.always) setAlways(row, false)
+        else stock(JSONObject().put("action", "remove").put("name", row.name).put("location", row.location))
+    }
+
+    /** Always at home, without an amount; off: not in the stock any more. */
+    fun setAlways(row: StockRow, on: Boolean) = stock(JSONObject().put("action", "always").put("name", row.name).put("on", on))
 
     fun addStock(name: String, qty: Double?, unit: String?, location: String?) {
         if (name.isBlank()) return

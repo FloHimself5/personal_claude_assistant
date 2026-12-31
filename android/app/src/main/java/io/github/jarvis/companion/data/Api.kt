@@ -764,6 +764,11 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
     suspend fun recipeDraftPatch(id: String, body: JSONObject): RecipeDraft =
         RecipeDraftLogic.parse(call(request("/kitchen/recipe-drafts/$id").patch(body.toString().toRequestBody(JSON)).build()))
 
+    /** `POST …/tidy`: the model sorts a badly read recipe (ingredients among the steps); refused when something got lost. */
+    suspend fun recipeDraftTidy(id: String): RecipeDraft = withContext(Dispatchers.IO) {
+        uploadHttp.newCall(post("/kitchen/recipe-drafts/$id/tidy", JSONObject())).execute().use { r -> RecipeDraftLogic.parse(JSONObject(checked(r))) }
+    }
+
     /** Save; a flagged duplicate without [update] returns ok=false and the draft (ask: update or keep both). */
     suspend fun recipeDraftSave(id: String, update: Boolean? = null): JSONObject =
         call(post("/kitchen/recipe-drafts/$id/save", JSONObject().apply { update?.let { put("update", it) } }))

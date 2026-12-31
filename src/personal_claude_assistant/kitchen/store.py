@@ -144,7 +144,9 @@ _COLUMNS: dict[str, list[tuple[str, str]]] = {
     # for the other when a recipe checks stock. One family per product.
     + [("family", "TEXT")]
     # tracked: was put into the storage room by hand once (storage_only); then "none left" means missing
-    + [("tracked", "INTEGER NOT NULL DEFAULT 0")],
+    + [("tracked", "INTEGER NOT NULL DEFAULT 0")]
+    # always: "always there" (salt, onions): no amount is kept, recipes count it as at home
+    + [("always", "INTEGER NOT NULL DEFAULT 0")],
     # added_by_instance: the Jarvis instance that created the row (share points; NULL: classic mode or
     # older rows). Not "added_by", which on shopping is the source (user|auto|recipe).
     "shopping": [("checked_at", "TEXT"), ("added_by_instance", "TEXT")],
@@ -170,6 +172,7 @@ class Product:
     pack_qty: float | None = None
     pack_unit: str | None = None
     family: str | None = None
+    always: bool = False
 
     def json(self) -> dict[str, Any]:
         return dict(self.__dict__)
@@ -425,11 +428,15 @@ class KitchenStore:
 
     # ---- products ------------------------------------------------------------------------------
 
-    _PCOLS = "id, name, default_unit, category, barcode, min_qty, aliases, brand, pack_qty, pack_unit, family"
+    _PCOLS = (
+        "id, name, default_unit, category, barcode, min_qty, aliases, brand, pack_qty, pack_unit, family, "
+        "always"
+    )
 
     def _product(self, row: Any) -> Product:
         p = Product(*row)
         p.aliases = json.loads(p.aliases or "[]")  # type: ignore[arg-type]
+        p.always = bool(p.always)
         return p
 
     def product(self, product_id: int) -> Product | None:
@@ -552,6 +559,23 @@ class KitchenStore:
             self._db.execute("UPDATE products SET tracked=1 WHERE id=? AND tracked=0", (product_id,))
             self._db.commit()
 
+    def always_there(self) -> list[Product]:
+        """Products that are simply always at home (salt, onions): no amount is kept."""
+        return [p for p in self.products() if p.always]
+
+    def set_always(self, name: str, on: bool = True) -> Product:
+        """Mark ``name`` as always there; its amounts go. Off: not known again, until an amount is set."""
+        p = self.ensure_product(name) if on else self._need_product(name)
+        if on:
+            self._db.execute("DELETE FROM stock WHERE product_id=?", (p.id,))
+        self._db.execute("UPDATE products SET always=? WHERE id=?", (int(on), p.id))
+        self._db.commit()
+        return self.product(p.id) or p
+
+    def _not_always(self, p: Product) -> None:
+        if p.always:
+            raise ValueError(f"{p.name} is marked as always there, so no amount is kept.")
+
     def _tracked(self) -> set[int]:
         return {i for (i,) in self._db.execute("SELECT id FROM products WHERE tracked=1")}
 
@@ -623,6 +647,8 @@ class KitchenStore:
         best_before: str | None = None,
     ) -> StockItem:
         q, base = self._amount(p, qty, unit)
+        if p.always:  # nothing to add up: it is there
+            return StockItem(-p.id, p.id, p.name, self.default_location(p), q, base, None, None)
         loc = self._place(location) or self.default_location(p)
         bb = _bb(best_before)
         row = self._db.execute(
@@ -671,6 +697,7 @@ class KitchenStore:
     ) -> tuple[Product, float, str]:
         """Take `qty` (all when None) out of stock, soonest best-before first. Returns what was removed."""
         p = self._need_product(name)
+        self._not_always(p)
         loc = norm_location(location)
         rows = self.stock_of(p.id, loc)
         if not rows:
@@ -774,6 +801,9 @@ class KitchenStore:
         """Replace the product's stock at that location with exactly `qty` (0 = none left)."""
         p = self.ensure_product(name, unit)
         loc = self._place(location) or self.default_location(p)
+        if p.always:  # an amount given by hand: from now on it is counted
+            p = self.set_always(p.name, False)
+            self.track(p.id)
         gone = self._db.execute("DELETE FROM stock WHERE product_id=? AND location=?", (p.id, loc)).rowcount
         self._db.commit()
         if gone:  # counted down to nothing: used up, so it is missing from now on
@@ -910,6 +940,7 @@ class KitchenStore:
         """Eaten (or thrown away) by name: no qty = one portion of the soonest-dated row (thrown: all of
         it). Thrown amounts go to the waste log. Returns (product, removed, unit)."""
         p = self._need_product(name)
+        self._not_always(p)
         loc = norm_location(location)
         rows = self.stock_of(p.id, loc)
         if not rows:
@@ -1354,8 +1385,10 @@ class KitchenStore:
     # ---- cooking -------------------------------------------------------------------------------
 
     def staple_ids(self) -> set[int]:
-        """Product ids of the configured staples (name/alias, plural-tolerant; unknown names skipped)."""
-        return {p.id for n in self.staples if (p := self.find_product(n)) is not None}
+        """Product ids of the configured staples (name/alias, plural-tolerant; unknown names skipped) and of
+        everything marked "always there"."""
+        always = {i for (i,) in self._db.execute("SELECT id FROM products WHERE always=1")}
+        return always | {p.id for n in self.staples if (p := self.find_product(n)) is not None}
 
     # ---- similar products (families) -------------------------------------------------------------
 
@@ -1397,8 +1430,10 @@ class KitchenStore:
         stocked: dict[str, list[tuple[int, str]]] = {}
         if fam:
             for pid, name in self._db.execute(
-                "SELECT DISTINCT p.id, p.name FROM stock s JOIN products p ON p.id=s.product_id "
-                "WHERE p.family IS NOT NULL AND p.family<>'' AND s.qty>0 AND s.location<>? ORDER BY p.name",
+                "SELECT p.id, p.name FROM products p WHERE p.family IS NOT NULL AND p.family<>'' AND "
+                "(p.always=1 OR EXISTS (SELECT 1 FROM stock s WHERE s.product_id=p.id AND s.qty>0 "
+                "AND s.location<>?)) "
+                "ORDER BY p.name",
                 (HOUSEHOLD,),
             ):
                 stocked.setdefault(fam[pid], []).append((pid, name))

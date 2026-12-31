@@ -123,11 +123,14 @@ def merge_products(store: KitchenStore, group: MergeGroup) -> MergeResult:
         cols = ", ".join(f"{k}=?" for k in sets)
         db.execute(f"UPDATE products SET {cols} WHERE id=?", (*sets.values(), keep_id))
         marks = ",".join("?" * len(others))
-        best = f"(SELECT max(tracked) FROM products WHERE id IN ({marks}))"
-        db.execute(
-            f"UPDATE products SET tracked=max(tracked, {best}) WHERE id=?",
-            (*(o.id for o in others), keep_id),
-        )
+        for flag in ("tracked", "always"):
+            best = f"(SELECT max({flag}) FROM products WHERE id IN ({marks}))"
+            db.execute(
+                f"UPDATE products SET {flag}=max({flag}, {best}) WHERE id=?",
+                (*(o.id for o in others), keep_id),
+            )
+        if any(p.always for p in (keep, *others)):  # no amounts beside "always there"
+            db.execute("DELETE FROM stock WHERE product_id=?", (keep_id,))
         db.executemany("DELETE FROM products WHERE id=?", [(o.id,) for o in others])
         db.commit()
     except Exception:

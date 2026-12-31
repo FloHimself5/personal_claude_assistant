@@ -8,7 +8,7 @@ from typing import Any
 
 from .off import LookupFailed, OpenFoodFacts, valid_code
 from .store import Cookable, KitchenStore, Product, Recipe, ShopItem, StockItem
-from .units import fmt_qty
+from .units import fmt_qty, name_key
 from .useitup import DEFAULT_DAYS, Expiring, Suggestion, expiring_items, rank_recipes
 
 LOCATION_LABEL = {"storage": "Pantry", "fridge": "Fridge", "freezer": "Freezer", "household": "Household"}
@@ -84,6 +84,12 @@ class KitchenService:
             cand = norm_location(arg)
             loc = cand if cand in self.store.locations() else None
         items = self.store.stock(location=loc, query=None if loc or not arg else arg)
+        always = [p.name for p in self.store.always_there()]
+        if arg and not loc:
+            always = [n for n in always if name_key(arg) in name_key(n)]
+        there = f"Always there: {', '.join(always)}." if always and loc in (None, "storage") else ""
+        if not items and there:
+            return there
         if not items:
             return f"Nothing in stock{f' for {arg!r}' if arg else ''}."
         today = self.store.today()
@@ -91,6 +97,8 @@ class KitchenService:
         for location in dict.fromkeys(i.location for i in items):
             out.append(f"**{loc_label(location)}**")
             out += [f"• {stock_line(i, today, self.store.instance)}" for i in items if i.location == location]
+        if there:
+            out.append(there)
         return "\n".join(out)
 
     def cookable_text(self, items: Iterable[Cookable]) -> str:

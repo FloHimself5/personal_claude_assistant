@@ -1019,6 +1019,11 @@
     <string name="ui_recipe_save">Speichern</string>
     <string name="ui_recipe_discard">Verwerfen</string>
     <string name="ui_untracked_hint">• nicht erfasst: Jarvis kennt nur den Vorratsraum</string>
+    <string name="ui_recipe_tidy">Jarvis aufräumen lassen</string>
+    <string name="ui_recipe_tidy_hint">Sortiert Zutaten, die in den Schritten gelandet sind. Kurz prüfen, dann speichern.</string>
+    <string name="ui_recipe_tidied">Aufgeräumt. Bitte kurz prüfen.</string>
+    <string name="ui_stock_always">Immer da</string>
+    <string name="ui_stock_always_hint">Ohne Menge. Trage eine ein, um wieder zu zählen.</string>
     <string name="ui_recipe_saved">Rezept gespeichert.</string>
     <string name="ui_recipe_edit">Rezept bearbeiten</string>
     <string name="ui_recipe_deleted">Rezept gelöscht.</string>

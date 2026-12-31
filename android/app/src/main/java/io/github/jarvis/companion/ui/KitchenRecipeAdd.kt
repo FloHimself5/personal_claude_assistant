@@ -217,6 +217,13 @@ class RecipeAddController(
         }
     }
 
+    /** The edits first, then the model sorts the recipe; the result is looked through before it is saved. */
+    fun tidy() = sync { a, d ->
+        _state.update { it.copy(busy = true) }
+        val fresh = a.recipeDraftTidy(d.id)
+        _state.update { if (it.draft?.id == fresh.id) it.stored(fresh).copy(toast = str.get(R.string.ui_recipe_tidied)) else it }
+    }
+
     fun save(update: Boolean? = null) = sync { a, d ->
         val res = a.recipeDraftSave(d.id, update)
         if (res.optBoolean("ok")) {
@@ -488,6 +495,11 @@ private fun ReviewPage(ui: RecipeAddUi, d: RecipeDraft, c: RecipeAddController, 
         }
         d.sourceUrl?.let { u -> item { Text(stringResource(R.string.ui_recipe_source, u), color = Jarvis.TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1) } }
         item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Pill(stringResource(R.string.ui_recipe_tidy), enabled = !ui.busy) { c.tidy() }
+                if (ui.busy) CircularProgressIndicator(Modifier.padding(start = 10.dp).width(20.dp), color = Jarvis.Accent, strokeWidth = 2.dp)
+            }
+            Text(stringResource(R.string.ui_recipe_tidy_hint), Modifier.padding(top = 4.dp, bottom = 6.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.labelSmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MonoLabel(stringResource(R.string.ui_ingredients, d.servings), Modifier.weight(1f))
                 Pill(stringResource(R.string.ui_recipe_rematch), enabled = !ui.busy) { c.sync() }

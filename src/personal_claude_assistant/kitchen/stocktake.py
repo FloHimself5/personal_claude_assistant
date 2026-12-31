@@ -188,6 +188,8 @@ class StockTake:
         merged: dict[Any, dict[str, Any]] = {}
         for it in seen:
             p, name, category = self._match(it["name"], products)
+            if p is not None and p.always:  # always there: nothing to count
+                continue
             key: Any = p.id if p else name.casefold()
             unit = norm_unit(it["unit"]) if it["unit"] else ""
             row = merged.get(key)
@@ -285,6 +287,8 @@ class StockTake:
                 out["updated" if found else "created"] += 1
             else:
                 out["updated"] += 1
+            if p.always:
+                continue
             old = [s.location for s in self.store.stock_of(p.id) if s.location != loc]
             moves = bool(old) and _wants_move(r, has_here=bool(self.store.stock_of(p.id, loc)))
             self.store.stock_set(p.name, qty, unit or p.default_unit, loc)

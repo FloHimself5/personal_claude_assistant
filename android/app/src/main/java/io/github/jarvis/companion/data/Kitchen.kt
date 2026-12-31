@@ -27,6 +27,8 @@ data class StockRow(
     val aliases: List<String> = emptyList(),
     val brand: String? = null,
     val category: String? = null,
+    /** Always at home (salt, onions): no amount is kept, [qty] says nothing. */
+    val always: Boolean = false,
 )
 
 /** A recipe row; [share] (0..1 of required ingredients in stock), [ingredients] and [aliases] come from
@@ -275,7 +277,7 @@ object KitchenParse {
 
     fun stock(o: JSONObject): List<StockRow> = o.optJSONArray("items").objs {
         StockRow(it.optInt("id"), it.str("name"), it.str("location"), it.dbl("qty") ?: 0.0, it.str("unit"), it.strOrNull("best_before"), it.strOrNull("added_by_instance"),
-            it.optJSONArray("aliases").strings(), it.strOrNull("brand"), it.strOrNull("category"))
+            it.optJSONArray("aliases").strings(), it.strOrNull("brand"), it.strOrNull("category"), it.optBoolean("always"))
     }
 
     fun useItUp(o: JSONObject) = UseItUp(

@@ -256,15 +256,15 @@ private fun StockCard(row: StockRow, expiring: Boolean, me: String, kitchen: Kit
                 NameWithBy(row.name, KitchenFormat.byOther(row.addedByInstance, me), query)
                 val bb = row.bestBefore?.let { " · " + stringResource(R.string.ui_stock_bb, it) }.orEmpty()
                 Text(
-                    "${KitchenFormat.qty(row.qty, row.unit)} · ${stockLocLabel(row.location)}$bb",
+                    if (row.always) stringResource(R.string.ui_stock_always) else "${KitchenFormat.qty(row.qty, row.unit)} · ${stockLocLabel(row.location)}$bb",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (expiring) Jarvis.Warn else Jarvis.TextMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = { kitchen.bump(row, -step) }) { Text("−", color = Jarvis.Accent, style = MaterialTheme.typography.titleLarge) }
-            IconButton(onClick = { kitchen.bump(row, step) }) { Icon(LineIcons.Add, stringResource(R.string.kt_more), tint = Jarvis.Accent) }
+            if (!row.always) IconButton(onClick = { kitchen.bump(row, -step) }) { Text("−", color = Jarvis.Accent, style = MaterialTheme.typography.titleLarge) }
+            if (!row.always) IconButton(onClick = { kitchen.bump(row, step) }) { Icon(LineIcons.Add, stringResource(R.string.kt_more), tint = Jarvis.Accent) }
         }
     }
     if (editing) EditQtyDialog(row, kitchen, locations) { editing = false }
@@ -272,7 +272,7 @@ private fun StockCard(row: StockRow, expiring: Boolean, me: String, kitchen: Kit
 
 @Composable
 private fun EditQtyDialog(row: StockRow, kitchen: KitchenController, locations: List<String>, close: () -> Unit) {
-    var text by rememberSaveable { mutableStateOf(KitchenFormat.num(row.qty)) }
+    var text by rememberSaveable { mutableStateOf(if (row.always) "" else KitchenFormat.num(row.qty)) }
     val qty = text.trim().replace(',', '.').toDoubleOrNull()
     var prices by remember(row.name) { mutableStateOf<PriceSeries?>(null) }
     LaunchedEffect(row.name) { prices = kitchen.prices(row.name) }
@@ -281,10 +281,12 @@ private fun EditQtyDialog(row: StockRow, kitchen: KitchenController, locations: 
         title = { Text(row.name) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (row.always) Text(stringResource(R.string.ui_stock_always_hint), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
                 TextField(text, { text = it }, label = { Text(stringResource(R.string.ui_amount_at, row.unit, stockLocLabel(row.location))) }, singleLine = true)
+                if (!row.always) Pill(stringResource(R.string.ui_stock_always)) { kitchen.setAlways(row, true); close() }
                 prices?.let { PriceSparkline(it) }
-                Text(stringResource(R.string.ui_stock_move_to), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!row.always) Text(stringResource(R.string.ui_stock_move_to), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+                if (!row.always) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     locations.filter { it != row.location && !(it == "pantry" && row.location == "storage") }.forEach { l ->
                         Pill(stockLocLabel(l)) { kitchen.moveStock(row, l); close() }
                     }

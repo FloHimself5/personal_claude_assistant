@@ -52,6 +52,19 @@ def add_kitchen_routes(
                 category=p.category if p else None,
             )
             items.append(d)
+        if location in (None, "", "storage"):  # no amount: `qty` null, `always` true, a negative id
+            for p in meta.values():
+                if p.always:
+                    row = {"id": -p.id, "product_id": p.id, "name": p.name, "location": "storage"}
+                    row |= {
+                        "qty": None,
+                        "unit": "",
+                        "best_before": None,
+                        "updated": None,
+                        "added_by_instance": None,
+                    }
+                    row |= {"aliases": p.aliases, "brand": p.brand, "category": p.category, "always": True}
+                    items.append(row)
         return {"items": items, "locations": st.locations()}
 
     @router.get("/kitchen/shopping")
@@ -108,7 +121,8 @@ def add_kitchen_routes(
 
     @router.post("/kitchen/stock")
     async def post_stock(request: Request, device: authed) -> dict[str, Any]:
-        """{"action": "add"|"remove"|"set", "name", qty?, unit?, location?, best_before?, min_qty?}"""
+        """{"action": "add"|"remove"|"set", "name", qty?, unit?, location?, best_before?, min_qty?} or
+        {"action": "always", "name", "on"?: bool}: always there, without an amount (off: not known again)."""
         data = await read_json(request, cap)
         action, name = data.get("action"), str(data.get("name") or "")
         qty, unit, loc, bb = (data.get(k) for k in ("qty", "unit", "location", "best_before"))
@@ -120,8 +134,10 @@ def add_kitchen_routes(
                 st.stock_remove(name, qty, unit, loc)
             elif action == "set":
                 st.stock_set(name, qty or 0, unit, loc, bb)
+            elif action == "always":
+                st.set_always(name, data.get("on") is not False)
             else:
-                raise ValueError("action must be add, remove or set")
+                raise ValueError("action must be add, remove, set or always")
             if "min_qty" in data:
                 st.set_min(name, data.get("min_qty"), unit)
 
@@ -543,6 +559,22 @@ def add_draft_routes(
         product_id?, new_product?} | "200 g Mehl"]} -> {"draft"} (re-matched, duplicate re-checked)."""
         data = await read_json(request, cap)
         _errors(lambda: imp().update(draft_id, data))
+        return one(draft_id)
+
+    @router.post("/kitchen/recipe-drafts/{draft_id}/tidy")
+    async def post_draft_tidy(draft_id: str, request: Request, device: authed) -> dict[str, Any]:
+        """{"note"?} -> {"draft"}: one model call sorts a badly read recipe (ingredients that ended up in the
+        steps, units inside names). Nothing may get lost: such an answer is refused (`422`)."""
+        data = await read_json(request, cap)
+        try:
+            await imp().tidy(draft_id, str(data.get("note") or ""))
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from None
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        except Exception as e:
+            log.warning("recipe tidy failed: %s", type(e).__name__)
+            raise HTTPException(502, "could not tidy the recipe, try again") from None
         return one(draft_id)
 
     @router.post("/kitchen/recipe-drafts/{draft_id}/save")

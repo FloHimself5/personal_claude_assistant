@@ -1106,6 +1106,11 @@
     <string name="ui_recipe_save">Save</string>
     <string name="ui_recipe_discard">Discard</string>
     <string name="ui_untracked_hint">• not tracked: Jarvis only knows the storage room</string>
+    <string name="ui_recipe_tidy">Let Jarvis tidy it</string>
+    <string name="ui_recipe_tidy_hint">Sorts ingredients that ended up in the steps. Look it over, then save.</string>
+    <string name="ui_recipe_tidied">Tidied. Please look it over.</string>
+    <string name="ui_stock_always">Always there</string>
+    <string name="ui_stock_always_hint">No amount is kept. Enter one to count it again.</string>
     <string name="ui_recipe_saved">Recipe saved.</string>
     <string name="ui_recipe_edit">Edit recipe</string>
     <string name="ui_recipe_deleted">Recipe deleted.</string>

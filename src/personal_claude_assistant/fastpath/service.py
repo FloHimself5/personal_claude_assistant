@@ -391,6 +391,8 @@ class FastPath:
         lang = c.lang
 
         async def run() -> str:
+            if product.always:
+                return _t(lang, f"{MARK} {product.name}: always there.", f"{MARK} {product.name}: immer da.")
             rows = store.stock_of(product.id)
             if not rows:
                 return _t(lang, f"No {product.name} in stock.", f"{product.name}: nichts im Vorrat.")

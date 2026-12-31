@@ -29,6 +29,7 @@ TOOLS = (
     "barcode_lookup",
     "import_recipe",
     "confirm_recipe",
+    "tidy_recipe",
     "stock_take",
     "stock_duplicates",
     "stock_move",
@@ -132,6 +133,11 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
 
     async def _stock_add(args: dict[str, Any]) -> str:
         name = str(args.get("name") or "")
+        if args.get("always") is not None:
+            p = st.set_always(name, bool(args["always"]))
+            return f"{p.name}: always there, no amount is kept." if p.always else f"{p.name}: counted again."
+        if (known := st.find_product(name)) is not None and known.always and not args.get("set"):
+            return f"{known.name} is marked as always there; nothing to add."
         if args.get("set"):
             item = st.stock_set(name, args.get("qty") or 0, _str(args, "unit"), _str(args, "location"))
             msg = (
@@ -275,6 +281,16 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
                 raise ValueError("edits must be a JSON object") from None
         return _importer().confirm(str(args.get("draft_id") or ""), edits, args.get("update"))
 
+    async def _tidy_recipe(args: dict[str, Any]) -> str:
+        imp = _importer()
+        did = imp.edit_recipe(st.resolve_recipe(str(args.get("recipe") or "")).id)
+        try:
+            await imp.tidy(did, str(args.get("note") or ""))
+        except Exception:
+            imp.discard(did)
+            raise
+        return imp.preview_text(did)
+
     async def _stock_take(args: dict[str, Any]) -> str:
         stk = for_service(svc)
         loc = str(args.get("location") or "")
@@ -372,6 +388,10 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
                     "set": {"type": "boolean"},
                     "category": {"type": "string", "description": "dairy|meat|fresh|frozen|..."},
                     "min_qty": {"type": "number"},
+                    "always": {
+                        "type": "boolean",
+                        "description": "true: always at home (salt, oil), no amount; false: count it again",
+                    },
                 },
                 "required": ["name"],
             },
@@ -571,6 +591,19 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
                 "required": ["draft_id"],
             },
             _confirm_recipe,
+        ),
+        (
+            "tidy_recipe",
+            "Repair a saved recipe that was read badly (ingredients ended up in the steps, units inside "
+            "names, steps glued together). recipe = #id or title; note? = what the user says is wrong. "
+            "Returns a draft that changes the recipe in place: show the preview, then confirm_recipe once "
+            "they agree.",
+            {
+                "type": "object",
+                "properties": {"recipe": {"type": "string"}, "note": {"type": "string"}},
+                "required": ["recipe"],
+            },
+            _tidy_recipe,
         ),
         (
             "stock_take",

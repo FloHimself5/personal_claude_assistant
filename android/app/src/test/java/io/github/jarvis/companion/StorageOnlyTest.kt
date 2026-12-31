@@ -37,6 +37,11 @@ class StorageOnlyTest {
         assertEquals(listOf(true, false, false, false), rows.map { it.unknown })
     }
 
+    @Test fun alwaysThereHasNoAmount() {
+        val rows = KitchenParse.stock(JSONObject("""{"items":[{"id":-4,"name":"Salt","location":"storage","qty":null,"unit":"","always":true},{"id":5,"name":"Rice","location":"storage","qty":500,"unit":"g"}]}"""))
+        assertEquals(listOf(true, false), rows.map { it.always })
+    }
+
     @Test fun theStockTakeOffersOnlyThePlacesThatAreKept() {
         assertEquals(listOf("pantry", "household"), StockTakeLogic.offered(listOf("storage", "household")))
         assertEquals(StockTakeLogic.LOCATIONS, StockTakeLogic.offered(emptyList()))
