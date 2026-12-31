@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.22 (2026-12-31) — A stock that only holds what you put in it
+- **Storage room only** (`kitchen.storage_only: true`, off by default): the stock is the storage room and is kept by hand. Ticking off the shopping list and receipts no longer add anything; receipts still tick off the list. There is no fridge or freezer, and "Cooked" still takes the ingredients out.
+- **Recipes and the dinner plan** then judge only what is kept in the storage room. Everything else is marked "not tracked" instead of missing and does not lower the percentage; "Shop missing" still offers it.
+
 ## 0.8.21 (2026-12-31) — Edit and delete recipes, Back goes where it should, and a kiosk for the household
 - **Recipes**: a saved recipe can be edited and deleted in the app (photo, notes and cook log stay with an edited one). Amounts stay as the recipe says them: two tablespoons stay two tablespoons, while the stock still calculates in g and ml.
 - **Recipe photos** are made smaller on the phone before they are sent, so saving is quick on a weak Wi-Fi too.
