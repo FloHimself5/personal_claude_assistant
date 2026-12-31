@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.21 (2026-12-31) — Edit and delete recipes, Back goes where it should, and a kiosk for the household
+- **Recipes**: a saved recipe can be edited and deleted in the app (photo, notes and cook log stay with an edited one). Amounts stay as the recipe says them: two tablespoons stay two tablespoons, while the stock still calculates in g and ml.
+- **Recipe photos** are made smaller on the phone before they are sent, so saving is quick on a weak Wi-Fi too.
+- **Back in the app**: a page opened from More always goes back to More, and every page returns to where it was opened from. Back closes the topmost thing first, the arrow and the phone's back do the same, lists stay where they were, and receipts open in front of their sheet. Forms ask before typed words are lost. A photo for the vault survives turning the phone, and unsent words never show up for another account.
+- **Colour glide in the app and on the kiosk**: a button on lamps, groups and the room picture, with five palettes and three speeds.
+- **A kiosk for the household**: the wall screen can have its own Jarvis without a person (`jarvis-instances new <name> --household`). It knows only what everybody may see: shopping, lights, plugs, weather, departures, timers and everybody's due to-dos, each with a badge that says whose it is. Each person can take their own off the wall with `/wall off`.
+- **Find a phone from the kiosk**: "find Sam's phone", or Settings > Find a phone. The person's own Jarvis rings it, on silent too. Each phone has to allow it once (Settings > Notifications > Let others ring my phone); `/kioskring off` switches it off.
+- **Misheard words**: the kiosk can start the party and the colour glide also when speech recognition got the words slightly wrong.
+- **First start without Discord**: the configuration template starts with the app and the dashboard; a Discord token is optional. Reminders and routines run before the first phone is paired.
+
 ## 0.8.20 (2026-12-30) — Whole answers on the kiosk
 - **Kiosk**: a longer answer that is written bit by bit is shown to its end; until now the screen kept only its first words. A late change to an earlier answer no longer appears under a new question.
 

@@ -172,6 +172,8 @@ This table is written by `scripts/readme_refresh.py` from the first line of each
 | `interests` | The interests feature (C1/C2/C4/C5): `interests.db` per instance, source plugins polled in the background, a local score, the brief's "For you" block (max 3), a My day item, chat capture with one confirm card, `/interests`, the `interests` tools and `/api/v1/interests*` |
 | `devbridge` | The devbridge feature (admin instance only): a two-way inbox between Jarvis and the Claude Code dev session, `<workspace>/dev-inbox.jsonl` |
 | `todos_upkeep` | Todo upkeep: archives done todos after 7 days and expires stale automation-created ones (no deletes) |
+| `kiosk_ring` | Find a phone from the household's display (`kiosk_ring.py`) |
+| `wall_todos` | The to-dos on the household's display (`wall.py`): a person's instance publishes its own selection and has the switch for it (`GET/PUT /household/wall`, `/wall on/off`); the household's instance shows and says everybody's |
 | `ideas` | The ideas feature: an ideas inbox per instance (`<workspace>/ideas.md`) the developer session reads later |
 | `update_canary` | Update canary feature: weekly background check, `/updates` |
 | `autonomy` | AutonomyFeature: builds the autonomy service (policy + done-log), the usage gate (A32), the phone API (`/autonomy/*`, docs/app-api.md), `/auto` and inbox items for asks whose card was held |
